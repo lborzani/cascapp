@@ -39,6 +39,7 @@ func _initialize() -> void:
 	_probe_building()
 	_probe_jail()
 	_probe_debt()
+	_probe_pot()
 	_probe_bankruptcy()
 	_probe_trade()
 	_probe_clone()
@@ -333,6 +334,7 @@ func _probe_jail() -> void:
 		MonopolyRules.cash_of(state, 0) - cash, -BoardData.BAIL,
 		"cobrando a fiança"
 	)
+	_equals(MonopolyRules.pot_of(state), BoardData.BAIL, "que vai para o pote do Descanso")
 	_equals(
 		MonopolyRules.position_of(state, 0), BoardData.JAIL_TILE + 3,
 		"e o peão anda a rolagem que não deu dupla"
@@ -402,6 +404,83 @@ func _probe_debt() -> void:
 		MonopolyRules.cash_of(state, 1) - landlord, 1500,
 		"o credor recebe o que era devido"
 	)
+
+
+## O pote do Descanso: o que entra, o que não entra, e quem leva.
+func _probe_pot() -> void:
+	print("pote do Descanso")
+	var state := _fresh(2)
+	_equals(MonopolyRules.pot_of(state), 0, "a partida começa com o pote vazio")
+
+	# Imposto de Renda (casa 4): 200 para o pote.
+	_place(state, 0, 2)
+	_apply(state, [MonopolyRules.Act.ROLL, 1, 1])
+	_equals(MonopolyRules.pot_of(state), 200, "o imposto vai para o pote")
+
+	# Multa de carta.
+	var fine := -1
+	var cards := BoardData.deck(BoardData.CHANCE)
+	for index in cards.size():
+		if int(cards[index]["effect"]) == BoardData.Effect.MONEY and int(cards[index]["value"]) < 0:
+			fine = index
+			break
+	state = _fresh(2)
+	_place(state, 0, 7)
+	_apply(state, [MonopolyRules.Act.ROLL, 0, 0])
+	_apply(state, [MonopolyRules.Act.DRAW, BoardData.CHANCE, fine])
+	_equals(
+		MonopolyRules.pot_of(state), -int(cards[fine]["value"]),
+		"a multa da carta vai para o pote"
+	)
+
+	# Fiança paga por escolha.
+	state = _fresh(2)
+	_jail(state, 0)
+	_apply(state, [MonopolyRules.Act.BAIL])
+	_equals(MonopolyRules.pot_of(state), BoardData.BAIL, "a fiança vai para o pote")
+
+	# Comprar não alimenta o pote.
+	state = _fresh(2)
+	_place(state, 0, 1)
+	_apply(state, [MonopolyRules.Act.ROLL, 0, 0])
+	_apply(state, [MonopolyRules.Act.BUY])
+	_own(state, 3, 0)
+	_apply(state, [MonopolyRules.Act.BUILD, 1])
+	_equals(MonopolyRules.houses_on(state, 1), 1, "(com o grupo fechado, constrói)")
+	_equals(MonopolyRules.pot_of(state), 0, "compra e construção vão ao banco, não ao pote")
+
+	# Passar pelo Descanso não paga; parar nele leva tudo.
+	state = _fresh(2)
+	state.meta[MonopolyRules.POT] = 340
+	_place(state, 0, 18)
+	_apply(state, [MonopolyRules.Act.ROLL, 2, 3])
+	_equals(MonopolyRules.pot_of(state), 340, "passar pelo Descanso não leva o pote")
+	state = _fresh(2)
+	state.meta[MonopolyRules.POT] = 340
+	var cash := MonopolyRules.cash_of(state, 0)
+	_place(state, 0, 17)
+	_apply(state, [MonopolyRules.Act.ROLL, 1, 2])
+	_equals(MonopolyRules.cash_of(state, 0) - cash, 340, "parar no Descanso paga o pote inteiro")
+	_equals(MonopolyRules.pot_of(state), 0, "e o pote zera")
+
+	# Dívida com o pote que não se paga: quebrar não põe nada no pote.
+	state = _fresh(3)
+	_set_cash(state, 0, 10)
+	_place(state, 0, 2)
+	_apply(state, [MonopolyRules.Act.ROLL, 1, 1])
+	_equals(MonopolyRules.creditor_of(state), MonopolyRules.TO_POT, "a dívida do imposto é com o pote")
+	_apply(state, [MonopolyRules.Act.BANKRUPT])
+	_equals(MonopolyRules.pot_of(state), 0, "quebrar devendo ao pote não enche o pote")
+
+	# Dívida com o pote que se paga depois: o dinheiro chega ao pote.
+	state = _fresh(2)
+	_set_cash(state, 0, 100)
+	_own(state, 5, 0)
+	_place(state, 0, 2)
+	_apply(state, [MonopolyRules.Act.ROLL, 1, 1])
+	_set_cash(state, 0, 150)
+	_apply(state, [MonopolyRules.Act.MORTGAGE, 5])
+	_equals(MonopolyRules.pot_of(state), 200, "a dívida paga depois chega ao pote")
 
 
 func _probe_bankruptcy() -> void:

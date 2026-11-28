@@ -92,6 +92,11 @@ const NO_OWNER := -1
 ## Credor "banco". Falência para o banco devolve as escrituras ao mercado; para
 ## um jogador, transfere.
 const BANK := -1
+## Credor "pote do Descanso". Imposto, multa de carta, reforma e fiança vão para
+## ele, e quem para no Descanso leva tudo. Falência com o pote de credor é como
+## falência para o banco: as escrituras voltam ao mercado e nada vai ao pote, que
+## só guarda dinheiro pago de verdade.
+const TO_POT := -2
 const FREE := -1
 
 ## Em que ponto do turno o jogo está. É o que `generate_moves` consulta, e a
@@ -169,6 +174,8 @@ const SEATS := "seats"
 const LIMIT := "limit"
 ## Bits das cartas de saída livre que estão em mãos, uma por baralho.
 const JAIL_OUT := "jc"
+## Dinheiro no pote do Descanso. Ver `TO_POT`.
+const POT := "pot"
 ## A proposta de troca na mesa, quando há uma. Quatro chaves porque tudo em `meta`
 ## é inteiro ou vetor empacotado, e um dicionário aninhado seria compartilhado
 ## entre a posição e a cópia do bot.
@@ -234,6 +241,7 @@ func initial_state() -> MatchState:
 	state.meta[ROLL_SUM] = 0
 	state.meta[ROUND] = 0
 	state.meta[JAIL_OUT] = 0
+	state.meta[POT] = 0
 	state.meta[OFFER_TO] = FREE
 	state.meta[OFFER_CASH] = 0
 	state.meta[OFFER_GIVE] = PackedInt32Array()
@@ -347,6 +355,11 @@ static func debt_of(state: MatchState) -> int:
 
 static func creditor_of(state: MatchState) -> int:
 	return int(state.meta.get(CREDITOR, BANK))
+
+
+## O que está no pote do Descanso agora.
+static func pot_of(state: MatchState) -> int:
+	return int(state.meta.get(POT, 0))
 
 
 static func last_roll(state: MatchState) -> int:
@@ -765,6 +778,7 @@ func apply_move(state: MatchState, move: Move) -> void:
 			_do_unmortgage(state, player, move.path[1])
 		Act.BAIL:
 			_pay(state, player, MonopolyBoard.BAIL)
+			_credit(state, TO_POT, MonopolyBoard.BAIL)
 			_leave_jail(state, player)
 			_set_phase(state, Phase.MANAGE)
 		Act.USE_CARD:
@@ -828,7 +842,7 @@ func _roll_in_jail(state: MatchState, player: int, total: int, doubled: bool) ->
 		return
 
 	_leave_jail(state, player)
-	_charge(state, player, MonopolyBoard.BAIL, BANK)
+	_charge(state, player, MonopolyBoard.BAIL, TO_POT)
 	# Só anda se a fiança coube no bolso. Quem saiu devendo resolve a dívida
 	# primeiro e perde a movimentação desta vez — a alternativa seria andar
 	# devendo e acumular uma segunda dívida sobre a primeira, que é como um
@@ -876,15 +890,19 @@ func _land(state: MatchState, player: int) -> void:
 		MonopolyBoard.Tile.GOTO_JAIL:
 			_send_to_jail(state, player)
 		MonopolyBoard.Tile.TAX:
-			_charge(state, player, int(MonopolyBoard.tile(tile)["amount"]), BANK)
+			_charge(state, player, int(MonopolyBoard.tile(tile)["amount"]), TO_POT)
 		MonopolyBoard.Tile.CHANCE, MonopolyBoard.Tile.CHEST:
 			_set_phase(state, Phase.DRAW)
 		MonopolyBoard.Tile.PROPERTY, MonopolyBoard.Tile.AIRPORT, MonopolyBoard.Tile.UTILITY:
 			_land_on_deed(state, player, tile)
+		MonopolyBoard.Tile.PARKING:
+			# Quem **para** no Descanso leva o pote. Não injeta dinheiro do nada:
+			# o pote só tem o que saiu do bolso dos jogadores em multas e impostos.
+			_earn(state, player, pot_of(state))
+			state.meta[POT] = 0
+			_set_phase(state, Phase.MANAGE)
 		_:
-			# Partida, Descanso e a visita à cadeia não fazem nada. O "prêmio do
-			# Descanso" é regra caseira: ele injeta dinheiro do nada e é o
-			# principal motivo de partidas que não terminam.
+			# Partida e a visita à cadeia não fazem nada.
 			_set_phase(state, Phase.MANAGE)
 
 
@@ -952,7 +970,7 @@ func _do_card(state: MatchState, player: int, which: int, index: int) -> void:
 			if value >= 0:
 				_earn(state, player, value)
 			else:
-				_charge(state, player, -value, BANK)
+				_charge(state, player, -value, TO_POT)
 		MonopolyBoard.Effect.MOVE_TO:
 			_jump_to(state, player, value)
 		MonopolyBoard.Effect.MOVE_BY:
@@ -965,7 +983,7 @@ func _do_card(state: MatchState, player: int, which: int, index: int) -> void:
 			state.meta[CARDS] = cards
 			state.meta[JAIL_OUT] = int(state.meta.get(JAIL_OUT, 0)) | (1 << which)
 		MonopolyBoard.Effect.PER_BUILDING:
-			_charge(state, player, _building_bill(state, player, card), BANK)
+			_charge(state, player, _building_bill(state, player, card), TO_POT)
 		MonopolyBoard.Effect.EACH_PLAYER:
 			_settle_with_table(state, player, value)
 
@@ -1094,13 +1112,21 @@ func _charge(state: MatchState, player: int, amount: int, creditor: int) -> void
 		return
 	if cash_of(state, player) >= amount:
 		_pay(state, player, amount)
-		if creditor >= 0:
-			_earn(state, creditor, amount)
+		_credit(state, creditor, amount)
 		_set_phase(state, Phase.MANAGE)
 		return
 	state.meta[DEBT] = amount
 	state.meta[CREDITOR] = creditor
 	state.meta[PHASE] = Phase.RAISE
+
+
+## O dinheiro cobrado chega a quem cobrou: um jogador, o pote, ou o banco (que
+## só o faz sumir).
+func _credit(state: MatchState, creditor: int, amount: int) -> void:
+	if creditor >= 0:
+		_earn(state, creditor, amount)
+	elif creditor == TO_POT:
+		state.meta[POT] = pot_of(state) + amount
 
 
 ## Chamado depois de cada venda ou hipoteca: se o dinheiro chegou, a dívida é
@@ -1113,8 +1139,7 @@ func _settle(state: MatchState, player: int) -> void:
 		return
 	var creditor := creditor_of(state)
 	_pay(state, player, owed)
-	if creditor >= 0:
-		_earn(state, creditor, owed)
+	_credit(state, creditor, owed)
 	state.meta[DEBT] = 0
 	state.meta[CREDITOR] = BANK
 	state.meta[PHASE] = Phase.MANAGE
