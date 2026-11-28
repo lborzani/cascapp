@@ -36,8 +36,11 @@ const KIT := "res://assets/metropole/%s.glb"
 const CELL := 2.2
 ## Calçada dentro do quarteirão. O que sobra da célula é rua.
 const BLOCK := 1.8
-## Até onde a cidade vai, a partir do centro. Mais longe a neblina já apagou tudo.
-const REACH := 26.0
+## Até onde a cidade vai, a partir do centro. Era 26, e o anel de fora já saía
+## apagado pela neblina: eram metade dos prédios, desenhados quase invisíveis.
+## Cada `MultiMesh` cobre a cidade inteira e nunca sai do quadro, então tudo o
+## que está aqui é desenhado sempre — o raio é o custo.
+const REACH := 19.0
 ## Onde começa a calçada do primeiro quarteirão, na maior das duas direções.
 ## Antes dele: a moldura (até 6,37), o calçadão e uma rua.
 const CLEAR := 7.8

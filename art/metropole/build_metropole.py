@@ -162,6 +162,9 @@ def text(col, body, location, size, material, rot=(math.radians(90), 0, 0), extr
     curve.body = body
     curve.size = size
     curve.extrude = extrude
+    # Curva grossa: o letreiro é pequeno, e a resolução padrão punha mil
+    # triângulos num "BAR" de boteco repetido pela cidade inteira.
+    curve.resolution_u = 2
     curve.align_x = "CENTER"
     curve.align_y = "CENTER"
     if os.path.exists(FONT):
@@ -302,7 +305,7 @@ def palmeira(col, name, seed=1):
         lm = mathutils.Matrix.LocRotScale(
             mathutils.Vector(center), mathutils.Euler((0, math.radians(18), a)), mathutils.Vector(matrix_scale)
         )
-        made = bmesh.ops.create_icosphere(m.bm, subdivisions=1, radius=1.0, matrix=lm)
+        made = bmesh.ops.create_icosphere(m.bm, subdivisions=0, radius=1.0, matrix=lm)
         m._paint(made["verts"], mat(LEAF))
     m.blob(top, (0.05, 0.05, 0.04), mat("8a6a3a"))
     return m.build(col, bevel=0)
@@ -565,10 +568,19 @@ def hotel(col, name):
 OUT = os.path.join(kit.ROOT, "assets", "metropole")
 
 
-def bake_and_export(obj, path):
+def bake_and_export(obj, path, bevel=True):
     """Uma malha só, com a cor de cada material gravada nos vértices e um material
     branco. Na Godot cada modelo vira um `MultiMesh` de uma superfície só: um draw
-    call por modelo, por mais cores que ele tenha."""
+    call por modelo, por mais cores que ele tenha.
+
+    `bevel=False` tira o chanfro antes de aplicar. Os prédios da cidade são
+    centenas na tela, e o chanfro em cada janelinha triplicava os triângulos: a
+    cidade passou de 580 mil triângulos por quadro e pesou no celular. De longe a
+    quina chanfrada não aparece."""
+    if not bevel:
+        for mod in list(obj.modifiers):
+            if mod.type == "BEVEL":
+                obj.modifiers.remove(mod)
     bpy.ops.object.select_all(action="DESELECT")
     # O texto (letreiros) vira malha e entra no modelo.
     for child in list(obj.children):
@@ -646,7 +658,9 @@ def export_kit(scene):
         "moldura": lambda n: moldura(col, n),
     }
     for name, make in makers.items():
-        bake_and_export(make(name), os.path.join(OUT, name + ".glb"))
+        # Só as peças vistas de perto e uma vez só ficam chanfradas.
+        beveled = name in ("casa", "hotel", "moldura", "morro", "elevador", "teatro")
+        bake_and_export(make(name), os.path.join(OUT, name + ".glb"), bevel=beveled)
     kit.save_png(calcadao_texture(512), os.path.join(OUT, "calcadao.png"))
     col.hide_render = True
 
