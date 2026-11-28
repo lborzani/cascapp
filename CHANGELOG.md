@@ -7,6 +7,15 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.91
+
+- Metrópole de cara nova: o tabuleiro fica no meio de uma cidade em miniatura, com casario colorido, botecos, prédios, praças com coreto, calçadão de ondas e os marcos do Rio, de Salvador e de Manaus.
+- Pote do Descanso: impostos, multas e fianças vão para um pote no centro do tabuleiro, e quem parar no Descanso leva tudo.
+- A câmera mostra a fileira inteira de onde seu peão está, com os nomes de pé, e chega perto quando ele anda.
+- Os jogadores agora ficam numa faixa embaixo da tela, com a capa do perfil de cada um, e o tabuleiro ganhou a tela toda. A escritura recolhe quando não tem nada para ler.
+- Casas e hotéis novos, e o miolo do tabuleiro cresce com uma torre por cor conforme se constrói.
+- Para jogar o Metrópole online, todos precisam estar na 1.91.
+
 ## 1.90
 
 - O boliche está sem som por enquanto: os sons da pista, da bola e dos pinos saíram.
