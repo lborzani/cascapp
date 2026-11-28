@@ -7,6 +7,10 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.92
+
+- Metrópole mais leve: a cidade em volta do tabuleiro ficou mais simples de desenhar, e o jogo volta a rodar liso no celular.
+
 ## 1.91
 
 - Metrópole de cara nova: o tabuleiro fica no meio de uma cidade em miniatura, com casario colorido, botecos, prédios, praças com coreto, calçadão de ondas e os marcos do Rio, de Salvador e de Manaus.
