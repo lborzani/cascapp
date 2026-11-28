@@ -46,8 +46,8 @@ extends Control
 ## ## O miolo
 ##
 ## Era nove unidades de bege — um quinto da área do tabuleiro sem nada, o que num
-## tabuleiro de papelão nunca acontece. Agora tem o nome do jogo numa diagonal e
-## as molduras dos dois baralhos na outra.
+## tabuleiro de papelão nunca acontece. Agora tem uma praça redonda no centro, com
+## o nome do jogo em volta, e as molduras dos dois baralhos numa diagonal.
 ##
 ## As molduras não são enfeite: elas são **de onde a carta vem**. Até aqui uma
 ## casa de Sorte fazia um texto aparecer no aviso sem nenhuma origem visível na
@@ -88,9 +88,6 @@ const PLAYER_COLORS := [
 ]
 
 const TILE_FILL := Color("e4d5bb")
-## O canto é mais escuro porque ele é um evento e não uma propriedade — a
-## diferença de tom diz isso antes de o nome ser lido.
-const CORNER_FILL := Color("d3c2a5")
 const TILE_LINE := Color("241d18")
 const MIDDLE_FILL := Color("cdbb9d")
 ## Texto sobre o tampo claro. O `AppTheme.TEXT` é claro, feito para o fundo
@@ -146,14 +143,21 @@ const ACCENT_INK := Color("c08a24")
 ## ao lado do próprio contorno.
 const DECK_OFFSET := 2.7
 const DECK_SIZE := Vector2(1.45, 0.98)
-## Os dois baralhos ficam numa diagonal e o nome do jogo atravessa a **outra**.
-##
-## Os sinais parecem trocados e não são: em espaço de desenho `+y` aponta para
-## baixo, então um giro positivo leva o texto para a mesma diagonal em que os
-## baralhos estão. Foi exatamente assim que a primeira versão saiu — o nome do
-## jogo passando por dentro das duas pilhas.
+## Os dois baralhos ficam numa diagonal, apontando para a praça do centro.
 const DECK_ANGLE := -PI * 0.25
-const TITLE_ANGLE := -PI * 0.25
+## Raio da praça do centro, em unidades. Ver `_draw_plaza`. Cabe entre os dois
+## baralhos sem encostar neles.
+const PLAZA_RADIUS := 1.75
+
+## Tom de cada canto. Cada um é um acontecimento diferente, e a cor diz qual antes
+## do nome: a Partida paga, a cadeia prende, o Descanso dá o pote, e o "vá para a
+## cadeia" manda.
+const CORNER_TINTS := {
+	GO_CORNER: Color("cfe0b4"),
+	JAIL_CORNER: Color("e6cba0"),
+	PARKING_CORNER: Color("bed6e0"),
+	ARREST_CORNER: Color("e8b8ad"),
+}
 
 ## Cor do que é ilustração e não informação: o nome do jogo no miolo, o contorno
 ## dos baralhos. Baixa de propósito — o miolo tem de dar textura ao vazio sem
@@ -200,30 +204,47 @@ func _draw_middle(unit: float, origin: Vector2) -> void:
 	for which in [MonopolyBoard.CHANCE, MonopolyBoard.CHEST]:
 		_draw_deck_slot(which, center, unit)
 
-	var font := AppTheme.legacy_font(700)
-	var title := "METRÓPOLE"
-	var room := unit * (SPAN - CORNER * 2.0)
-	var size_pt := _fitting_size(font, title, room * 0.86, int(unit * 0.52))
-	if size_pt <= 0:
-		return
+	_draw_plaza(center, unit)
 
-	draw_set_transform(center, TITLE_ANGLE, Vector2.ONE)
-	# Uma faixa sob o nome, e não o nome solto.
-	#
-	# Solto no meio de nove unidades de bege, ele lia como um carimbo esquecido: a
-	# palavra é pequena perto do vazio que ela precisa ocupar, e aumentá-la até
-	# preencher deixaria o miolo mais chamativo que o anel, que é onde a partida
-	# acontece. A faixa preenche a diagonal com quase nada de tinta.
-	var band := Rect2(
-		Vector2(-room * 0.47, -size_pt * 0.95), Vector2(room * 0.94, size_pt * 1.9)
+
+## A praça no centro: um círculo com o nome do jogo correndo em volta.
+##
+## Era uma faixa diagonal com "METRÓPOLE", e com a câmera olhando de cada um dos
+## quatro lados ela ficava torta para todos. Em volta de um círculo o nome se lê
+## de qualquer lado. O meio da praça fica livre para o pote do Descanso.
+func _draw_plaza(center: Vector2, unit: float) -> void:
+	var radius := unit * PLAZA_RADIUS
+	draw_circle(center, radius, MIDDLE_FILL.lightened(0.10))
+	draw_arc(center, radius, 0.0, TAU, 64, Color(MIDDLE_INK, 0.75), maxf(1.0, unit * 0.04), true)
+	draw_arc(
+		center, radius * 0.72, 0.0, TAU, 64, Color(MIDDLE_INK, 0.45), maxf(1.0, unit * 0.025), true
 	)
-	draw_rect(band, Color(MIDDLE_INK, 0.12))
-	draw_rect(band, Color(MIDDLE_INK, 0.38), false, maxf(1.0, unit * 0.03))
-	var wide := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt).x
-	draw_string(
-		font, Vector2(-wide * 0.5, size_pt * 0.34), title,
-		HORIZONTAL_ALIGNMENT_CENTER, wide, size_pt, Color(MIDDLE_INK, 0.72)
-	)
+	var font := AppTheme.legacy_font(700)
+	var size_pt := int(unit * 0.30)
+	var text := "METRÓPOLE  •  METRÓPOLE  •  "
+	var ring := radius * 0.86
+	# Letra a letra, com o topo virado para o centro: de qualquer lado, a metade da
+	# volta mais perto de quem olha fica de pé e lida da esquerda para a direita.
+	var widths := PackedFloat32Array()
+	var total := 0.0
+	for letter in text:
+		var wide := font.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt).x
+		widths.append(wide)
+		total += wide
+	# Espaça para fechar a volta inteira.
+	var stretch := TAU * ring / maxf(1.0, total)
+	# Começa à esquerda: a primeira das duas cópias fica centrada embaixo.
+	var angle := PI
+	for index in text.length():
+		var step := widths[index] * stretch / ring
+		var middle := angle - step * 0.5
+		var spot := center + Vector2(cos(middle), sin(middle)) * ring
+		draw_set_transform(spot, middle - PI * 0.5, Vector2.ONE)
+		draw_string(
+			font, Vector2(-widths[index] * 0.5, size_pt * 0.36), text[index],
+			HORIZONTAL_ALIGNMENT_LEFT, -1, size_pt, Color(MIDDLE_INK, 0.85)
+		)
+		angle -= step
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -262,7 +283,7 @@ static func deck_spot(which: int) -> Vector2:
 
 func _draw_tile(tile: int, unit: float, origin: Vector2) -> void:
 	var rect := tile_rect(tile, unit, origin)
-	draw_rect(rect, CORNER_FILL if is_corner(tile) else TILE_FILL)
+	draw_rect(rect, CORNER_TINTS.get(tile, TILE_FILL))
 	draw_rect(rect, TILE_LINE, false, maxf(1.0, unit * 0.03))
 
 	if MonopolyBoard.can_build_on(tile):
@@ -304,7 +325,7 @@ func _draw_ownership(tile: int, rect: Rect2, unit: float) -> void:
 ## para o jogador da vez, isso deixa de ser convenção e vira função: o lado de
 ## quem joga fica sempre de pé.
 func _draw_label(tile: int, rect: Rect2, unit: float) -> void:
-	var font := AppTheme.legacy_font(600)
+	var font := AppTheme.legacy_font(700)
 	var angle := text_angle(tile)
 	# `along` é o comprimento útil do texto e `across` a profundidade da casa. Nos
 	# lados esquerdo e direito o retângulo está deitado mas de pé para quem lê,
@@ -329,7 +350,7 @@ func _draw_label(tile: int, rect: Rect2, unit: float) -> void:
 	# O teto sai do tamanho da casa, não do tamanho da palavra. Sem ele "Sorte"
 	# aparecia no dobro do corpo de "R. Vermelho" na casa ao lado, e o anel virava
 	# uma colcha de tipografias.
-	var ceiling := int(unit * (0.34 if is_corner(tile) else 0.24))
+	var ceiling := int(unit * (0.34 if is_corner(tile) else 0.27))
 	var size_pt := _fitting_size(font, text, along * 0.94, ceiling)
 	if size_pt <= 0:
 		return
@@ -375,7 +396,7 @@ func _draw_icon(tile: int, across: float, outer: float, unit: float) -> void:
 		return
 	var corner := is_corner(tile)
 	var spot := Vector2(0.0, _depth(across, outer, CORNER_ICON_AT if corner else ICON_AT))
-	var radius := unit * (0.20 if corner else 0.155)
+	var radius := unit * (0.28 if corner else 0.17)
 
 	match kind:
 		MonopolyBoard.Tile.GO:

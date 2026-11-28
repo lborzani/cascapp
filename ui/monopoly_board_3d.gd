@@ -46,17 +46,11 @@ extends Node3D
 ## crescem, e é a mesma conta que gira a câmera — o carro anda de frente, e o
 ## anel passa a ter sentido em vez de ser uma coleção de objetos parados.
 ##
-## ## A câmera anda atrás do peão da vez
+## ## A câmera olha a fileira do peão da vez
 ##
-## É o que o 3D compra. Ela fica perto, **atrás** de quem está jogando, e olha no
-## sentido em que ele anda — o peão caminha para dentro da tela em vez de
-## atravessá-la de lado. Como o eixo do giro é a direção da caminhada, ela vira
-## sozinha a cada canto do anel.
-##
-## O preço é a legibilidade do tampo: a fileira em que o peão está passa a ser
-## vista de enfiada, com o texto correndo para longe. É aceitável porque é
-## exatamente isso que o painel da direita mostra em letra grande — o tabuleiro
-## não precisa ser lido de relance quando há uma escritura aberta ao lado.
+## Ela fica do lado de fora da fileira em que o peão está, alta, com o lado
+## inteiro no quadro e o texto das casas de pé. Quando o peão anda ela aproxima e
+## abaixa, segue a caminhada, vira na esquina, e depois volta para o lado.
 ##
 ## `follow = -1` volta para o enquadramento do tabuleiro inteiro, que gira por
 ## assento (`(assento % 4) * 90°`) e enquadra tudo. Ninguém usa hoje; fica porque
@@ -85,8 +79,6 @@ const BOARD_THICKNESS := 0.34
 ## `ACCENT`), e o tabuleiro é desenho protegido: a troca de paleta do app não pode
 ## pintar as casas de outro verde. O fundo da sala continua seguindo o tema — ele
 ## é o ambiente em volta da mesa, não a mesa.
-const HOUSE_COLOR := Color("7ec27f")
-const HOTEL_COLOR := Color("e05a4d")
 const MARK_COLOR := Color("e05a4d")
 const HIGHLIGHT_COLOR := Color("d9a441")
 
@@ -122,44 +114,40 @@ const FOV_DEGREES := 38.0
 ## respiro que impede uma peça alta na fileira do fundo de encostar no topo.
 ##
 ## Só vale no enquadramento de tabuleiro inteiro — seguindo um peão, quem manda é
-## `FOLLOW_DISTANCE`.
+## `_side_distance`.
 const DISTANCE_FACTOR := 1.62
 
-## Distância da câmera ao peão que ela segue, em casas de borda. Cerca de sete
-## casas de largura no quadro: o bastante para ver de onde o peão veio e para
-## onde vai, e perto o bastante para as construções terem volume em vez de serem
-## pontinhos.
-const FOLLOW_DISTANCE := 10.8
-## Quanto a câmera olha **à frente** do peão, na direção da caminhada. Mirar nele
-## o põe no meio do quadro sem se ver aonde ele vai; mirando adiante, ele desce e
-## o que se vê é o caminho.
-const FOLLOW_AHEAD := 2.6
-## Quanto a mira desce **abaixo** do tampo, seguindo o peão.
+## Seguindo o peão, a câmera fica **do lado de fora** da fileira em que ele está,
+## de frente para ela e alta. A fileira inteira cabe no quadro e o nome das casas
+## fica de pé, que é como se lê um tabuleiro de mesa.
 ##
-## Mirar no tampo põe o horizonte no meio da tela: metade do quadro vira mesa
-## vazia, e o tabuleiro — a única coisa que se está olhando — fica espremido na
-## metade de baixo. Baixar a mira inclina a câmera mais para o chão, o horizonte
-## sobe para fora do quadro e o tampo sobe junto.
-##
-## É a mesma ideia de [constant LOOK_HEIGHT], que já fazia isto no enquadramento
-## de tabuleiro inteiro; o acompanhamento simplesmente não tinha o equivalente.
-const FOLLOW_LOOK_DROP := 1.7
-## Quanto a mira é puxada para o meio do tabuleiro. Zero é olhar só à frente do
-## peão, e sai do tampo nos cantos; um é olhar sempre para o centro, e o
-## acompanhamento deixa de existir.
-##
-## Era 0,55, que é mais da metade do caminho até o centro — e somado ao avanço
-## punha a mira a quase quatro unidades do peão, num quadro cuja meia-largura é
-## cinco. O peão vivia encostado na borda esquerda e, perto dos cantos, saía.
-const FOLLOW_CENTER_PULL := 0.35
-## Distância máxima entre a mira e o peão, em casas de borda.
-##
-## É a **garantia** que o puxão para o centro não dá: aquele é uma preferência —
-## "olhe mais para dentro do tabuleiro quando der" — e uma preferência não impede
-## o caso ruim, ela só o torna menos frequente. Com a coleira, seja qual for a
-## combinação de avanço e puxão, o peão está sempre dentro deste raio da mira, e
-## portanto sempre no quadro.
-const FOLLOW_LEASH := 2.4
+## A versão anterior ficava atrás do peão, olhando no sentido da caminhada: dava
+## sensação de viagem, mas a fileira era vista de enfiada, com o texto correndo
+## para longe, e só se sabia onde se caiu pela escritura.
+const SIDE_PITCH := 58.0
+## Distância mínima, em casas de borda. A real sai da largura da janela, para a
+## fileira de 11 casas caber de ponta a ponta (ver `_side_distance`).
+const SIDE_DISTANCE := 12.5
+## Folga sobre a fileira, de cada lado, na conta da largura.
+const SIDE_MARGIN := 1.4
+## Quanto a mira entra no tabuleiro a partir da fileira. Mirar na fileira deixa
+## metade do quadro de mesa vazia atrás dela; entrando, o miolo sobe para o quadro.
+const SIDE_INWARD := 0.5
+## Quanto a mira acompanha o peão ao longo da fileira. Zero é o meio do lado,
+## sempre; um é o peão no meio do quadro, e as pontas do lado saem.
+const SIDE_PAN := 0.3
+## Quanto a mira vai para a direita da tela, em casas. Desliza a fileira para a
+## esquerda, longe da escritura e da barra, que ficam no canto direito.
+const SIDE_SHIFT := 1.3
+## Durante a caminhada a câmera **aproxima** do peão e mais rasante: é o momento
+## em que se olha para ele. Chegando, ela fica um instante e volta para o lado.
+const WALK_PITCH := 46.0
+const WALK_DISTANCE := 8.6
+const WALK_INWARD := 1.2
+## Quanto ela demora para aproximar ou voltar, e quanto fica perto depois que o
+## peão chega.
+const CLOSE_SECONDS := 0.45
+const WALK_HOLD := 0.6
 ## Suavidade do acompanhamento, por segundo. Alto demais e a câmera cola no peão,
 ## que pula — e o tabuleiro inteiro passa a pular junto.
 const FOLLOW_LERP := 3.4
@@ -178,7 +166,11 @@ const LOOK_HEIGHT := -0.9
 ## Escura, mas **acima** do fundo do app: com os dois quase iguais a sombra que a
 ## caixa projeta não tem onde aparecer, e a mesa deixa de servir para a única
 ## coisa que ela faz.
-const TABLE_COLOR := Color("2a2119")
+const TABLE_COLOR := Color("3a3d43")
+## Onde a neblina começa e onde ela já cobriu tudo, em distância da câmera. Começa
+## depois da fileira do fundo do tabuleiro, para nunca lavar o tampo.
+const FOG_BEGIN := 24.0
+const FOG_END := 46.0
 ## Nove vezes o tabuleiro, e não três.
 ##
 ## Três acabava **dentro do quadro**: seguindo o peão, a câmera olha para o tampo,
@@ -208,17 +200,14 @@ const BOARD_LIP := 0.11
 ## aviso vinda de lugar nenhum, e a pilha é o que dá origem a ela.
 const DECK_THICKNESS := 0.09
 
-## Medidas das peças, em unidades de mundo — lembrando que uma casa de borda mede
-## **uma**.
-##
-## Quatro casas têm de caber ao longo de uma casa de borda sem encostar: as vagas
-## ficam a 0,25 uma da outra, então a largura tem de ser menor que isso.
-const HOUSE_WIDTH := 0.22
-const HOTEL_WIDTH := 0.62
-const BUILDING_WALLS := 0.20
-const BUILDING_ROOF := 0.14
-## Menos que a faixa de cor (0,30), para a construção pousar **dentro** dela.
-const BUILDING_DEPTH := 0.24
+## O maço de notas do pote: cor, quanto sobe por moeda e o teto.
+const POT_COLOR := Color("7fb069")
+const POT_HEIGHT_PER_COIN := 0.0012
+const POT_MAX_HEIGHT := 0.9
+
+## As medidas da casa e do hotel moram nos modelos (`art/metropole`): a casa tem
+## 0,22 de largura, para quatro caberem nas vagas de 0,25 de uma casa de borda, e
+## 0,24 de fundo, menos que a faixa de cor (0,30), para pousar dentro dela.
 
 ## Quanto o dedo anda antes de o toque virar arrasto, em pixels.
 ##
@@ -298,6 +287,12 @@ var _pivot: Node3D = null
 var _pieces: Node3D = null
 var _highlight: MeshInstance3D = null
 var _pawns: Array[Node3D] = []
+## A maquete de cidade em volta e as torres do miolo ([monopoly_city.gd]).
+var _city: MonopolyCity = null
+## O pote do Descanso na praça do centro. Ver `_build_pot`.
+var _pot: Node3D = null
+## O material das peças do kit (casa e hotel): a cor vem dos vértices.
+var _kit_material: StandardMaterial3D = null
 
 var _target_yaw := 0.0
 var _yaw := 0.0
@@ -311,11 +306,21 @@ var _dirty_pieces := true
 ## Quadros ainda a renderizar do tampo. Ver `_process` para o porquê de dois.
 var _face_frames := 0
 var _walk := {}
+## Casa em que o peão que anda está agora, para a câmera virar na esquina junto.
+var _walk_tile := -1
+## 0 é a vista do lado, 1 é colada no peão que anda. Ver `_track_follow`.
+var _closeness := 0.0
+## Quanto falta para a câmera voltar depois que o peão chegou.
+var _hold := 0.0
+## Inclinação e distância do acompanhamento no quadro atual, para a câmera livre
+## nascer de onde ela estava.
+var _follow_pitch := SIDE_PITCH
+var _follow_distance := SIDE_DISTANCE
 
 ## Inclinação e distância da câmera livre. Semeadas do enquadramento em curso no
 ## instante em que o jogador pega a câmera, para não haver salto.
 var _free_pitch := PITCH_DEGREES
-var _free_distance := FOLLOW_DISTANCE
+var _free_distance := SIDE_DISTANCE
 ## Dedos encostados agora: índice → posição. Um é órbita, dois é pinça.
 var _touches := {}
 ## Onde o gesto começou, para a folga ser medida contra ele.
@@ -364,6 +369,15 @@ func _build_environment() -> void:
 	environment.adjustment_enabled = true
 	environment.adjustment_contrast = 1.06
 	environment.adjustment_saturation = 1.12
+	# A cidade em volta some ao longe na cor do fundo do app, em vez de acabar
+	# numa borda: a neblina por profundidade apaga o que passa da mesa.
+	environment.fog_enabled = true
+	environment.fog_mode = Environment.FOG_MODE_DEPTH
+	environment.fog_light_color = AppTheme.BACKGROUND
+	environment.fog_density = 1.0
+	environment.fog_sky_affect = 0.0
+	environment.fog_depth_begin = FOG_BEGIN
+	environment.fog_depth_end = FOG_END
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
@@ -538,7 +552,59 @@ func _build_board() -> void:
 	body.position.y = (BOARD_THICKNESS - 0.01) * 0.5
 	add_child(body)
 
+	# A moldura de madeira com friso de latão, do kit: abraça o tampo e transforma
+	# a caixa em peça de mesa.
+	var frame := MeshInstance3D.new()
+	frame.mesh = MonopolyCity.kit_mesh("moldura")
+	frame.material_override = MonopolyCity.kit_material()
+	add_child(frame)
+
 	_build_decks()
+	_build_pot()
+	_city = MonopolyCity.new()
+	_city.base_y = BOARD_THICKNESS
+	add_child(_city)
+
+
+## O pote do Descanso na praça do centro: um maço de notas que cresce com o que
+## entra e um letreiro com o valor, sempre virado para a câmera.
+func _build_pot() -> void:
+	_pot = Node3D.new()
+	_pot.position = Vector3(0.0, BOARD_THICKNESS, 0.0)
+	_pot.visible = false
+	add_child(_pot)
+	var bills := MeshInstance3D.new()
+	bills.name = "Bills"
+	var box := BoxMesh.new()
+	box.size = Vector3(0.95, 1.0, 0.5)
+	bills.mesh = box
+	bills.set_surface_override_material(0, MonopolyToken.plastic(POT_COLOR, 0.7))
+	bills.rotation.y = Face.DECK_ANGLE
+	_pot.add_child(bills)
+	var sign := Label3D.new()
+	sign.name = "Sign"
+	sign.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	sign.font = AppTheme.font(800)
+	sign.font_size = 72
+	sign.outline_size = 18
+	sign.modulate = Color("fff6d8")
+	sign.outline_modulate = Color("2d4a1f")
+	sign.pixel_size = 0.006
+	_pot.add_child(sign)
+
+
+func _sync_pot() -> void:
+	var amount := MonopolyRules.pot_of(state)
+	_pot.visible = amount > 0
+	if amount <= 0:
+		return
+	var height := clampf(amount * POT_HEIGHT_PER_COIN, 0.05, POT_MAX_HEIGHT)
+	var bills: MeshInstance3D = _pot.get_node("Bills")
+	bills.scale.y = height
+	bills.position.y = height * 0.5
+	var sign: Label3D = _pot.get_node("Sign")
+	sign.text = "POTE\nM %d" % amount
+	sign.position.y = height + 0.55
 
 
 ## As duas pilhas de cartas no miolo, em cima da moldura que o tampo pinta.
@@ -703,79 +769,61 @@ static func _approach_angle(from: float, to: float, step: float) -> float:
 	return from + signf(difference) * step
 
 
-## Persegue o peão da vez: leva a mira até ele e vira para o lado em que ele está.
+## Persegue o peão da vez: vira para a fileira em que ele está e, enquanto ele
+## anda, aproxima.
 ##
 ## O alvo é amortecido e o giro passa pelo mesmo `_approach_angle` do giro por
 ## assento. Sem o amortecimento a câmera cola no peão — que **pula** entre casas —
-## e o tabuleiro inteiro passa a pular junto, o que embrulha o estômago em três
-## segundos.
+## e o tabuleiro inteiro passa a pular junto.
 func _track_follow(delta: float) -> void:
 	if free:
-		# Na mão do jogador a mira desliza para o meio do tabuleiro.
-		#
-		# Orbitar em volta do peão pareceria certo e não é: afastando de um canto,
-		# o tabuleiro sai do quadro e metade da tela vira fundo. Em volta do centro,
-		# a distância sozinha resolve "ver a casa" e "ver o anel inteiro" — e o
-		# deslize evita o salto de quem pegou a câmera com o peão enquadrado.
+		# Na mão do jogador a mira desliza para o meio do tabuleiro: em volta do
+		# centro, a distância sozinha resolve "ver a casa" e "ver o anel inteiro".
 		_focus = _focus.lerp(Vector3.ZERO, minf(1.0, delta * FOLLOW_LERP))
 		return
 	if follow < 0 or state == null or follow >= MonopolyRules.seats_of(state):
 		return
-	var tile := MonopolyRules.position_of(state, follow)
-	var travel := tile_along(tile)
-	# A câmera fica **atrás** do peão, olhando no sentido em que ele anda: o eixo
-	# do giro é a direção da caminhada, e não o lado do tabuleiro.
-	#
-	# `tile_along` aponta para onde os índices crescem, que é para onde se anda.
-	# Pondo a câmera em `-travel`, o peão caminha para dentro da tela em vez de
-	# atravessá-la de lado.
-	#
-	# O preço é a legibilidade: a fileira em que ele está passa a ser vista de
-	# enfiada, com o texto correndo para longe. É aceitável porque a escritura da
-	# casa é justamente o que o painel da direita mostra — o tampo não precisa
-	# ser lido de relance quando há um painel dizendo a mesma coisa em letra
-	# grande.
-	_target_yaw = atan2(-travel.x, -travel.z)
+	var walking := not _walk.is_empty() and int(_walk["player"]) == follow
+	var tile := _walk_tile if walking and _walk_tile >= 0 else MonopolyRules.position_of(state, follow)
+	var inward := tile_inward(tile)
+	# A câmera do lado de fora da fileira: o deslocamento dela, que o pivô gira de
+	# `(0, 0, 1)`, aponta para `-inward`.
+	_target_yaw = atan2(-inward.x, -inward.z)
+
+	_hold = WALK_HOLD if walking else maxf(0.0, _hold - delta)
+	_closeness = move_toward(_closeness, 1.0 if _hold > 0.0 else 0.0, delta / CLOSE_SECONDS)
 
 	var spot := _pawn_spot(tile, follow)
 	if follow < _pawns.size() and _pawns[follow] != null:
 		# Durante a caminhada o peão está entre duas casas, e é dele que a mira
 		# sai — o estado já aponta para o destino.
 		spot = _pawns[follow].position
-	# À frente, para se ver aonde ele vai, e para dentro do tabuleiro. Olhando na
-	# direção da caminhada, "para dentro" é a **direita da tela** — então o mesmo
-	# empurrão que enche o quadro de tabuleiro também desliza o peão para a
-	# esquerda, para longe do painel.
-	# À frente do peão, e depois puxada para o meio do tabuleiro.
-	#
-	# Só "à frente" põe a mira fora do tampo sempre que ele se aproxima de um
-	# canto, e a câmera acaba enquadrando o vazio ao lado: metade da tela vira
-	# fundo preto. A primeira tentativa de conserto foi prender a mira numa caixa
-	# dentro da borda — e a trava brigou com o avanço, empurrando a mira para
-	# **trás** do peão, que passou a aparecer no fundo do quadro em vez de na
-	# frente dela.
-	#
-	# A interpolação para o centro faz as duas coisas com um número só: a mira
-	# nunca sai do tampo, e o que sobra de avanço continua mostrando aonde ele vai.
-	var wanted: Vector3 = (spot + travel * FOLLOW_AHEAD).lerp(Vector3.ZERO, FOLLOW_CENTER_PULL)
-	wanted.y = 0.0
-	# E depois a coleira, que é o que o puxão não garante.
-	#
-	# O puxão é uma **preferência** — "olhe mais para dentro quando der" — e uma
-	# preferência não impede o caso ruim, só o torna raro. Somado ao avanço, ele
-	# punha a mira longe demais do peão: ele vivia na borda esquerda do quadro e,
-	# em certas casas, saía dele. Aqui a mira volta para dentro de um raio do
-	# peão, custe o que custar ao enquadramento — o peão da vez é o assunto da
-	# tela, e uma câmera que o perde não está seguindo ninguém.
-	var flat := Vector3(spot.x, 0.0, spot.z)
-	if wanted.distance_to(flat) > FOLLOW_LEASH:
-		wanted = flat + (wanted - flat).normalized() * FOLLOW_LEASH
+	spot.y = 0.0
+	var along := tile_along(tile)
+	# O meio da fileira, puxado um pouco na direção do peão e para dentro.
+	var row := -inward * (BOARD_SPAN - Face.CORNER) * 0.5
+	# A direita da tela, olhando de fora para dentro, é `-along`.
+	var side_focus := row + along * (spot.dot(along) * SIDE_PAN - SIDE_SHIFT) + inward * SIDE_INWARD
+	var walk_focus := spot + inward * WALK_INWARD
+	var wanted := side_focus.lerp(walk_focus, smoothstep(0.0, 1.0, _closeness))
 	if not _focus_ready:
 		_focus_ready = true
 		_focus = wanted
 		_yaw = _target_yaw
 		return
 	_focus = _focus.lerp(wanted, minf(1.0, delta * FOLLOW_LERP))
+
+
+## Distância que faz a fileira inteira caber na largura da janela.
+##
+## O `fov` do Godot é vertical, e a janela do tabuleiro é o que sobra depois da
+## coluna dos jogadores: mais quadrada que a tela. Um número fixo afinado num
+## formato corta as pontas da fileira no outro.
+func _side_distance() -> float:
+	var frame := Vector2(get_viewport().get_visible_rect().size)
+	var aspect := frame.x / maxf(1.0, frame.y)
+	var half_width := tan(deg_to_rad(FOV_DEGREES) * 0.5) * aspect
+	return maxf(SIDE_DISTANCE, BOARD_SPAN * 0.5 * SIDE_MARGIN / maxf(0.001, half_width))
 
 
 func _place_camera() -> void:
@@ -793,8 +841,12 @@ func _place_camera() -> void:
 		return
 
 	if follow >= 0:
-		_camera.position = Vector3(0.0, sin(pitch), cos(pitch)) * FOLLOW_DISTANCE
-		_camera.look_at(_focus + Vector3.DOWN * FOLLOW_LOOK_DROP, Vector3.UP)
+		var close := smoothstep(0.0, 1.0, _closeness)
+		_follow_pitch = lerpf(SIDE_PITCH, WALK_PITCH, close)
+		_follow_distance = lerpf(_side_distance(), WALK_DISTANCE, close)
+		var tilt := deg_to_rad(_follow_pitch)
+		_camera.position = Vector3(0.0, sin(tilt), cos(tilt)) * _follow_distance
+		_camera.look_at(_focus, Vector3.UP)
 		return
 
 	# A distância **respira com o giro**, e é preciso.
@@ -918,6 +970,10 @@ func _sync_pieces() -> void:
 	if not _walk.is_empty():
 		_move_walking_pawn()
 
+	if _city != null:
+		_city.show_state(state)
+	_sync_pot()
+
 	_highlight.visible = focused >= 0
 	if focused >= 0:
 		var plane: PlaneMesh = _highlight.mesh
@@ -933,13 +989,13 @@ func _spawn_buildings(tile: int) -> void:
 	if built <= 0:
 		return
 	if built >= MonopolyBoard.HOTEL:
-		var hotel := _make_building(HOTEL_WIDTH, HOTEL_COLOR)
+		var hotel := _make_building("hotel")
 		hotel.position = tile_spot(tile, Face.BAND_AT, 0.0)
 		hotel.rotation.y = -Face.text_angle(tile)
 		_pieces.add_child(hotel)
 		return
 	for index in built:
-		var house := _make_building(HOUSE_WIDTH, HOUSE_COLOR)
+		var house := _make_building("casa")
 		# Quatro vagas ao longo da casa, ocupadas da esquerda para a direita: é
 		# como elas aparecem no tabuleiro de papelão, e é o que faz "três casas"
 		# ser contável de relance em vez de medido.
@@ -949,31 +1005,16 @@ func _spawn_buildings(tile: int) -> void:
 		_pieces.add_child(house)
 
 
-## Casa e hotel são o mesmo volume em duas larguras: uma caixa com telhado de
-## duas águas. O hotel é largo e vermelho, a casa é quadrada e verde — as duas
-## diferenças juntas, porque só a cor não sobrevive a quem não distingue verde de
-## vermelho.
-func _make_building(width: float, color: Color) -> Node3D:
-	var node := Node3D.new()
-	var walls := MeshInstance3D.new()
-	walls.mesh = MonopolyToken.mesh("walls_%.2f" % width, func() -> Mesh:
-		var box := BoxMesh.new()
-		box.size = Vector3(width, BUILDING_WALLS, BUILDING_DEPTH)
-		return box
-	)
-	walls.set_surface_override_material(0, MonopolyToken.plastic(color, 0.55))
-	walls.position.y = BUILDING_WALLS * 0.5
-	node.add_child(walls)
-
-	var roof := MeshInstance3D.new()
-	roof.mesh = MonopolyToken.mesh("roof_%.2f" % width, func() -> Mesh:
-		var prism := PrismMesh.new()
-		prism.size = Vector3(width, BUILDING_ROOF, BUILDING_DEPTH)
-		return prism
-	)
-	roof.set_surface_override_material(0, MonopolyToken.plastic(color.darkened(0.28), 0.55))
-	roof.position.y = BUILDING_WALLS + BUILDING_ROOF * 0.5
-	node.add_child(roof)
+## Casa ou hotel, do kit de `art/metropole`. A casa é verde, baixa, com porta,
+## janela e chaminé; o hotel é vermelho, alto, com duas fileiras de janelas e o
+## letreiro "H". Forma e altura junto da cor, porque só a cor não sobrevive a
+## quem não distingue verde de vermelho. A frente (+Z) fica para fora do tabuleiro.
+func _make_building(model: String) -> Node3D:
+	var node := MeshInstance3D.new()
+	node.mesh = MonopolyCity.kit_mesh(model)
+	if _kit_material == null:
+		_kit_material = MonopolyCity.kit_material()
+	node.material_override = _kit_material
 	return node
 
 
@@ -1123,6 +1164,7 @@ func _move_walking_pawn() -> void:
 	# Vira ao entrar na casa nova, e não no meio do salto: dobrar a esquina no ar
 	# faz o carro girar em torno do próprio eixo entre duas casas.
 	_face_along(_pawns[player], path[step])
+	_walk_tile = path[step]
 
 
 # --- toque --------------------------------------------------------------------
@@ -1276,8 +1318,10 @@ func _zoom(amount: float) -> void:
 ## pular antes de ela responder ao dedo.
 func _enter_free() -> void:
 	free = true
-	_free_pitch = PITCH_DEGREES
-	_free_distance = FOLLOW_DISTANCE if follow >= 0 else _free_distance
+	_free_pitch = clampf(_follow_pitch if follow >= 0 else PITCH_DEGREES, FREE_PITCH_MIN, FREE_PITCH_MAX)
+	_free_distance = clampf(
+		_follow_distance if follow >= 0 else _free_distance, FREE_DISTANCE_MIN, FREE_DISTANCE_MAX
+	)
 	camera_freed.emit()
 
 

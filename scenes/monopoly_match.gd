@@ -59,10 +59,10 @@ extends Control
 
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 
-## Largura da coluna da esquerda, na base deitada de 768. Larga o bastante para
-## "M 1500" e um nome curto; estreita o bastante para o tabuleiro continuar sendo
-## o assunto da tela.
-const RAIL_WIDTH := 168
+## Altura da faixa dos jogadores, embaixo de ponta a ponta. Era uma coluna à esquerda de 168 de largura, a tela inteira
+## de altura: um quarto da tela para seis números. Deitada, a tela sobra em largura
+## e falta em altura, e a faixa embaixo devolve essa coluna ao tabuleiro.
+const RAIL_HEIGHT := 64
 ## Folga do painel flutuante em relação ao canto.
 const PANEL_MARGIN := 10
 ## Largura do painel de escritura.
@@ -117,7 +117,7 @@ var _stage: Control = null
 ## A carta virada, por cima de tudo.
 var _card: MonopolyCardPopup = null
 var _panel: MonopolyPanel = null
-var _rail: VBoxContainer = null
+var _rail: HBoxContainer = null
 var _cards: Array[MonopolyPlayerCard] = []
 var _banner: Banner = null
 var _bar: PanelContainer = null
@@ -131,10 +131,9 @@ var _trade: MonopolyTrade = null
 var _trade_layer: Control = null
 var _match_status: MatchStatus = null
 var _match_bar: MatchBar = null
-## O espaço no topo da coluna que fica embaixo da barra. A barra flutua por cima
-## da tela inteira; a coluna desce a altura dela, o tabuleiro não.
-var _rail_top: Control = null
 var _trade_button: Button = null
+## A vez para a qual o painel foi aberto. Ver `_refresh`.
+var _panel_turn := -1
 var _recenter: Button = null
 var _result: MonopolyResult = null
 ## Um lance está sendo resolvido — dado girando, peão andando. Enquanto isso a
@@ -233,15 +232,6 @@ func _build_layout() -> void:
 	row.add_theme_constant_override("separation", 8)
 	safe.add_child(row)
 
-	_rail = VBoxContainer.new()
-	_rail.custom_minimum_size.x = RAIL_WIDTH
-	_rail.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	row.add_child(_rail)
-
-	_rail_top = Control.new()
-	_rail_top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_rail.add_child(_rail_top)
-
 	# A barra da partida **por cima** do tabuleiro, translúcida, e não acima dele.
 	# O tabuleiro 3D é o jogo inteiro nesta tela e uma tela deitada tem 432 de
 	# altura: uma barra opaca tirava dez por cento da mesa para mostrar o tempo e
@@ -307,8 +297,9 @@ func _build_layout() -> void:
 	# preset deixa ali dá **largura negativa**. O botão nasceu como uma lasca de
 	# três pixels no canto da tela.
 	_recenter.offset_right = PANEL_MARGIN + RECENTER_WIDTH
-	_recenter.offset_top = -(PANEL_MARGIN + 28)
-	_recenter.offset_bottom = -PANEL_MARGIN
+	# Logo acima da faixa dos jogadores.
+	_recenter.offset_top = -(PANEL_MARGIN * 2 + RAIL_HEIGHT + 28)
+	_recenter.offset_bottom = -(PANEL_MARGIN * 2 + RAIL_HEIGHT)
 	_recenter.pressed.connect(func() -> void: _board.recenter())
 	stage.add_child(_recenter)
 
@@ -318,13 +309,30 @@ func _build_layout() -> void:
 	_panel.offset_left = -(PANEL_MARGIN + PANEL_WIDTH)
 	_panel.offset_top = PANEL_MARGIN
 	_panel.offset_right = -PANEL_MARGIN
-	_panel.offset_bottom = -(PANEL_MARGIN * 2 + BAR_HEIGHT)
+	_panel.offset_bottom = -(PANEL_MARGIN * 3 + RAIL_HEIGHT + BAR_HEIGHT)
 	_panel.naming(_player_label)
+	_panel.folded = true
 	_panel.tile_chosen.connect(_on_tile_tapped)
 	_panel.action_requested.connect(_on_action)
+	_panel.folded_changed.connect(_fit_panel)
 	stage.add_child(_panel)
 
 	_build_bar(stage)
+
+	# A faixa dos jogadores, embaixo, de ponta a ponta. Os cartões dividem a
+	# largura por igual e flutuam sobre o tabuleiro como a barra.
+	#
+	# De ponta a ponta, e não ao lado da barra dos dados: na base deitada de 768 a
+	# barra leva 230, e o que sobrava (uns 490) não cabia nem quatro cartões de
+	# 127. A barra e a escritura sobem a altura da faixa.
+	_rail = HBoxContainer.new()
+	_rail.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
+	_rail.offset_left = PANEL_MARGIN
+	_rail.offset_right = -PANEL_MARGIN
+	_rail.offset_top = -(PANEL_MARGIN + RAIL_HEIGHT)
+	_rail.offset_bottom = -PANEL_MARGIN
+	_rail.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	stage.add_child(_rail)
 
 	_banner = _match_bar.notice
 	# O aviso daqui é notícia, e não confirmação de um toque: ele conta o que
@@ -338,7 +346,8 @@ func _build_layout() -> void:
 	var seats := MonopolyRules.seats_of(_state)
 	for player in seats:
 		var card := MonopolyPlayerCard.new()
-		card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.size_flags_stretch_ratio = 1.0
 		card.chosen.connect(_on_player_chosen)
 		_rail.add_child(card)
 		# Depois de entrar na árvore: os rótulos que ele aperta só existem a partir
@@ -499,8 +508,9 @@ func _build_bar(stage: Control) -> void:
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	bar.offset_left = -(PANEL_MARGIN + BAR_WIDTH)
 	bar.offset_right = -PANEL_MARGIN
-	bar.offset_top = -(PANEL_MARGIN + BAR_HEIGHT)
-	bar.offset_bottom = -PANEL_MARGIN
+	# Logo acima da faixa dos jogadores, que ocupa a largura toda embaixo.
+	bar.offset_top = -(PANEL_MARGIN * 2 + RAIL_HEIGHT + BAR_HEIGHT)
+	bar.offset_bottom = -(PANEL_MARGIN * 2 + RAIL_HEIGHT)
 	var style := AppTheme.box(
 		Color(AppTheme.SURFACE, 0.96), AppTheme.RADIUS_LARGE, AppTheme.BORDER, 1
 	)
@@ -732,7 +742,14 @@ func _fit_panel() -> void:
 	await get_tree().process_frame
 	if not is_inside_tree() or _bar == null or _panel == null:
 		return
-	_panel.offset_bottom = -(PANEL_MARGIN * 2 + maxf(float(BAR_HEIGHT), _bar.size.y))
+	# Recolhido, o fundo do painel é o próprio topo: um `Control` nunca fica menor
+	# que o mínimo do conteúdo, então ele encolhe até o cabeçalho.
+	if _panel.folded:
+		_panel.anchor_bottom = 0.0
+		_panel.offset_bottom = _panel.offset_top
+		return
+	_panel.anchor_bottom = 1.0
+	_panel.offset_bottom = -(PANEL_MARGIN * 3 + RAIL_HEIGHT + maxf(float(BAR_HEIGHT), _bar.size.y))
 
 
 ## Rola os dois dados e joga o lance que eles formam.
@@ -1100,7 +1117,7 @@ func _reason(
 		MonopolyRules.Act.UNMORTGAGE:
 			return "%s resgatou %s por %d." % [who, MonopolyBoard.display_name(target), -moved]
 		MonopolyRules.Act.BAIL:
-			return "%s pagou %d de fiança e saiu da cadeia." % [who, -moved]
+			return "%s pagou %d de fiança e saiu da cadeia. Vai para o pote." % [who, -moved]
 		MonopolyRules.Act.USE_CARD:
 			return "%s usou a carta de saída livre." % who
 
@@ -1131,14 +1148,18 @@ func _reason(
 			who, others_total / others.size(), others_total
 		]
 
-	# Ninguém do outro lado: o banco.
+	# Ninguém do outro lado: o banco, ou o pote do Descanso.
+	var standing := MonopolyRules.position_of(_state, actor)
 	if moved < 0:
-		var standing := MonopolyRules.position_of(_state, actor)
+		# O que sobra aqui é imposto, multa, reforma ou fiança: tudo vai para o pote.
+		var pot := " Pote do Descanso: M %d." % MonopolyRules.pot_of(_state)
 		if MonopolyBoard.kind_of(standing) == MonopolyBoard.Tile.TAX:
 			# O nome da casa **é** o imposto ("Imposto de Renda"), então dizer "de
 			# imposto em Imposto de Renda" é dizer duas vezes.
-			return "%s pagou %d de %s." % [who, -moved, MonopolyBoard.display_name(standing)]
-		return "%s pagou %d ao banco." % [who, -moved]
+			return "%s pagou %d de %s.%s" % [who, -moved, MonopolyBoard.display_name(standing), pot]
+		return "%s pagou %d.%s" % [who, -moved, pot]
+	if MonopolyBoard.kind_of(standing) == MonopolyBoard.Tile.PARKING:
+		return "%s parou no Descanso e levou o pote: M %d!" % [who, moved]
 	return "%s recebeu %d do banco." % [who, moved]
 
 
@@ -1219,6 +1240,10 @@ func _refresh() -> void:
 	# botões que este aparelho não pode apertar.
 	_panel.viewer = Game.local_seat if Game.mode == Game.Mode.ONLINE else turn
 	_panel.acting = live and _my_turn() and not _busy
+	# A vez trocou: a escritura aberta era do turno anterior.
+	if turn != _panel_turn:
+		_panel_turn = turn
+		_panel.folded = true
 	if _panel.tile < 0:
 		_panel.tile = _board.focused
 	_panel.refresh()
@@ -1292,6 +1317,7 @@ func _on_tile_tapped(tile: int) -> void:
 	_panel.tile = tile
 	_panel.listing = false
 	_panel.listing_of = -1
+	_panel.folded = false
 	_panel.refresh()
 
 
@@ -1306,12 +1332,13 @@ func _on_tile_tapped(tile: int) -> void:
 ## para desfazer.
 func _on_player_chosen(player: int) -> void:
 	Sound.play(Sound.Cue.TAP)
-	if _panel.listing and _panel.listing_of == player:
+	if _panel.listing and _panel.listing_of == player and not _panel.folded:
 		_panel.listing = false
 		_panel.listing_of = -1
 	else:
 		_panel.listing = true
 		_panel.listing_of = player
+		_panel.folded = false
 	_panel.refresh()
 
 
@@ -1560,13 +1587,12 @@ func _restart() -> void:
 ## `actor_of` não é `turn_of` —, e fechar a tela por gesto tiraria da frente os
 ## dois únicos botões que destravam os outros jogadores. O gesto não faz nada, e
 ## é a resposta certa: a saída daqui é "Aceitar" ou "Recusar".
-## A coluna e o painel descem a altura da barra. O tabuleiro não: é por ele passar
-## por baixo dela que a barra é translúcida.
+## O painel desce a altura da barra. O tabuleiro não: é por ele passar por baixo
+## dela que a barra é translúcida.
 func _fit_under_bar() -> void:
 	if _match_bar == null:
 		return
 	var room := _match_bar.size.y
-	_rail_top.custom_minimum_size.y = maxf(0.0, room - 8.0)
 	if _panel != null:
 		_panel.offset_top = room + PANEL_MARGIN - 8.0
 

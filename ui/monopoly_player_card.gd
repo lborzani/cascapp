@@ -1,9 +1,10 @@
 class_name MonopolyPlayerCard
 extends PanelContainer
 
-## Uma faixa da coluna da esquerda: um jogador e o dinheiro dele.
+## Um cartão da faixa dos jogadores, embaixo à esquerda: um jogador e o dinheiro
+## dele.
 ##
-## A coluna é a resposta para "como está a partida". Ela fica **sempre visível**,
+## A faixa é a resposta para "como está a partida". Ela fica **sempre visível**,
 ## e é por isso que a informação dela é curta: a bolacha na cor do peão, o nome e
 ## o caixa. Detalhe de propriedade é pergunta de painel, não de coluna — quem olha
 ## para cá quer comparar seis jogadores de relance.
@@ -20,8 +21,8 @@ extends PanelContainer
 ## A faixa foi tocada: quem olha quer ver as propriedades deste jogador.
 signal chosen(player: int)
 
-## Corpos nos dois tamanhos: mesa curta e mesa cheia. Seis faixas não cabem nos
-## 416 de altura da base deitada no tamanho normal.
+## Corpos nos dois tamanhos: mesa curta e mesa cheia. Com seis, cada cartão fica
+## com um sexto da faixa, e o tamanho normal corta o caixa.
 const SIZES := {
 	false: {"name": 13, "cash": 19, "pad": 6, "coaster": 36},
 	true: {"name": 11, "cash": 15, "pad": 2, "coaster": 28},
@@ -29,9 +30,20 @@ const SIZES := {
 ## Quanto o selo de diferença fica na tela.
 const DELTA_HOLD := 1.6
 
-## O visual da loja de quem joga com esta cor: a moldura da bolacha e a cor do
-## nome. Vazio para máquina.
-var look := {}
+## O visual da loja de quem joga com esta cor: a capa no fundo, a moldura da
+## bolacha e a cor do nome. Vazio para máquina.
+var look := {}:
+	set(value):
+		# A cena reescreve o visual a cada `_refresh`; recriar a capa a cada vez
+		# reiniciaria a animação dela.
+		if value == look:
+			return
+		look = value
+		_sync_cover()
+## A capa do perfil atrás do cartão, como na etiqueta dos outros jogos
+## ([PlayerTag]). Desenhada atrás do próprio fundo, que fica translúcido para ela
+## aparecer e mantém a borda limão da vez por cima.
+var _cover: Panel = null
 var _coaster: Coaster = null
 var _name: Label = null
 var _cash: Label = null
@@ -82,13 +94,22 @@ func _ready() -> void:
 	_cash.add_theme_font_override("font", AppTheme.display(600))
 	column.add_child(_cash)
 
+	# O selo flutua no canto de cima à direita, por cima do cartão: dentro da linha
+	# ele alargava o cartão enquanto aparecia, e na faixa de baixo isso empurrava os
+	# vizinhos para cima da barra dos dados.
+	var overlay := Control.new()
+	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(overlay)
 	_delta = Label.new()
 	_delta.visible = false
-	_delta.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	_delta.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_delta.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_delta.offset_top = 4
+	_delta.offset_right = -6
 	_delta.add_theme_font_override("font", AppTheme.font(800))
 	_delta.add_theme_font_size_override("font_size", 11)
 	_delta.add_theme_color_override("font_color", AppTheme.ACCENT_INK)
-	line.add_child(_delta)
+	overlay.add_child(_delta)
 
 	dense(false)
 
@@ -142,6 +163,9 @@ func show_player(
 	style.content_margin_right = 0
 	style.content_margin_top = 0
 	style.content_margin_bottom = 0
+	if _cover != null:
+		style.bg_color = Color(style.bg_color, 0.5)
+		_cover.modulate.a = 0.4 if out else 1.0
 	add_theme_stylebox_override("panel", style)
 
 	_coaster.player_name = label
@@ -180,6 +204,18 @@ func show_player(
 	if _last_cash >= 0 and cash != _last_cash:
 		_flash(cash - _last_cash)
 	_last_cash = cash
+
+
+func _sync_cover() -> void:
+	if _cover != null:
+		_cover.queue_free()
+		_cover = null
+	if Cosmetics.item_of(look, Cosmetics.BANNER).is_empty():
+		return
+	_cover = ProfileCover.rounded(look, AppTheme.RADIUS_LARGE, ProfileCover.CARD_SHADE)
+	_cover.show_behind_parent = true
+	add_child(_cover)
+	move_child(_cover, 0)
 
 
 ## O selo da diferença: entra, fica o bastante para ser lido e sai.

@@ -50,6 +50,14 @@ const SHOTS := [
 	["20l_metropole_pecas_loja", 0, 24, 0.9],
 	["20j_metropole_cadeia", 2, 10, 0.9],
 	["20k_metropole_camera", 0, 19, 0.9],
+	# A capa do perfil no fundo de cada cartão da coluna, uma diferente por assento.
+	["20n_metropole_capas", 1, 12, 0.9],
+	# A cidade do miolo com construção em quase todos os grupos: uma torre por cor.
+	["20o_metropole_skyline", 0, 19, 2.4],
+	# O pote do Descanso com dinheiro na praça, e o peão chegando nele.
+	["20p_metropole_pote", 0, 20, 0.9],
+	# A câmera girada para um canto, longe: os marcos da cidade ficam nos cantos.
+	["20q_metropole_marcos", 0, 19, 0.9],
 ]
 
 var _index := -1
@@ -65,7 +73,7 @@ var _board: MonopolyBoard3D = null
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute("user://shots")
 	# O dono do aparelho com o visual dos testadores, no cartão da coluna.
-	Account.look = {"frame": "frame_pioneer", "name_color": "name_pioneer"}
+	Account.look = {"frame": "frame_pioneer", "name_color": "name_pioneer", "banner": "banner_pioneer"}
 	_stage = Stage.make(self, Vector2i(1280, 720))
 	_next()
 
@@ -152,6 +160,32 @@ func _next() -> void:
 			for seat in 6:
 				_board.token_shapes[seat] = shapes[seat]
 			_board.state = state
+		"20q_metropole_marcos":
+			_board._orbit(Vector2(-120.0, -30.0))
+			_board._zoom(9.0)
+			_root._panel.folded = true
+			_root._panel.refresh()
+		"20p_metropole_pote":
+			state.meta[MonopolyRules.POT] = 340
+			_board.state = state
+			_root._refresh()
+			_root._on_tile_tapped(20)
+		"20o_metropole_skyline":
+			for tile in [1, 3, 11, 13, 14, 21, 23, 24, 26, 27, 29, 37, 39]:
+				state.meta[MonopolyRules.OWNER][tile] = 2
+				state.meta[MonopolyRules.HOUSES][tile] = 1 + tile % 5
+			_board.state = state
+			_board.follow = -1
+		"20n_metropole_capas":
+			# No mesmo aparelho só o dono tem visual; os outros três ganham capas
+			# à mão, como chegariam pela rede.
+			var covers := ["banner_sunset", "banner_waves", "banner_night"]
+			for seat in range(1, 4):
+				_root._cards[seat].look = {"banner": covers[seat - 1], "frame": "frame_gold"}
+				_root._cards[seat].show_player(state, seat, seat == 1, _root._player_label(seat))
+			# E a escritura recolhida, que é como ela fica fora da hora de ler.
+			_root._panel.folded = true
+			_root._panel.refresh()
 		"20h_metropole_tampo":
 			# O tabuleiro inteiro, que a partida nunca mostra: a câmera segue o peão
 			# da vez de perto, e o miolo — nome do jogo e os dois baralhos — só
@@ -181,7 +215,12 @@ func _process(_delta: float) -> void:
 	_board.set_process(false)
 	await RenderingServer.frame_post_draw
 	Stage.save(_stage, "user://shots/%s.png" % SHOTS[_index][0])
-	print("  ", SHOTS[_index][0])
+	# O custo do quadro, para comparar antes e depois de mexer no cenário.
+	print("  %s  calls=%d prims=%d" % [
+		SHOTS[_index][0],
+		Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+		Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME),
+	])
 	_next()
 
 

@@ -119,8 +119,29 @@ var acting := true
 ## 4" é uma delas estar errada.
 var _labeler: Callable = func(player: int) -> String: return "Jogador %d" % (player + 1)
 
+## Abriu ou recolheu. A cena reancora o painel: recolhido ele encolhe até o
+## cabeçalho, em vez de ocupar a altura do palco.
+signal folded_changed
+
+## Recolhido: só o cabeçalho (nome e cidade) fica à vista. Aberto, a escritura
+## inteira tapava um terço do tabuleiro o tempo todo, inclusive nas vezes dos
+## outros, quando ninguém está lendo aluguel. A cena abre quando há o que ler (o
+## peão caiu, alguém tocou numa casa ou num jogador) e recolhe na troca de vez.
+var folded := false:
+	set(value):
+		if value == folded:
+			return
+		folded = value
+		if _body_box != null:
+			_body_box.visible = not folded
+			_chevron.text = "▾" if folded else "▴"
+		folded_changed.emit()
+
 var _title: Label = null
 var _city: Label = null
+var _chevron: Label = null
+var _body_box: Control = null
+var _band_press := Tap.Press.new()
 var _band: PanelContainer = null
 var _body: VBoxContainer = null
 var _actions: HBoxContainer = null
@@ -151,13 +172,28 @@ func _ready() -> void:
 	add_child(outer)
 
 	# O cabeçalho: nome e cidade sobre a cor do grupo.
+	# Tocar no cabeçalho abre ou recolhe a escritura.
 	_band = PanelContainer.new()
+	_band.mouse_filter = Control.MOUSE_FILTER_STOP
+	_band.gui_input.connect(_on_band_input)
 	outer.add_child(_band)
+	var head_row := HBoxContainer.new()
+	head_row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_band.add_child(head_row)
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", 0)
-	_band.add_child(head)
+	head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	head_row.add_child(head)
+	_chevron = Label.new()
+	_chevron.text = "▾" if folded else "▴"
+	_chevron.add_theme_font_size_override("font_size", 22)
+	_chevron.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	head_row.add_child(_chevron)
 
 	var margin := MarginContainer.new()
+	margin.visible = not folded
+	_body_box = margin
 	for side in ["left", "right", "bottom"]:
 		margin.add_theme_constant_override("margin_" + side, 12)
 	margin.add_theme_constant_override("margin_top", 8)
@@ -296,6 +332,19 @@ func _paint_head(color: Color) -> void:
 	var ink := Coaster.ink_for(color) if color.a > 0.5 else INK
 	_title.add_theme_color_override("font_color", ink)
 	_city.add_theme_color_override("font_color", Color(ink, 0.8))
+	_chevron.add_theme_color_override("font_color", Color(ink, 0.8))
+	# Recolhido, o cabeçalho é o cartão inteiro e arredonda embaixo também.
+	var round_bottom := AppTheme.RADIUS_LARGE if folded else 0
+	band.corner_radius_bottom_left = round_bottom
+	band.corner_radius_bottom_right = round_bottom
+
+
+func _on_band_input(event: InputEvent) -> void:
+	# Por [Tap]: um clique chega duas vezes.
+	if _band_press.feed(event):
+		accept_event()
+		folded = not folded
+		refresh()
 
 
 func _show_deed() -> void:
@@ -665,11 +714,11 @@ func _event_text(index: int) -> String:
 		MonopolyBoard.Tile.JAIL:
 			return "Só de visita, a menos que você tenha sido mandado para cá."
 		MonopolyBoard.Tile.PARKING:
-			return "Não acontece nada. É o único lugar do tabuleiro assim."
+			return "Quem para aqui leva o pote: impostos, multas e fianças pagos até agora. No pote: M %d." % MonopolyRules.pot_of(state)
 		MonopolyBoard.Tile.GOTO_JAIL:
 			return "Vá para a cadeia sem passar pela Partida."
 		MonopolyBoard.Tile.TAX:
-			return "Pague %d ao banco." % int(MonopolyBoard.tile(index).get("amount", 0))
+			return "Pague %d. Vai para o pote do Descanso." % int(MonopolyBoard.tile(index).get("amount", 0))
 		MonopolyBoard.Tile.CHANCE, MonopolyBoard.Tile.CHEST:
 			return "Tire uma carta e faça o que ela mandar."
 		_:
