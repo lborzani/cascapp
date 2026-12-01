@@ -7,7 +7,8 @@ extends SceneTree
 ##
 ## Cobra o que a Godot precisa para vestir e posar o avatar: um Skeleton3D com os
 ## 17 ossos de nome fixo, toda malha com pele (corpo, itens e os cabelos achatados
-## `__hat`) e os quatro materiais que o visual pinta.
+## `__hat`), os quatro materiais que o visual pinta e o que cada roupa esconde do
+## corpo (`hides`, que vem do Blender nos extras do glTF).
 
 const BONES := [
 	"hips", "spine", "chest", "neck", "head",
@@ -48,6 +49,13 @@ func _init() -> void:
 			var material := mesh.mesh.surface_get_material(s)
 			if material:
 				materials[material.resource_name] = true
+	var hides := {}
+	for mesh: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		var extras: Variant = mesh.get_meta("extras", null)
+		if extras is Dictionary and (extras as Dictionary).has("hides"):
+			hides[String(mesh.name)] = extras["hides"]
+	if str(hides.get("top_tee", "")) != "body_torso" or str(hides.get("bottom_jeans", "")) != "body_legs":
+		failures.append("hides nos extras: %s" % str(hides))
 	for name: String in PAINTED:
 		if not materials.has(name):
 			failures.append("falta o material " + name)
@@ -57,6 +65,7 @@ func _init() -> void:
 	print("ossos (%d): %s" % [bones.size(), ", ".join(bones)])
 	print("malhas (%d): %s" % [names.size(), ", ".join(names)])
 	print("materiais: %s" % ", ".join(materials.keys()))
+	print("escondem: %s" % str(hides))
 	root.free()
 	if failures.is_empty():
 		print("OK")

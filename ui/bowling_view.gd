@@ -48,8 +48,10 @@ const TRAIL_WIDTH := 0.16
 ## com a bola na força cheia, e quão rápido ela some.
 const SHAKE := 0.035
 const SHAKE_DECAY := 9.0
-const AIM_CAMERA := Vector3(0.0, 1.5, 3.4)
-const AIM_LOOK := Vector3(0.0, 0.0, -2.36)
+## Atrás do ombro direito do boneco, alto o bastante para a pista aparecer por
+## cima dele.
+const AIM_CAMERA := Vector3(0.55, 2.1, 4.3)
+const AIM_LOOK := Vector3(0.05, 0.0, -2.2)
 ## Perto dos pinos: a câmera para aqui e olha o deck.
 const PIN_CAMERA := Vector3(0.0, 0.75, -(Lane.HEAD_PIN - 3.4))
 const PIN_LOOK := Vector3(0.0, 0.15, -(Lane.HEAD_PIN + 0.5))
@@ -60,12 +62,20 @@ const FOLLOW_AHEAD := 6.0
 const CAMERA_EASE := 6.0
 
 ## O balanço: braço do pêndulo e quanto a bola recua, de força nenhuma a força
-## cheia. O balanço vai até o mesmo tanto para a frente.
-const ARM := 0.75
+## cheia. O balanço vai até o mesmo tanto para a frente. O braço do pêndulo é o
+## do boneco, do ombro ao centro da bola, e o pivô é o ombro dele.
+const ARM := Bowler.REACH
 const MIN_BACKSWING := 20.0
 const BACKSWING := 75.0
 ## Uma ida e volta da força (0 → 100% → 0).
 const POWER_PERIOD := 1.6
+## Depois de soltar, o braço segue para a frente e para cima até este ângulo.
+const FOLLOW_THROUGH := -115.0
+const FOLLOW_SPEED := 420.0
+## Quão rápido o boneco se ergue depois de soltar e volta ao passo (por segundo).
+const RISE_SPEED := 2.5
+## Com nada se mexendo além da respiração, um quadro a cada tanto (30 por segundo).
+const IDLE_STEP := 1.0 / 30.0
 ## Uma ida e volta do balanço (atrás → frente → atrás), igual com qualquer força,
 ## como num pêndulo: com mais força a bola passa mais rápido pelo verde, e o
 ## timing fica mais difícil.
@@ -134,6 +144,16 @@ var _angle := 0.0
 var _power := 0.0
 ## De onde a volta começou (o recuo da força escolhida).
 var _top := 0.0
+## O ângulo do braço depois de soltar (a bola já é da pista).
+var _through := 0.0
+var _bowler: Bowler = null
+## O relógio do boneco (respiração e olhar) e o quanto ele já se ergueu depois de
+## soltar, de 0 a 1, para voltar ao passo devagar quando a pista arma de novo.
+var _clock := 0.0
+var _rise := 0.0
+## Parado, o boneco ainda respira: a pista desenha um quadro a cada `IDLE_STEP`
+## em vez de parar de vez.
+var _idle := 0.0
 var _viewport: SubViewport = null
 var _camera: Camera3D = null
 var _preview: Node3D = null
@@ -217,6 +237,11 @@ func _build_world() -> void:
 	_preview.add_child(_preview_echo)
 	Lane.tint_ball(_preview, ball_color, ball_skin)
 
+	# Agachado de modo que o ombro fique a um braço acima da bola parada na pista.
+	_bowler = Bowler.new()
+	_viewport.add_child(_bowler)
+	_bowler.crouch(Lane.BALL_R + 0.001 + ARM)
+
 	_trail = MeshInstance3D.new()
 	_trail.mesh = ImmediateMesh.new()
 	_trail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -259,6 +284,9 @@ func rack(mask: int) -> void:
 	_impacted = false
 	_phase = Phase.AIM if enabled else Phase.IDLE
 	_angle = 0.0
+	_through = 0.0
+	# De volta ao passo de uma vez: a câmera ainda está nos pinos, longe dele.
+	_rise = 0.0
 	_power = 0.0
 	_camera.position = _aim_camera()
 	_look = AIM_LOOK
@@ -279,11 +307,19 @@ func throw(chosen: PackedFloat32Array) -> void:
 func follow(step: int, poses: PackedInt32Array) -> void:
 	if not lane.following:
 		_phase = Phase.ROLLING
+		_through = _angle
 		_angle = 0.0
 		lane.ball_color = ball_color
 		lane.ball_skin = ball_skin
 	lane.follow(step, poses)
 	_sync()
+
+
+## Veste o boneco de quem joga agora (`Cosmetics`); `shirt` é a cor do assento,
+## para quem não escolheu camisa.
+func dress_bowler(look: Dictionary, shirt: Color) -> void:
+	_bowler.dress(look, shirt)
+	_render()
 
 
 func params(timing: float, power := _power) -> PackedFloat32Array:
@@ -336,6 +372,7 @@ func _release(timing: float) -> void:
 
 func _start_rolling(chosen: PackedFloat32Array) -> void:
 	_phase = Phase.ROLLING
+	_through = _angle
 	_angle = 0.0
 	lane.ball_color = ball_color
 	lane.ball_skin = ball_skin
@@ -364,25 +401,49 @@ func _process(delta: float) -> void:
 			# e volta — sem parar, até o toque. Triangular e não seno: a bola passa
 			# pelo verde sempre na mesma velocidade, e o toque é questão de olho.
 			_angle = _top * (4.0 * absf(fposmod(_swing / SWING_PERIOD, 1.0) - 0.5) - 1.0)
+		Phase.ROLLING:
+			_through = move_toward(_through, FOLLOW_THROUGH, FOLLOW_SPEED * delta)
+	_clock += delta
+	_rise = move_toward(_rise, 1.0 if _phase == Phase.ROLLING else 0.0, RISE_SPEED * delta)
 	_place_preview()
 	_follow(delta)
 	_juice(delta)
 	queue_redraw()
 	if _live():
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-	else:
-		# Tudo parado: um último quadro e a pista para de gastar bateria.
+		return
+	# ponytail: parado, o boneco respira a 30 quadros por segundo em vez de a pista
+	# parar de vez. Se a bateria reclamar, desce o ritmo ou para a respiração fora
+	# da vez de quem está neste aparelho.
+	_idle += delta
+	if _idle >= IDLE_STEP:
+		_idle = 0.0
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		set_process(false)
 
 
 func _place_preview() -> void:
 	var start: Vector3 = Lane.launch(params(0.0))["position"]
-	var swing := deg_to_rad(_angle)
-	# Pêndulo pendurado acima da linha de falta: no fundo, a bola encosta na pista.
-	_preview.position = start + Vector3(0.0, ARM * (1.0 - cos(swing)), ARM * sin(swing))
+	# Pêndulo pendurado no ombro do boneco, acima da linha de falta: no fundo, a
+	# bola encosta na pista.
+	var pivot := start + Vector3(0.0, ARM, 0.0)
+	_preview.position = _swung(pivot, _angle)
 	_preview.visible = _phase != Phase.ROLLING and lane.ball == null
 	_preview_echo.global_transform = Lane.MIRROR * _preview.global_transform
+	if _phase == Phase.ROLLING:
+		# Depois de soltar, o boneco se ergue onde está (sem o ombro preso ao
+		# pivô, que agora é da bola na pista) e o braço segue o arremesso.
+		_bowler.animate(_clock, 0.0, _rise)
+		_bowler.reach(_bowler.shoulder() + _swung(pivot, _through) - pivot)
+		return
+	_bowler.animate(_clock, clampf(_angle / BACKSWING, -1.0, 1.0), _rise)
+	_bowler.place(pivot)
+	_bowler.reach(_preview.position)
+
+
+## Onde está a bola (ou a mão) com o pêndulo em `angle` graus; positivo é para trás.
+func _swung(pivot: Vector3, angle: float) -> Vector3:
+	var swing := deg_to_rad(angle)
+	return pivot + Vector3(0.0, -ARM * cos(swing), ARM * sin(swing))
 
 
 func _aim_camera() -> Vector3:

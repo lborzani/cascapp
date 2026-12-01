@@ -26,6 +26,7 @@ func _ready() -> void:
 	_watchdog()
 	await _probe_opening()
 	await _probe_skins()
+	await _probe_bowler()
 	await _probe_aim()
 	await _probe_swing_and_throw()
 	await _probe_full_game()
@@ -263,6 +264,105 @@ func _probe_skins() -> void:
 		_check((expected[id] as Callable).call(_ball_material(rolling)), "%s: e o da bola que a pista arma" % id)
 		rolling.free()
 		scene.free()
+	Account.look = look_before
+
+
+## O avatar: veste o visual de cada assento, segura a bola em todo o balanço,
+## anda com ela na linha, fica com os pés no passo e o joelho da frente dobrado,
+## segue o arremesso e se ergue.
+func _probe_bowler() -> void:
+	print("avatar")
+	var look_before := Account.look
+	Account.look = {"hair": "hair_curly", "skin": "skin_4", "bottom": "bottom_shorts", "ball": "ball_wood"}
+	Game.start_hotseat(Game.BOWLING)
+	var scene := await _open()
+	var view: BowlingView = scene._view
+	var bowler: Bowler = view._bowler
+	_check(bowler.showing("hair_curly") and not bowler.showing("hair_short"), "o dono do aparelho joga com o cabelo dele")
+	_check(not bowler.showing("hat_cap") and not bowler.showing("face_glasses"), "e sem chapéu nem óculos que não escolheu")
+	_check(bowler.showing("top_tee") and bowler.showing("shoes_sneakers"), "com a camiseta e o tênis padrão")
+	_check(not bowler.showing("body_torso"), "e a camiseta esconde o tronco de pele")
+	_check(bowler.showing("bottom_shorts") and bowler.showing("body_legs"), "de bermuda, as pernas aparecem")
+	_equals(bowler._paint["skin"].albedo_color, Color(Cosmetics.COLORS["skin"][4]), "e a cor da pele dele")
+	_equals(bowler._paint["top"].albedo_color, scene._seat_color(0), "sem cor escolhida, a camiseta é a cor do assento")
+
+	# O balanço inteiro: a bola está na mão em todo quadro, a um braço do ombro.
+	var worst := 0.0
+	for angle in range(-75, 76, 5):
+		view._angle = float(angle)
+		view._place_preview()
+		worst = maxf(worst, bowler.grip().distance_to(view._preview.position))
+	_check(worst < 0.001, "a bola fica na mão em todo o balanço (erro máximo %.2f mm)" % (worst * 1000.0))
+	_check(absf(bowler.grip().distance_to(bowler.shoulder()) - Bowler.REACH) < 0.001,
+		"do ombro à bola é o REACH (%.4f m)" % bowler.grip().distance_to(bowler.shoulder()))
+	view._angle = 0.0
+	view.aim_position = 0.8
+	view._place_preview()
+	_check(absf(bowler.shoulder().x - view._preview.position.x) < 0.001, "o avatar anda com a bola na linha")
+	_check(absf(bowler.global_position.y) < 0.01, "com a raiz no chão (%.3f m)" % bowler.global_position.y)
+	var ankle := Vector3(0.0, bowler._bone_rest_origin("foot_l").y, 0.0)
+	for leg: Array in [["l", Bowler.FRONT_ANKLE], ["r", Bowler.BACK_ANKLE]]:
+		var target: Vector3 = bowler.skeleton.global_transform * (leg[1] + ankle)
+		var at := bowler.bone_position("foot_" + leg[0])
+		_check(at.distance_to(target) < 0.005, "pé %s no lugar do passo (%.1f mm)" % [leg[0], at.distance_to(target) * 1000.0])
+	_check(absf(bowler.bone_position("foot_l").y - ankle.y) < 0.01, "e o da frente no chão")
+	var hip := bowler.bone_position("thigh_l")
+	var knee := bowler.bone_position("shin_l")
+	var bend := rad_to_deg((knee - hip).angle_to(bowler.bone_position("foot_l") - knee))
+	_check(bend > 40.0, "o joelho da frente dobra no passo (%.0f°)" % bend)
+	view.aim_position = 0.0
+	view._place_preview()
+
+	# Com o balanço atrás, o tronco gira junto, e a bola continua na mão.
+	view._angle = BowlingView.BACKSWING
+	view._place_preview()
+	var shoulders := bowler.bone_position("upper_arm_r").z - bowler.bone_position("upper_arm_l").z
+	_check(shoulders > 0.03, "bola atrás: o ombro direito vai junto para trás (%.0f mm)" % (shoulders * 1000.0))
+	_check(bowler.grip().distance_to(view._preview.position) < 0.001, "e a bola continua na mão")
+	view._angle = 0.0
+	view._place_preview()
+
+	# Soltou: o braço segue para a frente e para cima, sem a bola, e o avatar se ergue.
+	var crouched := bowler.shoulder().y
+	view._phase = BowlingView.Phase.ROLLING
+	view._through = 0.0
+	for i in 30:
+		view._process(1.0 / 60.0)
+	_check(view._through <= BowlingView.FOLLOW_THROUGH + 0.01, "depois de soltar, o braço vai até o fim do arremesso")
+	_check(bowler.grip().z < bowler.shoulder().z - 0.2 and bowler.grip().y > bowler.shoulder().y,
+		"para a frente e acima do ombro")
+	_check(view._rise > 0.9 and bowler.shoulder().y > crouched + 0.05, "e o avatar se ergue")
+	view._phase = BowlingView.Phase.AIM
+	view._rise = 0.0
+
+	# Parado, ele respira: o tronco mexe com o tempo, e a pista continua desenhando.
+	var chest := bowler.skeleton.find_bone("chest")
+	var before := bowler.skeleton.get_bone_global_pose(chest).basis.get_rotation_quaternion()
+	for i in 40:
+		view._process(1.0 / 60.0)
+	_check(bowler.skeleton.get_bone_global_pose(chest).basis.get_rotation_quaternion().angle_to(before) > 0.001,
+		"parado, o avatar respira")
+	_check(view.is_processing(), "e a pista não para de vez")
+
+	scene._dress_ball(1)
+	var drawn := Cosmetics.random_look(1)
+	var hair := Cosmetics.avatar_item(drawn, Cosmetics.HAIR)
+	if not Cosmetics.avatar_item(drawn, Cosmetics.HAT).is_empty():
+		hair += "__hat"
+	_check(bowler.showing(hair), "o segundo jogador do aparelho ganha o avatar sorteado do assento dele (%s)" % hair)
+	_equals(Cosmetics.random_look(1), Cosmetics.random_look(1), "sorteio fixo: o mesmo assento dá o mesmo avatar")
+	_check(Cosmetics.random_look(1) != Cosmetics.random_look(2), "e assentos diferentes, avatares diferentes")
+	_check(not Cosmetics.random_look(3).has("ball"), "sem bola da loja nas máquinas")
+	var testers := range(60).filter(func(seed: int) -> bool: return Cosmetics.random_look(seed).values().has("top_pioneer"))
+	_check(testers.is_empty(), "em 60 sorteios, nenhum item dos testadores")
+	bowler.dress({"hair": "hair_long", "hat": "hat_beanie"}, Color.WHITE)
+	_check(bowler.showing("hair_long__hat") and not bowler.showing("hair_long"), "com chapéu, o cabelo é o achatado")
+	scene.free()
+
+	_equals(Cosmetics.avatar_item({"hair": "hair_que_nao_existe"}, Cosmetics.HAIR), "hair_short",
+		"cabelo desconhecido cai no curto")
+	_equals(Cosmetics.avatar_item({"hat": "top_tee"}, Cosmetics.HAT), "", "item no encaixe errado cai no padrão")
+	_equals(Cosmetics.color_of({"skin": "skin_99"}, "skin"), Color(Cosmetics.COLORS["skin"][0]), "cor desconhecida cai na primeira")
 	Account.look = look_before
 
 

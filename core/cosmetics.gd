@@ -24,6 +24,25 @@ const FRAME := "frame"
 const BANNER := "banner"
 const TITLE := "title"
 const NAME_COLOR := "name_color"
+## O avatar (`assets/avatar/avatar.glb`, `AvatarModel`): um item por encaixe de
+## roupa e as cores livres. Ainda fora da loja (`ShopPanel.TABS`): sem ela,
+## ninguém equipa item do avatar, e todo jogador de verdade sai no padrão. Antes
+## de abrir a loja do avatar, os pagos precisam de linha em `shop_items`, e o teto
+## de encaixes do visual (`LOOK_SLOTS` em `loja.js` e o 12 de `clean`) precisa subir.
+const HAIR := "hair"
+const HAT := "hat"
+const FACE := "face"
+const TOP := "top"
+const BOTTOM := "bottom"
+const SHOES := "shoes"
+const SKIN := "skin"
+const HAIR_COLOR := "hair_color"
+const TOP_COLOR := "top_color"
+const BOTTOM_COLOR := "bottom_color"
+## Os encaixes de roupa do avatar, e o que ele veste sem escolha (chapéu e óculos:
+## nada). Com chapéu, o cabelo é a versão achatada dele (`<id>__hat` no glb).
+const AVATAR_SLOTS := [HAIR, HAT, FACE, TOP, BOTTOM, SHOES]
+const AVATAR_DEFAULTS := {HAIR: "hair_short", TOP: "top_tee", BOTTOM: "bottom_jeans", SHOES: "shoes_sneakers"}
 ## O taco de sempre desenrolado, só para a amostra da loja.
 const DEFAULT_CUE := "res://assets/pool/cues/cue_default.png"
 ## A textura da bola padrão (o mármore que a cor do assento pinta), para a amostra.
@@ -210,6 +229,41 @@ const ITEMS := {
 		"white": {"body": ["#ff9db0", "#e2324f", "#ffc2cd", "#c21a38", "#ff7a92"], "line": "#4d0613"},
 		"black": {"body": ["#5f82ff", "#1d36a8", "#8aa4ff", "#14237a", "#4466e6"], "line": "#e3e9ff"},
 	},
+	# O avatar (`art/avatar/build_avatar.py`, o mesmo id e o mesmo nome do `ITEMS`
+	# de lá). O id é o nome da malha no `avatar.glb`; o ícone, `icons/<id>.png`.
+	"hair_short": {"slot": HAIR, "name": "Curto"},
+	"hair_buzz": {"slot": HAIR, "name": "Raspado"},
+	"hair_long": {"slot": HAIR, "name": "Comprido"},
+	"hair_bun": {"slot": HAIR, "name": "Coque"},
+	"hair_curly": {"slot": HAIR, "name": "Cacheado"},
+	"hair_spiky": {"slot": HAIR, "name": "Espetado"},
+	"hat_cap": {"slot": HAT, "name": "Boné"},
+	"hat_beanie": {"slot": HAT, "name": "Gorro"},
+	"hat_bucket": {"slot": HAT, "name": "Chapéu de pescador"},
+	"hat_crown": {"slot": HAT, "name": "Coroa"},
+	"face_glasses": {"slot": FACE, "name": "Óculos de grau"},
+	"face_shades": {"slot": FACE, "name": "Óculos escuros"},
+	"face_visor": {"slot": FACE, "name": "Óculos esportivo"},
+	"top_tee": {"slot": TOP, "name": "Camiseta"},
+	"top_tank": {"slot": TOP, "name": "Regata"},
+	"top_hoodie": {"slot": TOP, "name": "Moletom"},
+	"top_bowling": {"slot": TOP, "name": "Camisa de boliche"},
+	"top_pioneer": {"slot": TOP, "name": "Jaqueta Pioneira", "testers": true},
+	"bottom_jeans": {"slot": BOTTOM, "name": "Calça"},
+	"bottom_shorts": {"slot": BOTTOM, "name": "Bermuda"},
+	"bottom_joggers": {"slot": BOTTOM, "name": "Calça de moletom"},
+	"shoes_sneakers": {"slot": SHOES, "name": "Tênis"},
+	"shoes_boots": {"slot": SHOES, "name": "Bota"},
+	"shoes_bowling": {"slot": SHOES, "name": "Sapato de boliche"},
+}
+
+## As cores do avatar, sempre grátis. O id é `<encaixe>_<índice>` ("skin_2"); sem
+## escolha vale a primeira, e a parte de cima sem escolha fica na cor do assento.
+const COLORS := {
+	SKIN: ["f1c09a", "f6d5bd", "d9a07a", "b67852", "8d5a3b", "5e3a24"],
+	HAIR_COLOR: ["4a2c1a", "2a1a12", "7a4a24", "c88a3c", "e8c66a", "b23a2a", "1a1a1a", "9aa0aa"],
+	TOP_COLOR: ["4f8bff", "e8443a", "2fb67a", "f2b230", "9b59d0", "f07ab0", "2b2d42", "f4f2ee"],
+	BOTTOM_COLOR: ["2b2d42", "3b4a6b", "5a4632", "f1ece2", "1a1a1a", "6b6f78"],
 }
 
 ## O tabuleiro sem skin: o violeta do tema.
@@ -240,6 +294,48 @@ static func ball_texture(look: Dictionary) -> Texture2D:
 	if not ITEMS.has(id):
 		return null
 	return load(ITEMS[id]["art"]) as Texture2D
+
+
+## A cor de um encaixe de cor (`COLORS`) num visual; `fallback` sem escolha (ou
+## com um id que este app não conhece).
+static func color_of(look: Dictionary, slot: String, fallback: Variant = null) -> Color:
+	var colors: Array = COLORS[slot]
+	var id := str(look.get(slot, ""))
+	var index := id.trim_prefix(slot + "_")
+	if id.is_empty() or not index.is_valid_int() or int(index) < 0 or int(index) >= colors.size():
+		return fallback if fallback is Color else Color(colors[0])
+	return Color(colors[int(index)])
+
+
+## O item que o avatar veste num encaixe de `AVATAR_SLOTS`: o escolhido, ou o
+## padrão (vazio em chapéu e óculos). Item que este app não conhece (versão mais
+## nova do outro lado) também cai no padrão.
+static func avatar_item(look: Dictionary, slot: String) -> String:
+	var id := str(look.get(slot, ""))
+	if ITEMS.has(id) and ITEMS[id]["slot"] == slot:
+		return id
+	return str(AVATAR_DEFAULTS.get(slot, ""))
+
+
+## Um avatar sorteado, para quem não tem visual: as máquinas e os outros
+## jogadores do mesmo aparelho. Sempre o mesmo para a mesma `seed`, então todos
+## os aparelhos da mesa veem a mesma máquina. Sem bola nem cor da parte de cima:
+## a bola é a do assento, e a roupa de cima fica na cor dele. Item dos testadores
+## nunca sai no sorteio.
+static func random_look(seed: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed * 7919 + 13
+	var look := {}
+	for slot: String in AVATAR_SLOTS:
+		if slot == HAT and rng.randf() >= 0.35:
+			continue
+		if slot == FACE and rng.randf() >= 0.3:
+			continue
+		var choices := of_slot(slot).filter(func(id: String) -> bool: return not ITEMS[id].get("testers", false))
+		look[slot] = choices[rng.randi_range(0, choices.size() - 1)]
+	for slot: String in [SKIN, HAIR_COLOR, BOTTOM_COLOR]:
+		look[slot] = "%s_%d" % [slot, rng.randi_range(0, COLORS[slot].size() - 1)]
+	return look
 
 
 ## A skin de tabuleiro de um visual (as chaves de `DEFAULT_BOARD`, mais `texture`

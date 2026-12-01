@@ -598,10 +598,21 @@ func _seat_color(seat: int) -> Color:
 	return SEAT_COLORS[seat % SEAT_COLORS.size()]
 
 
-## A bola de quem joga: a textura da loja do assento, ou o mármore na cor dele.
+## A bola e o boneco de quem joga: a textura da loja do assento (ou o mármore na
+## cor dele) e o boneco vestido com o visual do assento.
 func _dress_ball(seat: int) -> void:
 	_view.ball_skin = Cosmetics.ball_texture(seat_look(seat))
 	_view.ball_color = _seat_color(seat)
+	_view.dress_bowler(_bowler_look(seat), _seat_color(seat))
+
+
+## O visual do boneco de um assento. Máquinas e os outros jogadores do mesmo
+## aparelho, que não têm visual, ganham um boneco sorteado pelo assento, sempre o
+## mesmo em todos os aparelhos da mesa.
+func _bowler_look(seat: int) -> Dictionary:
+	if _is_bot(seat) or (Game.mode != Game.Mode.ONLINE and seat != Game.local_seat):
+		return Cosmetics.random_look(seat)
+	return seat_look(seat)
 
 
 ## O visual (`Cosmetics`) de um assento. Online, o que cada aparelho disse no

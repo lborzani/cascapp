@@ -76,6 +76,7 @@ const SHOTS := [
 	["res://scenes/bowling_match.tscn", "25_boliche"],
 	["res://scenes/bowling_match.tscn", "25b_boliche_balanco"],
 	["res://scenes/bowling_match.tscn", "25c_boliche_bola"],
+	["res://scenes/bowling_match.tscn", "25e_boliche_soltou"],
 	["res://scenes/match.tscn", "26_conversa"],
 	["res://scenes/match.tscn", "26b_conversa_assistindo"],
 	["res://scenes/ludo_match.tscn", "26c_conversa_aviso"],
@@ -386,11 +387,15 @@ func _next() -> void:
 			}
 			# Testador fundador online, com mensagem: o cartão mais largo da gaveta.
 			Friends.unread = {"brunobrunobru12": 2}
-		"25c_boliche_bola":
-			# Dois na mesa: depois das três bolas da preparação, a vez é do dono.
+		"25c_boliche_bola", "25e_boliche_soltou":
+			# Dois na mesa: depois das três bolas da preparação, a vez é do dono, com
+			# o avatar vestido.
 			Game.start_hotseat(Game.BOWLING)
 			Game.table_size = 2
-			Account.look = {"ball": "ball_galaxy"}
+			Account.look = {
+				"ball": "ball_galaxy", "hair": "hair_long", "hair_color": "hair_color_4",
+				"face": "face_shades", "top_color": "top_color_5",
+			}
 		"01c_voltar":
 			# O app reaberto depois de cair de uma partida de Uno.
 			Prefs.set_welcomed()
@@ -697,6 +702,15 @@ func _next() -> void:
 	elif shot == "25c_boliche_bola" or shot.begins_with("25d"):
 		# Três bolas: strike do 1 e spare do 2, e a vez volta ao dono da bola da loja.
 		_stage_bowling(_scene, true, [1023, 0b0011111111, 0b1100000000])
+	elif shot == "25e_boliche_soltou":
+		# Logo depois de soltar: o braço no fim do arremesso, a bola ainda não na tela.
+		_stage_bowling(_scene, false, [1023, 0b0011111111, 0b1100000000])
+		var view: BowlingView = _scene._view
+		view._phase = BowlingView.Phase.ROLLING
+		view._through = BowlingView.FOLLOW_THROUGH
+		view._rise = 1.0
+		view._place_preview()
+		view.process_mode = Node.PROCESS_MODE_DISABLED
 	elif shot == "25_boliche" or shot == "25b_boliche_balanco":
 		_stage_bowling(_scene, shot == "25b_boliche_balanco")
 	elif shot == "22_sinuca" or shot == "22b_sinuca_brasileira":

@@ -49,6 +49,10 @@ RENDERS = os.path.join(HERE, "renders")
 V = mathutils.Vector
 FWD = V((0, 1, 0))
 BALL_R = 0.109  # a bola de boliche de verdade (art/bowling/build_bowling.py)
+# Onde a bola fica na mão: o centro a `GRIP` (vezes `bulk`) do pulso, ao longo
+# dos dedos, e a um raio e pouco da palma. A pegada na ponta dos dedos dá ao braço
+# o alcance que o boliche pede (`reach`).
+GRIP = 0.09
 
 # Os materiais: nome -> (cor, aspereza, metal). A Godot pinta os quatro
 # primeiros com as cores livres do visual; os outros têm cor fixa.
@@ -1452,7 +1456,7 @@ def ball_in_hand(arm, m):
     """Onde fica o centro da bola na mão direita posada: na frente da palma."""
     _, _, wrist, _, fore = arm_joints(m, 1)
     lat, _ = frame(fore, V((1, 0, 0)))
-    rest = wrist + fore * 0.065 * m["bulk"] - lat * (BALL_R + 0.012)
+    rest = wrist + fore * GRIP * m["bulk"] - lat * (BALL_R + 0.012)
     pb = arm.pose.bones["hand_r"]
     return arm.matrix_world @ (pb.matrix @ pb.bone.matrix_local.inverted() @ rest)
 
@@ -1699,14 +1703,17 @@ def export_glb(mats):
         variants = [(item, False), (item + "__hat", True)] if slot == "hair" else [(item, None)]
         for name, flat_hair in variants:
             bm = builder(M, ctx, flat_hair) if slot == "hair" else builder(M, ctx)
-            objs.append(part(name, bm, mats, arm, HEAD if head else TORSO, M, HEAD_AT if head else V()))
+            obj = part(name, bm, mats, arm, HEAD if head else TORSO, M, HEAD_AT if head else V())
+            if opts.get("hides"):
+                obj["hides"] = ",".join(opts["hides"])  # vai para a Godot como metadado (extras)
+            objs.append(obj)
     bpy.ops.object.select_all(action="DESELECT")
     for obj in objs:
         obj.select_set(True)
     bpy.context.view_layer.objects.active = arm
     os.makedirs(ASSETS, exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=os.path.join(ASSETS, "avatar.glb"), export_format="GLB", use_selection=True,
-                              export_yup=True, export_apply=False, export_animations=False)
+                              export_yup=True, export_apply=False, export_animations=False, export_extras=True)
     return arm
 
 
@@ -1823,12 +1830,23 @@ def pokes(arm, poses):
     return report
 
 
+def reach(m):
+    """Do ombro ao centro da bola na mão, com o braço esticado: o braço do pêndulo
+    do boliche (`Bowler.REACH` na Godot)."""
+    shoulder, elbow, wrist, down, fore = arm_joints(m, 1)
+    lat, _ = frame(fore, V((1, 0, 0)))
+    ball_at = wrist + fore * GRIP * m["bulk"] - lat * (BALL_R + 0.012)
+    straight = elbow + fore.rotation_difference(down) @ (ball_at - elbow)
+    return (straight - shoulder).length
+
+
 def main():
     scene = kit.reset()
     os.makedirs(RENDERS, exist_ok=True)
     studio(scene)
     mats = materials()
 
+    print("alcance do ombro à bola (Bowler.REACH): %.4f m" % reach(M))
     arm = build("check", DEFAULT_LOOK, mats)
     for obj in arm.children:
         worst, most = check_skin(obj)
