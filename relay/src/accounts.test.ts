@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 
-import { createVerifier, type Account, type TokenVerifier } from './accounts.js';
+import { createVerifier, LOOK_LIMIT, toLook, type Account, type TokenVerifier } from './accounts.js';
 import { createRelay, type Relay } from './server.js';
 import { Client } from './testing.js';
 
@@ -56,6 +56,12 @@ describe('verificador de token', () => {
     assert.deepEqual((await verify('bom'))?.look, { board: 'board_wood', frame: 'frame_pioneer' });
     assert.equal((await verify('vazio'))?.look, undefined, 'sem visual, sem o campo');
     assert.equal((await verify('lista'))?.look, undefined, 'visual fora de forma não passa');
+    // O avatar inteiro (onze encaixes da loja, seis de roupa e quatro cores) chega sem corte.
+    const full = Object.fromEntries(Array.from({ length: 21 }, (_, i) => ['s' + String.fromCharCode(97 + i), 'x']));
+    assert.equal(Object.keys(toLook(full)).length, 21);
+    const key = (i: number) => 's' + String.fromCharCode(97 + Math.floor(i / 26), 97 + (i % 26));
+    const many = Object.fromEntries(Array.from({ length: LOOK_LIMIT + 3 }, (_, i) => [key(i), 'x']));
+    assert.equal(Object.keys(toLook(many)).length, LOOK_LIMIT);
   });
 
   it('conta de antes do perfil vem sem foto e com Elo 0; campo estranho não passa', async () => {

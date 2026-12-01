@@ -44,7 +44,12 @@ test("visual: item pago só equipado se comprado", () => {
   assert.strictEqual(loja.lookProblem([], [], paid), null)
   assert.strictEqual(loja.lookProblem("ball_galaxy", [], paid), null)
   assert.strictEqual(loja.lookProblem({ ball: 3 }, [], paid), null)
+  // O avatar inteiro cabe: os onze encaixes da loja de antes, os seis de roupa e
+  // as quatro cores. Passou do teto, o visual é recusado.
+  const full = {}
+  for (let i = 0; i < 21; i++) full["s" + i] = "x"
+  assert.strictEqual(loja.lookProblem(full, [], paid), "")
   const many = {}
-  for (let i = 0; i < 13; i++) many["s" + i] = "x"
+  for (let i = 0; i < loja.LOOK_SLOTS + 1; i++) many["s" + i] = "x"
   assert.strictEqual(loja.lookProblem(many, [], paid), null)
 })

@@ -44,7 +44,9 @@ const REWARDS = { win: 25, draw: 15, loss: 10 }
 // faz com o Elo do xadrez (`relay/src/ratings.ts`).
 const REWARD_CAP = 300
 const GAMES = ["chess", "checkers", "battleship", "ludo", "monopoly", "uno", "pool", "bowling"]
-const LOOK_SLOTS = 12
+// Os onze encaixes da loja de antes, os seis de roupa do avatar e as quatro
+// cores, com folga. O mesmo número do `LOOK_SLOTS` de `core/cosmetics.gd`.
+const LOOK_SLOTS = 24
 
 // O dia de Brasília (UTC-3, sem horário de verão desde 2019), "AAAA-MM-DD".
 function brDay(ms) {
@@ -105,4 +107,4 @@ function wallet(record) {
   }
 }
 
-module.exports = { catalogOf, loadCatalog, DAILY, REWARDS, REWARD_CAP, GAMES, brDay, rewardFor, lookProblem, jsonOf, wallet }
+module.exports = { catalogOf, loadCatalog, DAILY, REWARDS, REWARD_CAP, GAMES, LOOK_SLOTS, brDay, rewardFor, lookProblem, jsonOf, wallet }

@@ -303,9 +303,9 @@ func _card(profile: Dictionary, detail: String) -> PanelContainer:
 	coaster.custom_minimum_size = Vector2(48, 48)
 	coaster.size_flags_vertical = SIZE_SHRINK_CENTER
 	coaster.player_name = str(profile.get("name", ""))
-	coaster.photo = Account.avatar_of(str(profile.get("id", "")), str(profile.get("avatar", "")))
-	coaster.set_meta(&"friend", profile)
 	var look := Cosmetics.clean(profile.get("look", {}))
+	coaster.photo = Account.portrait(str(profile.get("id", "")), str(profile.get("avatar", "")), look)
+	coaster.set_meta(&"friend", profile)
 	coaster.frame = Cosmetics.frame_of(look)
 	line.add_child(coaster)
 
@@ -351,7 +351,8 @@ func _refresh_photos() -> void:
 		for coaster in card.find_children("", "Coaster", true, false):
 			var friend: Dictionary = coaster.get_meta(&"friend", {})
 			if coaster.photo == null and not friend.is_empty():
-				coaster.photo = Account.avatar_of(str(friend.get("id", "")), str(friend.get("avatar", "")))
+				coaster.photo = Account.portrait(str(friend.get("id", "")), str(friend.get("avatar", "")),
+					Cosmetics.clean(friend.get("look", {})))
 
 
 func _say(message: String) -> void:

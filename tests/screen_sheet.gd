@@ -58,6 +58,7 @@ const SHOTS := [
 	["res://scenes/main_menu.tscn", "01i_missoes_folha"],
 	["res://scenes/settings.tscn", "18l_presentes"],
 	["res://scenes/settings.tscn", "18m_presentes_aberto"],
+	["res://scenes/settings.tscn", "18t_avatar"],
 	["res://scenes/shop.tscn", "18n_presentear"],
 	["res://scenes/shop.tscn", "18r_loja_item"],
 	["res://scenes/shop.tscn", "18s_loja_item_faltam"],
@@ -271,6 +272,9 @@ func _next() -> void:
 			Account.daily_notice = 50
 		"18_ajustes":
 			Account.coins = 350
+		"18t_avatar":
+			# O editor de cores, com três já escolhidas.
+			Account.look = {"skin": "skin_3", "hair_color": "hair_color_6", "top_color": "top_color_2"}
 		"18c_loja":
 			# Uma conta "entrada" sem servidor: só o que a tela lê.
 			Account.token = "print"
@@ -375,11 +379,14 @@ func _next() -> void:
 			Prefs.set_welcomed()
 			Friends.list = [
 				{"id": "evaevaevaeva123", "name": "Eva", "avatar": "", "elo_chess": 1350,
-					"look": {"frame": "frame_gold", "title": "title_pool", "name_color": "name_rainbow", "banner": "banner_night"}},
+					"look": {"frame": "frame_gold", "title": "title_pool", "name_color": "name_rainbow", "banner": "banner_night",
+						"hair": "hair_long", "skin": "skin_1", "hair_color": "hair_color_5", "top_color": "top_color_4"}},
 				{"id": "brunobrunobru12", "name": "Bruno", "avatar": "", "elo_chess": 0,
-					"look": {"frame": "frame_pioneer", "title": "title_pioneer", "name_color": "name_pioneer", "banner": "banner_pioneer"}},
+					"look": {"frame": "frame_pioneer", "title": "title_pioneer", "name_color": "name_pioneer", "banner": "banner_pioneer",
+						"hair": "hair_curly", "skin": "skin_4", "hair_color": "hair_color_6", "top_color": "top_color_2"}},
 				{"id": "carlacarlacarl1", "name": "Carla", "avatar": "", "elo_chess": 1100,
-					"look": {"frame": "frame_laurel", "name_color": "name_emerald"}},
+					"look": {"frame": "frame_laurel", "name_color": "name_emerald",
+						"hair": "hair_bun", "skin": "skin_2", "hair_color": "hair_color_3", "face": "face_glasses"}},
 			]
 			Friends.online = {
 				"evaevaevaeva123": {"id": "evaevaevaeva123", "game": "", "room": "", "playing": false},
@@ -573,6 +580,8 @@ func _next() -> void:
 		get_tree().create_timer(0.1).timeout.connect(func() -> void: scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value))
 	elif shot == "18l_presentes":
 		_scene._open_gifts()
+	elif shot == "18t_avatar":
+		_scene._open_avatar()
 	elif shot == "18m_presentes_aberto":
 		_scene._open_gifts()
 		_scene._gifts._revealed["g1"] = Account.gifts[0]

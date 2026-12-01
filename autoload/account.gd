@@ -738,6 +738,23 @@ func local_avatar() -> Texture2D:
 	return _local_texture
 
 
+## A imagem de uma conta na bolacha: a foto ou, sem foto, o busto do avatar
+## dela (`AvatarBust`, pelo visual `look`). Com a foto ainda baixando, `null` (a
+## inicial) até ela chegar ([signal remote_avatar_loaded]). Sem conta, `null`.
+func portrait(id: String, file: String, look_now: Dictionary) -> Texture2D:
+	if id.is_empty():
+		return null
+	if not file.is_empty():
+		return avatar_of(id, file)
+	return AvatarBust.texture(look_now)
+
+
+## A minha: a foto deste aparelho ou, sem ela, o busto do meu visual.
+func local_portrait() -> Texture2D:
+	var photo := local_avatar()
+	return photo if photo != null else AvatarBust.texture(look)
+
+
 ## A foto de outra conta, pela miniatura. `null` enquanto ela não chegou: o
 ## primeiro pedido dispara o download, e [signal remote_avatar_loaded] avisa
 ## quando ela estiver aqui. Uma vez por arquivo enquanto o app está aberto — a

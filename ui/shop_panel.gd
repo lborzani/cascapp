@@ -535,7 +535,7 @@ func _profile_card(look: Dictionary) -> Control:
 	var coaster := Coaster.new()
 	coaster.custom_minimum_size = Vector2(64, 64)
 	coaster.player_name = Prefs.player_name()
-	coaster.photo = Account.local_avatar()
+	coaster.photo = Account.local_portrait()
 	coaster.frame = Cosmetics.frame_of(look)
 	line.add_child(coaster)
 	var words := VBoxContainer.new()
@@ -563,7 +563,7 @@ func _profile_swatch(slot: String, look: Dictionary, side := SWATCH) -> Control:
 			var coaster := Coaster.new()
 			coaster.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 			coaster.player_name = Prefs.player_name()
-			coaster.photo = Account.local_avatar()
+			coaster.photo = Account.local_portrait()
 			coaster.frame = Cosmetics.frame_of(look)
 			box.add_child(coaster)
 		Cosmetics.BANNER:

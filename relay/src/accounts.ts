@@ -66,7 +66,8 @@ export function toAccount(record: unknown): Account | null {
 /** Encaixe e item como o app os escreve (`ball`, `board_wood`); o resto não passa. */
 const LOOK_KEY = /^[a-z_]{1,20}$/;
 const LOOK_ITEM = /^[a-z0-9_]{1,40}$/;
-const LOOK_LIMIT = 16;
+/** O teto de encaixes do visual: o mesmo `LOOK_SLOTS` do app e do PocketBase. */
+export const LOOK_LIMIT = 24;
 
 /** O `look` da conta, só com pares de texto de forma conhecida. */
 export function toLook(raw: unknown): Record<string, string> {

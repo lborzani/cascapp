@@ -59,7 +59,7 @@ func _ready() -> void:
 	if _resume_pending_scan():
 		return
 
-	%AppBar.greet(Prefs.player_name(), Account.local_avatar())
+	%AppBar.greet(Prefs.player_name(), Account.local_portrait())
 	%AppBar.action_pressed.connect(_open_settings)
 	%AppBar.friends_pressed.connect(_open_friends)
 	%AppBar.coins_pressed.connect(_open_shop)
@@ -69,7 +69,7 @@ func _ready() -> void:
 	%AppBar.set_coins(Account.coins)
 	Account.wallet_changed.connect(func() -> void: %AppBar.set_coins(Account.coins))
 	# Foto trocada na aba Você, ou baixada da conta depois de reinstalar.
-	Account.avatar_changed.connect(func() -> void: %AppBar.greet(Prefs.player_name(), Account.local_avatar()))
+	Account.avatar_changed.connect(func() -> void: %AppBar.greet(Prefs.player_name(), Account.local_portrait()))
 
 	# A pílula dos amigos acompanha quem está online, sem abrir a gaveta.
 	var count_online := func() -> void:
@@ -445,7 +445,7 @@ func _greet() -> void:
 	# se apresentar deve ver a saudação com o nome que escolheu.
 	welcome.tree_exited.connect(func() -> void:
 		if is_inside_tree():
-			%AppBar.greet(Prefs.player_name(), Account.local_avatar())
+			%AppBar.greet(Prefs.player_name(), Account.local_portrait())
 	)
 
 

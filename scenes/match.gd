@@ -2169,11 +2169,11 @@ func _apply_profile(view: PlayerTag, side: int) -> void:
 		return
 	var elo := 0
 	if side == Game.local_side and not Net.is_spectator:
-		view.photo = Account.local_avatar()
+		view.photo = Account.local_portrait()
 		elo = Account.elo if Account.signed_in() else 0
 	else:
 		var profile := Net.profile_of(_seat_of(side))
-		view.photo = Account.avatar_of(str(profile.get("user", "")), str(profile.get("avatar", "")))
+		view.photo = Account.portrait(str(profile.get("user", "")), str(profile.get("avatar", "")), Net.look_of(_seat_of(side)))
 		elo = int(profile.get("elo", 0))
 	# O Elo é do xadrez: nas damas ele não diria nada.
 	if _ruleset is ChessRules and elo > 0:

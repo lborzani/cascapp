@@ -66,7 +66,7 @@ func _ready() -> void:
 	coaster.size_flags_vertical = SIZE_SHRINK_CENTER
 	coaster.mouse_filter = MOUSE_FILTER_IGNORE
 	coaster.player_name = str(profile.get("name", ""))
-	coaster.photo = Account.avatar_of(friend_id, str(profile.get("avatar", "")))
+	coaster.photo = Account.portrait(friend_id, str(profile.get("avatar", "")), look)
 	coaster.frame = Cosmetics.frame_of(look)
 	header.add_child(coaster)
 	var words := VBoxContainer.new()

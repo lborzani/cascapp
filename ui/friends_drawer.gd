@@ -185,7 +185,8 @@ func _request_row(request: Dictionary) -> Control:
 	var coaster := Coaster.new()
 	coaster.custom_minimum_size = Vector2(PHOTO, PHOTO)
 	coaster.player_name = str(profile.get("name", ""))
-	coaster.photo = Account.avatar_of(str(profile.get("id", "")), str(profile.get("avatar", "")))
+	coaster.photo = Account.portrait(str(profile.get("id", "")), str(profile.get("avatar", "")),
+		Cosmetics.clean(profile.get("look", {})))
 	line.add_child(coaster)
 	var words := _text("%s quer ser seu amigo" % str(profile.get("name", "Alguém")), &"Hint")
 	words.size_flags_horizontal = SIZE_EXPAND_FILL
@@ -269,7 +270,7 @@ func _row(friend: Dictionary) -> Control:
 	coaster.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	coaster.mouse_filter = MOUSE_FILTER_IGNORE
 	coaster.player_name = str(friend.get("name", ""))
-	coaster.photo = Account.avatar_of(id, str(friend.get("avatar", "")))
+	coaster.photo = Account.portrait(id, str(friend.get("avatar", "")), look)
 	coaster.frame = Cosmetics.frame_of(look)
 	photo_box.add_child(coaster)
 	if status != null:

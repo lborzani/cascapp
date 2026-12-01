@@ -24,7 +24,7 @@ const SHORTCUT_BADGE := 34.0
 const SHORTCUT_ICONS := {
 	"HistoryButton": LineIcon.CLOCK, "TrainingButton": LineIcon.TARGET,
 	"MissionsButton": LineIcon.FLAG, "GiftsButton": LineIcon.GIFT,
-	"OpeningsButton": LineIcon.BOOK, "ProtectButton": LineIcon.SHIELD,
+	"OpeningsButton": LineIcon.BOOK, "ProtectButton": LineIcon.SHIELD, "AvatarButton": LineIcon.PERSON,
 }
 
 var _sound_switch: SwitchRow = null
@@ -40,6 +40,7 @@ var _profile_pad: MarginContainer = null
 var _missions: MissionsPanel = null
 var _missions_button: Button = null
 var _gifts: GiftsPanel = null
+var _avatar: AvatarPanel = null
 var _gifts_button: Button = null
 var _email: EmailPanel = null
 ## "Proteja sua conta", ou o e-mail que já protege.
@@ -114,6 +115,9 @@ func _ready() -> void:
 	var openings := _shortcut("OpeningsButton", _open_openings)
 	openings.set_meta(&"title", "Aberturas")
 	openings.set_meta(&"detail", "%d linhas" % Openings.LINES.size())
+	var avatar := _shortcut("AvatarButton", _open_avatar)
+	avatar.set_meta(&"title", "Avatar")
+	avatar.set_meta(&"detail", "Pele, cabelo e roupa")
 	_protect_button = Button.new()
 	_protect_button.name = "ProtectButton"
 	_protect_button.custom_minimum_size = Vector2(0, 76)
@@ -257,7 +261,7 @@ func _update_preview() -> void:
 	%Preview.text = preview_text(Account.elo, Account.friend_code)
 	# A bolacha é a mesma que os outros vão ver na mesa.
 	%Avatar.player_name = Prefs.player_name()
-	%Avatar.photo = Account.local_avatar()
+	%Avatar.photo = Account.local_portrait()
 	%Avatar.frame = Cosmetics.frame_of(Account.look)
 	if _profile_cover != null:
 		var has_cover := not Cosmetics.item_of(Account.look, Cosmetics.BANNER).is_empty()
@@ -435,6 +439,14 @@ func _open_gifts() -> void:
 	Sound.play(Sound.Cue.TAP)
 	_gifts = GiftsPanel.new()
 	add_child(_gifts)
+
+
+## O editor de cores do avatar. A foto da tela já acompanha: a cor gravada vem de
+## volta por `Account.wallet_changed`, que refaz a prévia.
+func _open_avatar() -> void:
+	Sound.play(Sound.Cue.TAP)
+	_avatar = AvatarPanel.new()
+	add_child(_avatar)
 
 
 func _open_missions() -> void:

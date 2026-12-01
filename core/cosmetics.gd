@@ -27,8 +27,7 @@ const NAME_COLOR := "name_color"
 ## O avatar (`assets/avatar/avatar.glb`, `AvatarModel`): um item por encaixe de
 ## roupa e as cores livres. Ainda fora da loja (`ShopPanel.TABS`): sem ela,
 ## ninguém equipa item do avatar, e todo jogador de verdade sai no padrão. Antes
-## de abrir a loja do avatar, os pagos precisam de linha em `shop_items`, e o teto
-## de encaixes do visual (`LOOK_SLOTS` em `loja.js` e o 12 de `clean`) precisa subir.
+## de abrir a loja do avatar, os pagos precisam de linha em `shop_items`.
 const HAIR := "hair"
 const HAT := "hat"
 const FACE := "face"
@@ -43,6 +42,10 @@ const BOTTOM_COLOR := "bottom_color"
 ## nada). Com chapéu, o cabelo é a versão achatada dele (`<id>__hat` no glb).
 const AVATAR_SLOTS := [HAIR, HAT, FACE, TOP, BOTTOM, SHOES]
 const AVATAR_DEFAULTS := {HAIR: "hair_short", TOP: "top_tee", BOTTOM: "bottom_jeans", SHOES: "shoes_sneakers"}
+## Quantos encaixes um visual pode ter: os onze da loja de antes, os seis de roupa
+## do avatar e as quatro cores, com folga. O mesmo número do `LOOK_SLOTS` de
+## `pocketbase/pb_hooks/loja.js`, que recusa o visual maior.
+const LOOK_SLOTS := 24
 ## O taco de sempre desenrolado, só para a amostra da loja.
 const DEFAULT_CUE := "res://assets/pool/cues/cue_default.png"
 ## A textura da bola padrão (o mármore que a cor do assento pinta), para a amostra.
@@ -425,7 +428,7 @@ static func ball_params(skin: Texture2D) -> Dictionary:
 ## Um visual vindo da rede, só com encaixes e ids em texto curto. O que não
 ## passa vira vazio: visual é enfeite, e nunca vale quebrar a partida por ele.
 static func clean(raw: Variant) -> Dictionary:
-	if not raw is Dictionary or (raw as Dictionary).size() > 12:
+	if not raw is Dictionary or (raw as Dictionary).size() > LOOK_SLOTS:
 		return {}
 	var out := {}
 	for slot: Variant in raw:

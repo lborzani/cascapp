@@ -1351,7 +1351,7 @@ func _test_spectator() -> void:
 	Net._on_relay_identity(0, "Ana", {"user": "anaanaanaana123", "avatar": "", "elo": 1350})
 	Net._on_relay_identity(1, "Bia", {"user": "biabiabiabia123", "avatar": "bia.webp", "elo": 0})
 	_equals(_node(scene, "%TopTag").subtitle, "Pretas · 1350", "Elo confirmado aparece ao lado do lado")
-	_check(_node(scene, "%TopTag").photo == null, "conta sem foto fica com a peça")
+	_check(_node(scene, "%TopTag").photo == AvatarBust.texture(Net.look_of(0)), "conta sem foto mostra o busto do avatar")
 	_equals(_node(scene, "%BottomTag").photo, photo, "conta com foto mostra a foto")
 	_equals(_node(scene, "%BottomTag").subtitle, "Brancas", "e sem Elo, nada de número")
 	Account._remote.erase("bia.webp")

@@ -76,7 +76,7 @@ func _ready() -> void:
 	var coaster := Coaster.new()
 	coaster.custom_minimum_size = Vector2(PHOTO, PHOTO)
 	coaster.player_name = str(profile.get("name", ""))
-	coaster.photo = Account.avatar_of(friend_id, str(profile.get("avatar", "")))
+	coaster.photo = Account.portrait(friend_id, str(profile.get("avatar", "")), look)
 	coaster.frame = Cosmetics.frame_of(look)
 	top.add_child(coaster)
 	var words := VBoxContainer.new()

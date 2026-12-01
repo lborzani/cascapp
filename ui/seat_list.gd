@@ -72,9 +72,9 @@ func photo_of(seat: int) -> Texture2D:
 	if account == null or net == null:
 		return null
 	if seat == local_seat:
-		return account.local_avatar()
+		return account.local_portrait()
 	var profile: Dictionary = net.profile_of(seat)
-	return account.avatar_of(str(profile.get("user", "")), str(profile.get("avatar", "")))
+	return account.portrait(str(profile.get("user", "")), str(profile.get("avatar", "")), look_of(seat))
 
 
 ## Pela árvore e não pelo nome: o kit de interface monta a lista sem os autoloads,
