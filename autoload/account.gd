@@ -338,6 +338,14 @@ func push_token(token: String) -> bool:
 	return reply["code"] == 204
 
 
+## Manda um relato de crash (`CrashReport`). Devolve o código HTTP: 201 gravou,
+## 200 já estava lá, 0 sem conta ou sem resposta.
+func report_crash(body: Dictionary) -> int:
+	if not signed_in():
+		return 0
+	return (await _call(HTTPClient.METHOD_POST, "/api/cascapp/crash", body))["code"]
+
+
 ## Id do amigo → mensagens não lidas. `null` quando não deu para perguntar.
 func unread() -> Variant:
 	if not signed_in():
