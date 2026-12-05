@@ -41,3 +41,14 @@ test("número estranho vira 0, texto que não é texto vira vazio", () => {
   assert.strictEqual(fields.rss, 0)
   assert.strictEqual(fields.device, "")
 })
+
+test("a versão e a última tela da sessão saem do log", () => {
+  const log = "cascapp boot pid=7286 version=1.92\n…\ntela: res://scenes/main_menu.tscn\nlinha\ntela: res://scenes/review.tscn\nERROR: x"
+  const fields = crash.clean({ ...valid, log })
+  assert.strictEqual(fields.session_version, "1.92")
+  assert.strictEqual(fields.screen, "scenes/review.tscn")
+  assert.strictEqual(fields.version, "1.93", "o version do corpo continua sendo o do relato")
+  const empty = crash.clean({ ...valid, log: "sem boot\nfala de cascapp boot pid=1 version=9.9" })
+  assert.strictEqual(empty.session_version, "", "a linha de boot vale só no começo da linha")
+  assert.strictEqual(empty.screen, "")
+})

@@ -199,33 +199,25 @@ $("logout").addEventListener("click", logout)
 $("reload").addEventListener("click", load)
 for (const id of ["f-days", "f-reason", "f-version"]) $(id).addEventListener("change", render)
 
-// A versão e a última tela vêm do log: a linha de boot (`cascapp boot pid=…
-// version=…`) e a última `tela:`. O campo `version` é a versão de quando o
-// relato saiu, não a da sessão que morreu.
-function sessionOf(log) {
-  const version = /cascapp boot pid=\d+ version=(\S+)/.exec(log || "")
-  const screens = [...(log || "").matchAll(/^tela: (?:res:\/\/)?(.*)$/gm)]
-  const screen = screens.length ? screens[screens.length - 1][1].replace(/\.tscn$/, "").split("/").pop() : ""
-  return { version: version ? version[1] : "", screen }
-}
+// `scenes/review.tscn` → `review`.
+const shortScreen = (screen) => (screen || "").replace(/\.tscn$/, "").split("/").pop()
 
 async function load() {
   $("updated").textContent = "Carregando…"
   try {
     const items = []
     for (let page = 1; ; page++) {
-      // ponytail: o log inteiro de cada relato vem na lista (até 64 KB cada), por
-      // causa da versão e da última tela. Com milhares de relatos, gravar os dois
-      // em campos próprios no hook e tirar o `log` daqui.
+      // Sem o `log` e o `trace`: a versão e a última tela da sessão que morreu o
+      // servidor já tirou do log (`session_version`, `screen`). O `version` é a
+      // versão de quando o relato saiu.
       const reply = await api(`/api/collections/crash_reports/records?page=${page}&perPage=500&sort=-died_at&expand=user` +
-        "&fields=id,reason,status,version,device,android,pid,pss,rss,died_at,created,description,log,expand.user.name,expand.user.friend_code,expand.user.tester")
+        "&fields=id,reason,status,version,session_version,screen,device,android,pid,pss,rss,died_at,created,description,expand.user.name,expand.user.friend_code,expand.user.tester")
       items.push(...reply.items)
       if (page >= reply.totalPages) break
     }
     all = items.map((r) => {
-      const session = sessionOf(r.log)
       const user = r.expand?.user || {}
-      return { ...r, log: undefined, sessionVersion: session.version, screen: session.screen,
+      return { ...r, sessionVersion: r.session_version, screen: shortScreen(r.screen),
         userName: user.name || "(sem nome)", friendCode: user.friend_code || "", tester: !!user.tester }
     })
     fillSelect("f-reason", Object.keys(REASONS).filter((k) => all.some((r) => bucket(r.reason) === k)), (k) => REASONS[k].label)
@@ -371,15 +363,14 @@ async function showDetail(id) {
   box.innerHTML = `<h2>Detalhe</h2><p class="muted">Carregando…</p>`
   const r = await api(`/api/collections/crash_reports/records/${id}?expand=user`)
   const user = r.expand?.user || {}
-  const session = sessionOf(r.log)
   const tomb = r.trace && r.reason === "crash_native" ? decodeTombstone(r.trace) : null
   box.innerHTML = `<h2>Detalhe</h2>
     <dl>
       <dt>Quando</dt><dd>${new Date(r.died_at).toLocaleString("pt-BR")}</dd>
       <dt>Motivo</dt><dd>${REASONS[bucket(r.reason)].label} (${esc(r.reason)})${r.description ? " · " + esc(r.description) : ""}</dd>
       <dt>Sinal / status</dt><dd>${r.status}${SIGNALS[r.status] ? " (" + SIGNALS[r.status] + ")" : ""}</dd>
-      <dt>Versão</dt><dd>${esc(session.version || "?")} na sessão · ${esc(r.version)} no relato</dd>
-      <dt>Última tela</dt><dd>${esc(session.screen || "–")}</dd>
+      <dt>Versão</dt><dd>${esc(r.session_version || "?")} na sessão · ${esc(r.version)} no relato</dd>
+      <dt>Última tela</dt><dd>${esc(r.screen || "–")}</dd>
       <dt>Conta</dt><dd>${esc(user.name || "(sem nome)")} · ${esc(user.friend_code || "")}${user.tester ? " · testador" : ""}</dd>
       <dt>Celular</dt><dd>${esc(r.device)} · Android ${esc(r.android)}</dd>
       <dt>Memória</dt><dd>pss ${r.pss ? Math.round(r.pss / 1024) + " MB" : "–"} · rss ${r.rss ? Math.round(r.rss / 1024) + " MB" : "–"}</dd>
