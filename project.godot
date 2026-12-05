@@ -18,10 +18,12 @@ boot_splash/bg_color=Color(0.08235294, 0.07058824, 0.16862746, 1)
 boot_splash/stretch_mode=0
 boot_splash/image="res://assets/icon/splash.png"
 config/icon="res://assets/icon/role.png"
+run/flush_stdout_on_print=true
 
 [autoload]
 
 Patcher="*res://autoload/patcher.gd"
+CrashReport="*res://autoload/crash_report.gd"
 Game="*res://autoload/game_state.gd"
 Net="*res://autoload/net_link.gd"
 Pairing="*res://autoload/pairing.gd"
@@ -29,6 +31,10 @@ Sound="*res://autoload/sound.gd"
 Nav="*res://autoload/nav.gd"
 Account="*res://autoload/account.gd"
 Friends="*res://autoload/friends.gd"
+
+[debug]
+
+file_logging/enable_file_logging=true
 
 [display]
 
