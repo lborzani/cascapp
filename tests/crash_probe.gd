@@ -65,6 +65,9 @@ func _log_checks() -> void:
 		lines.append("linha %d" % index)
 	_write(dead, "\n".join(lines))
 	_write(other, "Godot Engine v4.7\n" + CrashReport.BOOT_LINE % [4242, "9.99"] + "\noutra sessão")
+	# Uma sessão que imprimiu a linha de boot de 555 no meio do log: 555 não é ela.
+	var echo := CrashReport.LOG_DIR + "godot_probe_echo.log"
+	_write(echo, "Godot Engine v4.7\n" + CrashReport.BOOT_LINE % [111, "9.99"] + "\nesperado " + CrashReport.BOOT_LINE % [555, "9.99"])
 
 	var found := CrashReport.log_of(424242)
 	var found_lines := found.split("\n")
@@ -72,10 +75,13 @@ func _log_checks() -> void:
 	_equals(found_lines.size(), CrashReport.LOG_TAIL + 2, "só o fim, mais a linha de boot")
 	_equals(found_lines[0], CrashReport.BOOT_LINE % [424242, "9.99"], "a linha de boot volta no topo")
 	_check(CrashReport.log_of(4242).ends_with("outra sessão"), "pid prefixo de outro não confunde")
+	_check(CrashReport.log_of(555).is_empty(), "linha de boot impressa no meio do log não conta")
+	_check(not CrashReport.log_of(111).is_empty(), "a sessão que a imprimiu segue achável pelo próprio pid")
 	_check(CrashReport.log_of(1).is_empty(), "pid sem log devolve vazio")
 	_check(CrashReport.log_of(0).is_empty(), "pid 0 devolve vazio")
 	DirAccess.remove_absolute(dead)
 	DirAccess.remove_absolute(other)
+	DirAccess.remove_absolute(echo)
 
 
 func _new_account() -> void:

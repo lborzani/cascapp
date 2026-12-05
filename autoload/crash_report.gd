@@ -111,19 +111,21 @@ static func log_of(pid: int) -> String:
 		if name == "godot.log" or name.get_extension() != "log":
 			continue
 		var text := FileAccess.get_file_as_string(LOG_DIR + name)
-		# A linha do pid vem logo depois do cabeçalho do motor.
-		var head := text.left(4096)
-		var at := head.find(needle)
-		if at < 0:
+		# Só a primeira linha de boot do log, logo depois do cabeçalho do motor, e
+		# do começo da linha: o mesmo texto pode aparecer depois, impresso por
+		# quem fala do pid (a própria sonda).
+		var boot := ""
+		for line in text.left(4096).split("\n"):
+			if line.begins_with("cascapp boot pid="):
+				boot = line
+				break
+		if not (boot + " ").begins_with(needle):
 			continue
 		var cut := tail(text, LOG_TAIL)
 		if cut.length() == text.length():
 			return text
 		# O fim cortou a linha de boot: ela volta no topo, pela versão da sessão.
-		var end := head.find("\n", at)
-		if end < 0:
-			end = head.length()
-		return head.substr(at, end - at) + "\n…\n" + cut
+		return boot + "\n…\n" + cut
 	return ""
 
 
