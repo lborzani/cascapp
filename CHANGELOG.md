@@ -7,6 +7,10 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.94
+
+- Corrigido o app fechando sozinho quando você saía da revisão de uma partida de xadrez antes de a análise terminar.
+
 ## 1.93
 
 - Quando o app fecha sozinho, ele avisa a gente na próxima vez que você abrir, com o que estava acontecendo na hora. Assim dá para achar e corrigir o problema sem você precisar contar nada.
