@@ -440,7 +440,8 @@ func upload_review(game: Dictionary) -> bool:
 ## A análise do servidor da partida `game` (`Prefs.history`), pela regra de
 ## `GameReview.server_step`: pronta volta na hora; pendente, espera; a que nunca
 ## subiu sobe agora e espera junto. Vazio quando a revisão deve ser no aparelho.
-## `alive` falso interrompe a espera (a tela fechou, a fila andou).
+## `alive` falso interrompe a espera (a tela fechou, a fila andou). O dono de
+## `alive` pode já ter sido liberado quando a espera volta: ver [method _alive].
 func server_review(game: Dictionary, alive: Callable) -> Array:
 	if game.is_empty() or not signed_in():
 		return []
@@ -452,11 +453,11 @@ func server_review(game: Dictionary, alive: Callable) -> Array:
 	var since := Time.get_ticks_msec()
 	while true:
 		var reply := await fetch_review(at)
-		if not alive.call():
+		if not _alive(alive):
 			return []
 		if reply.get("status") == "missing" and not queued:
 			queued = await upload_review(game)
-			if not alive.call():
+			if not _alive(alive):
 				return []
 		match GameReview.server_step(reply, queued, (Time.get_ticks_msec() - since) / 1000.0):
 			GameReview.Source.SERVER:
@@ -464,10 +465,18 @@ func server_review(game: Dictionary, alive: Callable) -> Array:
 			GameReview.Source.LOCAL:
 				return []
 		await get_tree().create_timer(GameReview.SERVER_POLL_S).timeout
-		if not alive.call():
+		if not _alive(alive):
 			return []
 	return []
 
+
+## `alive.call()` só se o objeto dele ainda existe. Um painel que fecha durante
+## a espera é liberado, e o `Callable` fica apontando para o nada. No editor o
+## Godot recusa a chamada com um erro; no APK de release não há checagem, e a
+## chamada derruba o app (SIGSEGV em `Callable::callp`: o crash da 1.92 no S24
+## do Bertoldo, com a revisão fechada antes de a análise do servidor chegar).
+static func _alive(alive: Callable) -> bool:
+	return alive.is_valid() and alive.call()
 
 ## O registro de `chess_reviews` de uma partida do histórico (`Prefs.history`).
 static func review_body(game: Dictionary, owner: String) -> Dictionary:

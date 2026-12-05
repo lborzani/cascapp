@@ -329,6 +329,18 @@ func _ready() -> void:
 		asked[0] += 1
 		return asked[0] < 2)
 	_equals(lines, [], "server_review: cortada pelo alive, nada")
+	# O painel fecha durante a espera: o `alive` dele aponta para um objeto liberado.
+	# No APK de release, chamá-lo derrubava o app (crash da 1.92).
+	var panel := Node.new()
+	add_child(panel)
+	var panel_alive := panel.is_inside_tree
+	# Liberado no fim do quadro, antes de o pedido da espera voltar.
+	panel.queue_free()
+	_equals(await Account.server_review(old, panel_alive), [],
+		"server_review: dono do alive liberado, nada")
+	# O editor só registra erro ao chamar o liberado, e a linha acima passaria sem
+	# a guarda: quem prova que a chamada não sai é esta.
+	_check(not Account._alive(panel_alive), "alive de objeto liberado não é chamado")
 	_equals(await Account.server_review({}, func() -> bool: return true), [], "server_review sem partida: nada")
 	Prefs.forget_history()
 
