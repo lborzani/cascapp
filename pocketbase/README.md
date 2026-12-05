@@ -206,6 +206,23 @@ Só os testes locais usam isso.
 As regras puras têm teste no Node (`node --test pocketbase/conta.test.js`), e as
 rotas, no `tests/recovery_probe.tscn` contra um PocketBase local com a captura.
 
+## Relatos de crash
+
+Coleção `crash_reports` (`pb_migrations/1765100000_crash_reports.js`), sem
+nenhuma regra aberta: o app grava pela rota `POST /api/cascapp/crash`
+(`pb_hooks/crash.pb.js`) e só o painel admin lê. Cada linha é uma morte do app
+no Android que o `ApplicationExitInfo` contou (crash nativo, crash Java, ANR,
+memória com o app visível), mandada na abertura seguinte pelo
+`autoload/crash_report.gd`. A linha traz o motivo, o sinal (`status`), pss/rss,
+o tombstone em base64 (`trace`, protobuf: `base64 -d | protoc --decode_raw`) e
+o fim do `godot.log` da sessão que morreu. A primeira linha desse log diz a
+versão, e as linhas `tela:` dizem por onde o jogador passou.
+
+O `user` sai do token. A mesma morte (`user` + `died_at`) não duplica: a rota
+responde 200 e o app a marca como tratada. Cada conta manda no máximo 5 relatos
+em 24 h (429 depois disso). Teste: `node --test pocketbase/crash.test.js` e
+`tests/crash_probe.tscn`.
+
 ## Subir ou atualizar
 
 Do repositório, com acesso SSH ao `homeserver` pela tailnet (`USUARIO` é o seu

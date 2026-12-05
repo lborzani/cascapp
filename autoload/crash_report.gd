@@ -41,9 +41,50 @@ func _ready() -> void:
 		if exit is Dictionary:
 			exit["log"] = log_of(int(exit.get("pid", 0)))
 			dead.append(exit)
+	dead.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["at"]) < float(b["at"]))
 	for exit: Dictionary in dead:
 		print("crash anterior: %s pid=%d em %d, log com %d linhas" % [
 			exit["reason"], int(exit["pid"]), int(exit["at"]), str(exit["log"]).count("\n")])
+	if not dead.is_empty():
+		# Adiado: o `Account` é autoload carregado depois deste.
+		send.call_deferred()
+
+
+## Manda as mortes de `dead` ao servidor, da mais antiga à mais nova, assim que a
+## conta entrar. Cada uma que o servidor aceita (ou já tinha) vira tratada e sai
+## da lista; a que falha fica para a próxima abertura. 429 (relatos demais hoje)
+## também fica: amanhã o servidor aceita.
+func send() -> void:
+	while not Account.signed_in():
+		await Account.signed_in_changed
+	while not dead.is_empty():
+		var exit: Dictionary = dead[0]
+		var code := await Account.report_crash(body_of(exit))
+		if code != 200 and code != 201:
+			print("relato de crash não foi: %d" % code)
+			return
+		mark_handled(int(exit["at"]))
+		dead.pop_front()
+
+
+## O corpo do `POST /api/cascapp/crash` (`pocketbase/pb_hooks/crash.pb.js`).
+## A versão é a de agora; a da sessão que morreu está na linha de boot do log.
+static func body_of(exit: Dictionary) -> Dictionary:
+	return {
+		"reason": exit.get("reason", ""),
+		"description": exit.get("description", ""),
+		"pid": int(exit.get("pid", 0)),
+		"died_at": int(exit.get("at", 0)),
+		"pss": int(exit.get("pss", 0)),
+		"rss": int(exit.get("rss", 0)),
+		"status": int(exit.get("status", 0)),
+		"importance": int(exit.get("importance", 0)),
+		"trace": exit.get("trace", ""),
+		"log": exit.get("log", ""),
+		"version": AppVersion.text(),
+		"device": OS.get_model_name(),
+		"android": OS.get_version(),
+	}
 
 
 ## A hora da última morte tratada; 0 antes da primeira.
@@ -71,8 +112,18 @@ static func log_of(pid: int) -> String:
 			continue
 		var text := FileAccess.get_file_as_string(LOG_DIR + name)
 		# A linha do pid vem logo depois do cabeçalho do motor.
-		if needle in text.left(4096):
-			return tail(text, LOG_TAIL)
+		var head := text.left(4096)
+		var at := head.find(needle)
+		if at < 0:
+			continue
+		var cut := tail(text, LOG_TAIL)
+		if cut.length() == text.length():
+			return text
+		# O fim cortou a linha de boot: ela volta no topo, pela versão da sessão.
+		var end := head.find("\n", at)
+		if end < 0:
+			end = head.length()
+		return head.substr(at, end - at) + "\n…\n" + cut
 	return ""
 
 
