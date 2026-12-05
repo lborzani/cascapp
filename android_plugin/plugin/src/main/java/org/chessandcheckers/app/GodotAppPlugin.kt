@@ -1,12 +1,16 @@
 package org.chessandcheckers.app
 
 import android.Manifest
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.util.Base64
 import androidx.annotation.NonNull
+import androidx.annotation.RequiresApi
 import androidx.work.Constraints
 import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
@@ -16,6 +20,9 @@ import com.google.firebase.messaging.FirebaseMessaging
 import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.UsedByGodot
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.util.concurrent.TimeUnit
 
 /**
@@ -136,7 +143,76 @@ class GodotAppPlugin(godot: Godot) : GodotPlugin(godot) {
         return friend
     }
 
+    /**
+     * As mortes deste app depois de [sinceMs] (hora Unix em ms) que valem um
+     * relato de crash (`autoload/crash_report.gd`), em JSON: uma lista de
+     * `{reason, description, pid, at, pss, rss, status, importance, trace}`.
+     *
+     * Fonte: `ApplicationExitInfo` (Android 11+); abaixo disso, lista vazia. A
+     * morte por memória só conta com o app visível: em segundo plano o sistema
+     * mata app o tempo todo. `trace` é o tombstone (crash nativo, Android 12+) ou
+     * o dump do ANR, em base64 e cortado em [TRACE_MAX] bytes. O tombstone é
+     * protobuf: `protoc --decode_raw` lê.
+     */
+    @UsedByGodot
+    fun exitReasons(sinceMs: Long): String {
+        val host = activity ?: return "[]"
+        if (Build.VERSION.SDK_INT < 30) return "[]"
+        val exits = try {
+            host.getSystemService(ActivityManager::class.java)
+                .getHistoricalProcessExitReasons(host.packageName, 0, MAX_EXITS)
+        } catch (_: Exception) {
+            return "[]"
+        }
+        val out = JSONArray()
+        for (exit in exits) {
+            if (exit.timestamp <= sinceMs) continue
+            val name = REASONS[exit.reason] ?: continue
+            if (exit.reason == ApplicationExitInfo.REASON_LOW_MEMORY &&
+                exit.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+            ) continue
+            out.put(JSONObject()
+                .put("reason", name)
+                .put("description", exit.description ?: "")
+                .put("pid", exit.pid)
+                .put("at", exit.timestamp)
+                .put("pss", exit.pss)
+                .put("rss", exit.rss)
+                .put("status", exit.status)
+                .put("importance", exit.importance)
+                .put("trace", trace(exit)))
+        }
+        return out.toString()
+    }
+
+    @RequiresApi(30)
+    private fun trace(exit: ApplicationExitInfo): String = try {
+        exit.traceInputStream?.use { stream ->
+            val bytes = ByteArrayOutputStream()
+            val chunk = ByteArray(8192)
+            while (bytes.size() < TRACE_MAX) {
+                val read = stream.read(chunk, 0, minOf(chunk.size, TRACE_MAX - bytes.size()))
+                if (read < 0) break
+                bytes.write(chunk, 0, read)
+            }
+            Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP)
+        } ?: ""
+    } catch (_: Exception) {
+        ""
+    }
+
     companion object {
+        private const val MAX_EXITS = 16
+        private const val TRACE_MAX = 192 * 1024
+        // Os valores são constantes: o mapa existe em qualquer versão do Android.
+        private val REASONS = mapOf(
+            ApplicationExitInfo.REASON_CRASH to "crash",
+            ApplicationExitInfo.REASON_CRASH_NATIVE to "crash_native",
+            ApplicationExitInfo.REASON_ANR to "anr",
+            ApplicationExitInfo.REASON_LOW_MEMORY to "low_memory",
+            ApplicationExitInfo.REASON_INITIALIZATION_FAILURE to "init_failure",
+            ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE to "excessive_resources",
+        )
         private const val CHECK_HOURS = 3L
         private const val UPDATES_TOPIC = "updates"
         private const val WORK_NAME = "update-check"

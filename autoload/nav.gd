@@ -94,7 +94,11 @@ func _cover_if_match(scene: Control) -> void:
 ## vale para todas, inclusive as que ainda não existem, e o ritmo mora em
 ## [Motion] como o resto do movimento do app.
 func _enter_scene() -> void:
-	var scene := get_tree().current_scene as Control
+	var current := get_tree().current_scene
+	if current != null:
+		# Migalha para o relato de crash (`CrashReport`): a última tela no log.
+		print("tela: ", current.scene_file_path)
+	var scene := current as Control
 	if scene == null:
 		return
 	_cover_if_match(scene)
