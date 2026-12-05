@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cascapp · crashes</title>
+<!--
+  Painel dos relatos de crash (`crash_reports`, ver `pocketbase/README.md`).
+  Servido pelo próprio PocketBase (`pb_public/`), então só existe onde a porta do
+  PocketBase chega: a tailnet, em https://homeserver.tailb8b7e1.ts.net:8092/crashes/.
+  O túnel do Cloudflare só repassa `/api/`. Entra com o superusuário do painel
+  admin; o token fica na aba (sessionStorage). Sem dependência: um arquivo só.
+-->
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --surface-2: #f3f3f3; --line: #e3e3e3;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececec;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-other: #9c9c9c; --critical: #dc3c3d; --accent: #257de0;
+  --hl-error: #fde8e8; --hl-screen: #e6f0fc;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --surface-2: #222222; --line: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #2a2a2a;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-other: #6b6b6b; --accent: #338ced;
+    --hl-error: #3a1d1d; --hl-screen: #16263b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+.muted { color: var(--text-secondary); }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+select, input, button { font: inherit; color: inherit; background: var(--surface-1); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 16px; margin-bottom: 16px; }
+.kpi .value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.kpi .label { color: var(--text-secondary); font-size: 13px; }
+.legend { display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; color: var(--text-secondary); margin-bottom: 8px; }
+.legend span::before { content: ""; display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; background: var(--c); vertical-align: -1px; }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; height: 220px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.15); white-space: nowrap; display: none; z-index: 2; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+td { border-bottom: 1px solid var(--line); padding: 6px 8px; font-variant-numeric: tabular-nums; vertical-align: top; }
+tbody tr.row { cursor: pointer; }
+tbody tr.row:hover, tbody tr.row.sel { background: var(--surface-2); }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--c); margin-right: 6px; }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: 1fr; } }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
+dt { color: var(--text-secondary); }
+dd { margin: 0; word-break: break-word; }
+pre { background: var(--surface-2); border-radius: 6px; padding: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; overflow: auto; max-height: 460px; margin: 0; }
+pre .err { background: var(--hl-error); display: block; }
+pre .scr { background: var(--hl-screen); display: block; font-weight: 600; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs button.on { background: var(--surface-2); font-weight: 600; }
+#login { max-width: 360px; margin: 10vh auto; }
+#login input { width: 100%; margin-bottom: 8px; }
+.error { color: var(--critical); }
+.empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+
+<form id="login" class="card" hidden>
+  <h1>Cascapp · crashes</h1>
+  <p class="muted">Entre com o superusuário do painel admin.</p>
+  <input id="email" type="email" placeholder="e-mail" autocomplete="username" required>
+  <input id="password" type="password" placeholder="senha" autocomplete="current-password" required>
+  <button class="primary" type="submit">Entrar</button>
+  <p id="login-error" class="error"></p>
+</form>
+
+<main id="app" hidden>
+  <header>
+    <div>
+      <h1>Crashes do Cascapp</h1>
+      <div class="muted" id="updated"></div>
+    </div>
+    <div class="filters">
+      <label class="sr" for="f-days">Período</label>
+      <select id="f-days">
+        <option value="1">24 horas</option>
+        <option value="7">7 dias</option>
+        <option value="30" selected>30 dias</option>
+        <option value="0">Tudo</option>
+      </select>
+      <label class="sr" for="f-reason">Motivo</label>
+      <select id="f-reason"><option value="">Todos os motivos</option></select>
+      <label class="sr" for="f-version">Versão</label>
+      <select id="f-version"><option value="">Todas as versões</option></select>
+      <button id="reload" type="button">Atualizar</button>
+      <button id="logout" type="button">Sair</button>
+    </div>
+  </header>
+
+  <section class="kpis">
+    <div class="card kpi"><div class="value" id="k-count">–</div><div class="label">relatos no período</div></div>
+    <div class="card kpi"><div class="value" id="k-users">–</div><div class="label">contas afetadas</div></div>
+    <div class="card kpi"><div class="value" id="k-devices">–</div><div class="label">modelos de celular</div></div>
+    <div class="card kpi"><div class="value" id="k-last">–</div><div class="label">último crash</div></div>
+  </section>
+
+  <section class="card">
+    <h2>Crashes por dia, por motivo</h2>
+    <div class="legend" id="legend"></div>
+    <div id="chart"><div class="tip" id="tip"></div></div>
+  </section>
+
+  <section class="card">
+    <h2>Agrupados por motivo, versão e última tela</h2>
+    <table>
+      <thead><tr><th>Motivo</th><th>Versão</th><th>Última tela</th><th>Relatos</th><th>Contas</th><th>Último</th></tr></thead>
+      <tbody id="groups"></tbody>
+    </table>
+  </section>
+
+  <div class="grid2">
+    <section class="card">
+      <h2>Relatos</h2>
+      <table>
+        <thead><tr><th>Quando</th><th>Motivo</th><th>Versão</th><th>Conta</th><th>Celular</th></tr></thead>
+        <tbody id="reports"></tbody>
+      </table>
+    </section>
+    <section class="card" id="detail">
+      <h2>Detalhe</h2>
+      <p class="muted">Escolha um relato.</p>
+    </section>
+  </div>
+</main>
+</div>
+
+<script>
+"use strict"
+const API = location.origin
+const TOKEN_KEY = "cascapp-crash-token"
+// Os motivos que o app manda (`pb_hooks/crash.js`). Cor fixa por motivo, na
+// ordem da paleta categórica; os raros dividem o cinza de "outros".
+const REASONS = {
+  crash_native: { label: "Crash nativo", color: "var(--series-1)" },
+  crash: { label: "Crash Java", color: "var(--series-2)" },
+  anr: { label: "ANR (travou)", color: "var(--series-3)" },
+  low_memory: { label: "Memória", color: "var(--series-4)" },
+  other: { label: "Outros", color: "var(--series-other)" },
+}
+const SIGNALS = { 6: "SIGABRT", 7: "SIGBUS", 8: "SIGFPE", 11: "SIGSEGV" }
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
+const bucket = (reason) => (REASONS[reason] && reason !== "other" ? reason : "other")
+const fmtDate = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+const dayKey = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
+
+let all = []
+
+async function api(path, options = {}) {
+  const headers = { "Content-Type": "application/json" }
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  if (token) headers.Authorization = token
+  const reply = await fetch(API + path, { ...options, headers })
+  if (reply.status === 401 || reply.status === 403) { logout(); throw new Error("sessão expirou") }
+  if (!reply.ok) throw new Error(`HTTP ${reply.status}`)
+  return reply.json()
+}
+
+function logout() {
+  sessionStorage.removeItem(TOKEN_KEY)
+  $("app").hidden = true
+  $("login").hidden = false
+}
+
+$("login").addEventListener("submit", async (event) => {
+  event.preventDefault()
+  $("login-error").textContent = ""
+  const reply = await fetch(API + "/api/collections/_superusers/auth-with-password", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identity: $("email").value, password: $("password").value }),
+  })
+  if (!reply.ok) { $("login-error").textContent = "E-mail ou senha não conferem."; return }
+  sessionStorage.setItem(TOKEN_KEY, (await reply.json()).token)
+  $("password").value = ""
+  start()
+})
+$("logout").addEventListener("click", logout)
+$("reload").addEventListener("click", load)
+for (const id of ["f-days", "f-reason", "f-version"]) $(id).addEventListener("change", render)
+
+// A versão e a última tela vêm do log: a linha de boot (`cascapp boot pid=…
+// version=…`) e a última `tela:`. O campo `version` é a versão de quando o
+// relato saiu, não a da sessão que morreu.
+function sessionOf(log) {
+  const version = /cascapp boot pid=\d+ version=(\S+)/.exec(log || "")
+  const screens = [...(log || "").matchAll(/^tela: (?:res:\/\/)?(.*)$/gm)]
+  const screen = screens.length ? screens[screens.length - 1][1].replace(/\.tscn$/, "").split("/").pop() : ""
+  return { version: version ? version[1] : "", screen }
+}
+
+async function load() {
+  $("updated").textContent = "Carregando…"
+  try {
+    const items = []
+    for (let page = 1; ; page++) {
+      // ponytail: o log inteiro de cada relato vem na lista (até 64 KB cada), por
+      // causa da versão e da última tela. Com milhares de relatos, gravar os dois
+      // em campos próprios no hook e tirar o `log` daqui.
+      const reply = await api(`/api/collections/crash_reports/records?page=${page}&perPage=500&sort=-died_at&expand=user` +
+        "&fields=id,reason,status,version,device,android,pid,pss,rss,died_at,created,description,log,expand.user.name,expand.user.friend_code,expand.user.tester")
+      items.push(...reply.items)
+      if (page >= reply.totalPages) break
+    }
+    all = items.map((r) => {
+      const session = sessionOf(r.log)
+      const user = r.expand?.user || {}
+      return { ...r, log: undefined, sessionVersion: session.version, screen: session.screen,
+        userName: user.name || "(sem nome)", friendCode: user.friend_code || "", tester: !!user.tester }
+    })
+    fillSelect("f-reason", Object.keys(REASONS).filter((k) => all.some((r) => bucket(r.reason) === k)), (k) => REASONS[k].label)
+    fillSelect("f-version", [...new Set(all.map((r) => r.sessionVersion || r.version))].sort(compareVersions).reverse(), (v) => v)
+    $("updated").textContent = `${all.length} relatos no total · atualizado ${fmtDate(Date.now())}`
+    render()
+  } catch (error) {
+    $("updated").textContent = "Falhou: " + error.message
+  }
+}
+
+function compareVersions(a, b) {
+  const x = a.split(".").map(Number), y = b.split(".").map(Number)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0)
+  return 0
+}
+
+function fillSelect(id, values, label) {
+  const select = $(id), keep = select.value
+  select.length = 1
+  for (const v of values) select.add(new Option(label(v), v))
+  select.value = values.includes(keep) ? keep : ""
+}
+
+function filtered() {
+  const days = Number($("f-days").value), reason = $("f-reason").value, version = $("f-version").value
+  const since = days ? Date.now() - days * 86400000 : 0
+  return all.filter((r) => r.died_at >= since && (!reason || bucket(r.reason) === reason) &&
+    (!version || (r.sessionVersion || r.version) === version))
+}
+
+function render() {
+  const rows = filtered()
+  $("k-count").textContent = rows.length
+  $("k-users").textContent = new Set(rows.map((r) => r.friendCode || r.userName)).size
+  $("k-devices").textContent = new Set(rows.map((r) => r.device)).size
+  $("k-last").textContent = rows.length ? fmtDate(rows[0].died_at) : "–"
+  renderChart(rows)
+  renderGroups(rows)
+  renderReports(rows)
+}
+
+function renderChart(rows) {
+  const days = Number($("f-days").value) || Math.max(1, Math.ceil((Date.now() - Math.min(...rows.map((r) => r.died_at), Date.now())) / 86400000))
+  const span = Math.min(Math.max(days, 7), 90)
+  const keys = []
+  for (let i = span - 1; i >= 0; i--) keys.push(dayKey(Date.now() - i * 86400000))
+  const used = Object.keys(REASONS).filter((k) => rows.some((r) => bucket(r.reason) === k))
+  const counts = Object.fromEntries(keys.map((k) => [k, Object.fromEntries(used.map((u) => [u, 0]))]))
+  for (const r of rows) { const k = dayKey(r.died_at); if (counts[k]) counts[k][bucket(r.reason)]++ }
+  $("legend").innerHTML = used.length > 1
+    ? used.map((u) => `<span style="--c:${REASONS[u].color}">${REASONS[u].label}</span>`).join("") : ""
+
+  const chart = $("chart"), tip = $("tip")
+  chart.querySelector("svg")?.remove()
+  const W = chart.clientWidth || 800, H = 220, left = 32, bottom = 22, top = 8
+  const max = Math.max(1, ...keys.map((k) => used.reduce((s, u) => s + counts[k][u], 0)))
+  const ticks = niceTicks(max)
+  const yMax = ticks[ticks.length - 1]
+  const y = (v) => top + (H - top - bottom) * (1 - v / yMax)
+  const step = (W - left) / keys.length, barW = Math.max(2, Math.min(28, step - 4))
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Crashes por dia">`
+  for (const t of ticks) svg += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--grid)"/>` +
+    `<text x="${left - 6}" y="${y(t) + 4}" text-anchor="end" font-size="11" fill="var(--text-secondary)">${t}</text>`
+  const labelEvery = Math.ceil(keys.length / 10)
+  keys.forEach((k, i) => {
+    const x = left + i * step + (step - barW) / 2
+    let base = 0
+    const segs = used.filter((u) => counts[k][u] > 0)
+    segs.forEach((u, j) => {
+      const v = counts[k][u], y0 = y(base), y1 = y(base + v)
+      const top = j === segs.length - 1
+      // 2px de superfície entre segmentos; ponta de cima arredondada.
+      const h = Math.max(1, y0 - y1 - (j > 0 ? 2 : 0))
+      svg += top
+        ? `<path d="${roundTop(x, y1, barW, h, Math.min(4, barW / 2, h))}" fill="${REASONS[u].color}"/>`
+        : `<rect x="${x}" y="${y1}" width="${barW}" height="${h}" fill="${REASONS[u].color}"/>`
+      base += v
+    })
+    if (i % labelEvery === 0) svg += `<text x="${x + barW / 2}" y="${H - 6}" text-anchor="middle" font-size="11" fill="var(--text-secondary)">${k.slice(8)}/${k.slice(5, 7)}</text>`
+    svg += `<rect class="hit" data-k="${k}" x="${left + i * step}" y="${top}" width="${step}" height="${H - top - bottom}" fill="transparent"/>`
+  })
+  svg += "</svg>"
+  chart.insertAdjacentHTML("beforeend", svg)
+  chart.querySelectorAll(".hit").forEach((hit) => {
+    hit.addEventListener("mousemove", (event) => {
+      const k = hit.dataset.k, total = used.reduce((s, u) => s + counts[k][u], 0)
+      tip.innerHTML = `<b>${k.slice(8)}/${k.slice(5, 7)}</b> · ${total} ${total === 1 ? "crash" : "crashes"}` +
+        used.filter((u) => counts[k][u]).map((u) => `<div><span class="dot" style="--c:${REASONS[u].color}"></span>${REASONS[u].label}: ${counts[k][u]}</div>`).join("")
+      tip.style.display = "block"
+      const box = chart.getBoundingClientRect()
+      const x = event.clientX - box.left + 12
+      tip.style.left = Math.min(x, box.width - tip.offsetWidth - 4) + "px"
+      tip.style.top = (event.clientY - box.top + 12) + "px"
+    })
+    hit.addEventListener("mouseleave", () => { tip.style.display = "none" })
+  })
+}
+
+function roundTop(x, y, w, h, r) {
+  return `M${x},${y + h}V${y + r}Q${x},${y} ${x + r},${y}H${x + w - r}Q${x + w},${y} ${x + w},${y + r}V${y + h}Z`
+}
+
+function niceTicks(max) {
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => max / s <= 5) || Math.ceil(max / 5)
+  const ticks = []
+  for (let t = 0; t < max + step; t += step) ticks.push(t)
+  return ticks
+}
+
+function renderGroups(rows) {
+  const groups = new Map()
+  for (const r of rows) {
+    const key = [bucket(r.reason), r.sessionVersion || r.version, r.screen].join("|")
+    const g = groups.get(key) || { reason: bucket(r.reason), version: r.sessionVersion || `${r.version}*`, screen: r.screen, count: 0, users: new Set(), last: 0 }
+    g.count++; g.users.add(r.friendCode || r.userName); g.last = Math.max(g.last, r.died_at)
+    groups.set(key, g)
+  }
+  const list = [...groups.values()].sort((a, b) => b.count - a.count || b.last - a.last)
+  $("groups").innerHTML = list.length ? list.map((g) => `<tr>
+    <td><span class="dot" style="--c:${REASONS[g.reason].color}"></span>${REASONS[g.reason].label}</td>
+    <td>${esc(g.version)}</td><td>${esc(g.screen || "–")}</td><td>${g.count}</td><td>${g.users.size}</td><td>${fmtDate(g.last)}</td></tr>`).join("")
+    : `<tr><td colspan="6" class="empty">Nenhum crash no período.</td></tr>`
+}
+
+function renderReports(rows) {
+  $("reports").innerHTML = rows.length ? rows.slice(0, 300).map((r) => `<tr class="row" data-id="${r.id}">
+    <td>${fmtDate(r.died_at)}</td>
+    <td><span class="dot" style="--c:${REASONS[bucket(r.reason)].color}"></span>${REASONS[bucket(r.reason)].label}${r.reason === "crash_native" && SIGNALS[r.status] ? " · " + SIGNALS[r.status] : ""}</td>
+    <td>${esc(r.sessionVersion || r.version + "*")}</td>
+    <td>${esc(r.userName)}${r.tester ? " · testador" : ""}</td>
+    <td>${esc(r.device)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">Nenhum relato.</td></tr>`
+  $("reports").querySelectorAll("tr.row").forEach((tr) => tr.addEventListener("click", () => {
+    $("reports").querySelectorAll("tr.sel").forEach((s) => s.classList.remove("sel"))
+    tr.classList.add("sel")
+    showDetail(tr.dataset.id)
+  }))
+}
+
+async function showDetail(id) {
+  const box = $("detail")
+  box.innerHTML = `<h2>Detalhe</h2><p class="muted">Carregando…</p>`
+  const r = await api(`/api/collections/crash_reports/records/${id}?expand=user`)
+  const user = r.expand?.user || {}
+  const session = sessionOf(r.log)
+  const tomb = r.trace && r.reason === "crash_native" ? decodeTombstone(r.trace) : null
+  box.innerHTML = `<h2>Detalhe</h2>
+    <dl>
+      <dt>Quando</dt><dd>${new Date(r.died_at).toLocaleString("pt-BR")}</dd>
+      <dt>Motivo</dt><dd>${REASONS[bucket(r.reason)].label} (${esc(r.reason)})${r.description ? " · " + esc(r.description) : ""}</dd>
+      <dt>Sinal / status</dt><dd>${r.status}${SIGNALS[r.status] ? " (" + SIGNALS[r.status] + ")" : ""}</dd>
+      <dt>Versão</dt><dd>${esc(session.version || "?")} na sessão · ${esc(r.version)} no relato</dd>
+      <dt>Última tela</dt><dd>${esc(session.screen || "–")}</dd>
+      <dt>Conta</dt><dd>${esc(user.name || "(sem nome)")} · ${esc(user.friend_code || "")}${user.tester ? " · testador" : ""}</dd>
+      <dt>Celular</dt><dd>${esc(r.device)} · Android ${esc(r.android)}</dd>
+      <dt>Memória</dt><dd>pss ${r.pss ? Math.round(r.pss / 1024) + " MB" : "–"} · rss ${r.rss ? Math.round(r.rss / 1024) + " MB" : "–"}</dd>
+    </dl>
+    <div class="tabs"><button type="button" data-tab="log" class="on">Log</button>${r.trace ? `<button type="button" data-tab="trace">${tomb ? "Tombstone" : "Trace"}</button>` : ""}</div>
+    <pre id="pane-log">${highlightLog(r.log)}</pre>
+    <pre id="pane-trace" hidden>${tomb ? tombText(tomb) : esc(tryText(r.trace))}</pre>
+    ${tomb ? `<p class="muted">Endereços para o <code>llvm-addr2line</code> (runbook "Ler relato de crash do Cascapp"): <button type="button" id="copy-pcs">copiar</button></p>` : ""}`
+  box.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => {
+    box.querySelectorAll(".tabs button").forEach((x) => x.classList.toggle("on", x === b))
+    $("pane-log").hidden = b.dataset.tab !== "log"
+    $("pane-trace").hidden = b.dataset.tab !== "trace"
+  }))
+  if (tomb) $("copy-pcs").addEventListener("click", () => navigator.clipboard.writeText(tomb.frames.filter((f) => f.file.endsWith("libgodot_android.so")).map((f) => "0x" + f.pc).join(" ")))
+}
+
+function highlightLog(log) {
+  if (!log) return `<span class="muted">Sem log (sessão de antes da 1.93, ou log não achado).</span>`
+  return log.split("\n").map((line) => {
+    const safe = esc(line)
+    if (/^tela: /.test(line)) return `<span class="scr">${safe}</span>`
+    if (/^(ERROR|SCRIPT ERROR|USER ERROR)/.test(line)) return `<span class="err">${safe}</span>`
+    return safe
+  }).join("\n")
+}
+
+function tryText(b64) {
+  try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))) } catch (_) { return b64 }
+}
+
+// O mesmo leitor de `tools/tombstone.js`: protobuf do `tombstone.proto`,
+// tolerando o corte do fim.
+function decodeTombstone(b64) {
+  let bytes
+  try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) } catch (_) { return null }
+  const text = (b) => new TextDecoder().decode(b)
+  function fields(b) {
+    const out = []; let i = 0
+    const varint = () => { let r = 0n, s = 0n; for (;;) { if (i >= b.length) throw 0; const c = b[i++]; r |= BigInt(c & 0x7f) << s; s += 7n; if (!(c & 0x80)) return r } }
+    try {
+      while (i < b.length) {
+        const k = varint(), f = Number(k >> 3n), t = Number(k & 7n)
+        if (t === 0) out.push([f, varint()])
+        else if (t === 2) { const l = Number(varint()); out.push([f, b.subarray(i, Math.min(b.length, i + l))]); i += l }
+        else if (t === 1) i += 8
+        else if (t === 5) i += 4
+        else break
+      }
+    } catch (_) {}
+    return out
+  }
+  const get = (fs, n) => fs.filter((x) => x[0] === n).map((x) => x[1])
+  const top = fields(bytes)
+  const tid = get(top, 6)[0]
+  if (tid === undefined) return null
+  const result = { fingerprint: text(get(top, 2)[0] || new Uint8Array()), signal: "", cause: "", abort: "", thread: "", frames: [] }
+  const sig = get(top, 10)[0]
+  if (sig) { const sf = fields(sig); result.signal = `${text(get(sf, 2)[0] || new Uint8Array())} ${text(get(sf, 4)[0] || new Uint8Array())}` }
+  const cause = get(top, 15)[0]
+  if (cause) result.cause = text(get(fields(cause), 1)[0] || new Uint8Array())
+  const abort = get(top, 14)[0]
+  if (abort) result.abort = text(abort)
+  for (const entry of get(top, 16)) {
+    const e = fields(entry)
+    if (get(e, 1)[0] !== tid) continue
+    const th = fields(get(e, 2)[0] || new Uint8Array())
+    result.thread = text(get(th, 2)[0] || new Uint8Array())
+    for (const fr of get(th, 4)) {
+      const ff = fields(fr)
+      result.frames.push({ pc: (get(ff, 1)[0] ?? 0n).toString(16).padStart(8, "0"),
+        fn: text(get(ff, 4)[0] || new Uint8Array()), file: text(get(ff, 6)[0] || new Uint8Array()) })
+    }
+  }
+  return result
+}
+
+function tombText(t) {
+  const lines = [`${t.fingerprint}`, `sinal: ${t.signal}${t.cause ? " · " + t.cause : ""}`]
+  if (t.abort) lines.push(`abort: ${t.abort}`)
+  lines.push("", `thread "${t.thread}"`)
+  t.frames.forEach((f, i) => lines.push(`#${String(i).padStart(2, "0")} pc ${f.pc}  ${f.file.split("/").pop()}  ${f.fn}`))
+  return esc(lines.join("\n"))
+}
+
+function start() {
+  $("login").hidden = true
+  $("app").hidden = false
+  load()
+}
+
+window.addEventListener("resize", () => { if (!$("app").hidden) renderChart(filtered()) })
+if (sessionStorage.getItem(TOKEN_KEY)) start(); else logout()
+</script>
+</body>
+</html>

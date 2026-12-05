@@ -13,6 +13,7 @@ das partidas roda no mesmo compose e sai pelo túnel do Cloudflare
 | API | `https://api.cascapp.com.br/api/` | internet (túnel do Cloudflare, só `^/api/`) |
 | Busca (`/search`) | `https://api.cascapp.com.br/search` | internet, só com token de conta (`worker/search.mjs`) |
 | Painel admin | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
+| Painel de crashes | `https://homeserver.tailb8b7e1.ts.net:8092/crashes/` | só a tailnet; entra com o superusuário (`pb_public/crashes/`) |
 | Container | `127.0.0.1:8092` no `homeserver` | só o próprio servidor |
 
 O app usa `https://api.cascapp.com.br` como endereço base. O túnel do Cloudflare
@@ -222,6 +223,11 @@ O `user` sai do token. A mesma morte (`user` + `died_at`) não duplica: a rota
 responde 200 e o app a marca como tratada. Cada conta manda no máximo 5 relatos
 em 24 h (429 depois disso). Teste: `node --test pocketbase/crash.test.js` e
 `tests/crash_probe.tscn`.
+
+O painel `pb_public/crashes/index.html` (servido pelo próprio PocketBase com
+`--publicDir`) mostra os relatos: crashes por dia e por motivo, agrupados por
+motivo, versão e última tela, e o detalhe de cada um com o log e o tombstone já
+lido. Como o túnel só repassa `/api/`, ele só abre pela tailnet.
 
 ## Subir ou atualizar
 
