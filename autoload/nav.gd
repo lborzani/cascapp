@@ -57,6 +57,16 @@ func _ready() -> void:
 	get_tree().quit_on_go_back = false
 	get_tree().node_added.connect(_let_scroll_through)
 	get_tree().scene_changed.connect(_enter_scene)
+	# A cena de abertura não passa pelo `scene_changed`; adiado porque, no
+	# `_ready` dos autoloads, ela ainda não entrou na árvore.
+	_log_screen.call_deferred()
+
+
+## Migalha para o relato de crash (`CrashReport`): a última tela no log.
+func _log_screen() -> void:
+	var current := get_tree().current_scene
+	if current != null:
+		print("tela: ", current.scene_file_path)
 
 
 ## Ao entrar numa partida, a cor do jogo cobre a tela e sobe, revelando a mesa —
@@ -94,11 +104,8 @@ func _cover_if_match(scene: Control) -> void:
 ## vale para todas, inclusive as que ainda não existem, e o ritmo mora em
 ## [Motion] como o resto do movimento do app.
 func _enter_scene() -> void:
-	var current := get_tree().current_scene
-	if current != null:
-		# Migalha para o relato de crash (`CrashReport`): a última tela no log.
-		print("tela: ", current.scene_file_path)
-	var scene := current as Control
+	_log_screen()
+	var scene := get_tree().current_scene as Control
 	if scene == null:
 		return
 	_cover_if_match(scene)
