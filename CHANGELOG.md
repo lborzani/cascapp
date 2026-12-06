@@ -7,6 +7,15 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.96
+
+- Avatar novo: um boneco de corpo e rosto novos, todo em facetas, que você veste do seu jeito.
+- No boliche, quem arremessa é o seu avatar. Online, cada um aparece com o visual dele.
+- Sem foto no perfil, o busto do avatar aparece no lugar da inicial, no seu e no dos seus amigos.
+- Em Você, o atalho Avatar escolhe a cor da pele, do cabelo e das roupas.
+- A loja ganhou a aba Avatar: cabelos, chapéus, óculos, roupas e calçados, com o avatar em 3D para ver antes de comprar. Dá para presentear também.
+- Testadores fundadores: chegou a Jaqueta Pioneira do avatar. Ela está na sua caixa de Presentes.
+
 ## 1.95
 
 - Quando o app fecha sozinho na tela inicial, agora a gente também fica sabendo onde foi.
