@@ -11,6 +11,8 @@ extends PanelContainer
 signal selected(index: int)
 
 var current := -1
+## Pouca folga dos lados em cada aba (`SegmentTight`), para caber muitas.
+var tight := false
 var _row: HBoxContainer = null
 var _buttons: Array[Button] = []
 
@@ -50,7 +52,8 @@ func setup(labels: PackedStringArray, index := 0) -> void:
 func set_current(index: int) -> void:
 	current = -1 if _buttons.is_empty() else clampi(index, 0, _buttons.size() - 1)
 	for i in _buttons.size():
-		_buttons[i].theme_type_variation = &"SegmentSelected" if i == current else &"Segment"
+		var variation := &"SegmentSelected" if i == current else &"Segment"
+		_buttons[i].theme_type_variation = StringName(variation + "Tight") if tight else variation
 
 
 func segment_count() -> int:

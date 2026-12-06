@@ -20,6 +20,7 @@ const TABS := [
 	[[Cosmetics.PIECES, Cosmetics.FINISH, Cosmetics.TOKEN], "Peças"],
 	[[Cosmetics.DECK], "Cartas"],
 	[[Cosmetics.FRAME, Cosmetics.BANNER, Cosmetics.TITLE, Cosmetics.NAME_COLOR], "Perfil"],
+	[Cosmetics.AVATAR_SLOTS, "Avatar"],
 ]
 ## As categorias de uma aba de mais de um encaixe: `[rótulo do chip, o que muda]`.
 ## Uma por vez na tela: com todas empilhadas e só um título entre elas, Formato e
@@ -32,7 +33,15 @@ const SECTIONS := {
 	Cosmetics.BANNER: ["Capa", "O fundo do seu cartão de perfil."],
 	Cosmetics.TITLE: ["Título", "A frase que aparece embaixo do seu nome."],
 	Cosmetics.NAME_COLOR: ["Cor do nome", "Como o seu nome aparece para os outros."],
+	Cosmetics.HAIR: ["Cabelo", "O corte do seu avatar. A cor fica em \"Trocar as cores\"."],
+	Cosmetics.HAT: ["Chapéu", "Por cima do cabelo, que fica rente embaixo dele."],
+	Cosmetics.FACE: ["Óculos", "No rosto do avatar."],
+	Cosmetics.TOP: ["Cima", "A roupa de cima, na cor que você escolher."],
+	Cosmetics.BOTTOM: ["Baixo", "Calça ou bermuda, na cor que você escolher."],
+	Cosmetics.SHOES: ["Calçado", "Nos pés do avatar, no boliche."],
 }
+## Os encaixes do avatar que aparecem no busto: a prévia deles é do peito para cima.
+const HEAD_SLOTS := [Cosmetics.HAIR, Cosmetics.HAT, Cosmetics.FACE]
 ## Os encaixes do perfil: a aba deles abre com o meu cartão como os amigos o veem.
 const PROFILE_SLOTS := [Cosmetics.FRAME, Cosmetics.BANNER, Cosmetics.TITLE, Cosmetics.NAME_COLOR]
 
@@ -86,6 +95,7 @@ func _ready() -> void:
 	column.add_child(_note)
 
 	_tabs = SegmentedControl.new()
+	_tabs.tight = true
 	var labels := PackedStringArray()
 	for tab: Array in TABS:
 		labels.append(tab[1])
@@ -104,6 +114,7 @@ func _ready() -> void:
 	column.add_child(_tabs)
 
 	_kinds = SegmentedControl.new()
+	_kinds.tight = true
 	_kinds.selected.connect(func(index: int) -> void:
 		Sound.play(Sound.Cue.TAP)
 		_slot = _slots[index]
@@ -154,11 +165,18 @@ func _open_item(slot: String, id: String) -> void:
 	_item = BottomSheet.new()
 	_item.top = -1.0
 	var sheet := _item
-	var preview := _swatch(slot, id, SWATCH * 2.0)
+	var preview: Control = _swatch(slot, id, SWATCH * 2.0)
+	if slot in Cosmetics.AVATAR_SLOTS:
+		# O meu avatar vestindo o item, em 3D.
+		var stage := AvatarStage.new()
+		stage.framing = AvatarStage.Framing.HEAD if slot in HEAD_SLOTS else AvatarStage.Framing.BODY
+		stage.look = Account.look.merged({slot: id}, true)
+		stage.custom_minimum_size = Vector2(200, 230)
+		preview = stage
 	preview.size_flags_horizontal = SIZE_SHRINK_CENTER
 	sheet.body.add_child(preview)
 	var name := Label.new()
-	name.text = Cosmetics.name_of(id) if not id.is_empty() else "Padrão"
+	name.text = _item_name(slot, id)
 	name.theme_type_variation = &"Title"
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	sheet.body.add_child(name)
@@ -275,6 +293,8 @@ func _fill() -> void:
 		child.queue_free()
 	if _slot in PROFILE_SLOTS:
 		_rows.add_child(_profile_card(Account.look))
+	if _slot in Cosmetics.AVATAR_SLOTS:
+		_rows.add_child(_avatar_header())
 	# Três por linha: com o estado num selo, o card não precisa mais de botão.
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -288,6 +308,48 @@ func _fill() -> void:
 		var showcase: bool = not Cosmetics.ITEMS[id].get("testers", false) and (Account.prices.has(id) or id in Account.exclusive)
 		if showcase or id in Account.owned:
 			grid.add_child(_card(_slot, id))
+
+
+## O nome de um item na loja. Vazio é o padrão do encaixe: no avatar, o nome
+## do que ele veste sem escolha, ou "Nenhum" no chapéu e nos óculos.
+static func _item_name(slot: String, id: String) -> String:
+	if not id.is_empty():
+		return Cosmetics.name_of(id)
+	if slot in Cosmetics.AVATAR_SLOTS:
+		var default := str(Cosmetics.AVATAR_DEFAULTS.get(slot, ""))
+		return Cosmetics.name_of(default) if not default.is_empty() else "Nenhum"
+	return "Padrão"
+
+
+## O meu avatar como está, em 3D, e o atalho para as cores, que são grátis.
+func _avatar_header() -> Control:
+	var box := HBoxContainer.new()
+	box.add_theme_constant_override("separation", 12)
+	var stage := AvatarStage.new()
+	stage.custom_minimum_size = Vector2(120, 170)
+	stage.look = Account.look
+	box.add_child(stage)
+	var column := VBoxContainer.new()
+	column.size_flags_horizontal = SIZE_EXPAND_FILL
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 10)
+	var hint := Label.new()
+	hint.text = "As cores da pele, do cabelo e da roupa são grátis."
+	hint.theme_type_variation = &"Hint"
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(hint)
+	var colors := Button.new()
+	colors.text = "Trocar as cores"
+	colors.theme_type_variation = &"GhostButton"
+	colors.custom_minimum_size.y = 44
+	colors.focus_mode = FOCUS_NONE
+	colors.pressed.connect(func() -> void:
+		Sound.play(Sound.Cue.TAP)
+		add_child(AvatarPanel.new())
+	)
+	column.add_child(colors)
+	box.add_child(column)
+	return box
 
 
 ## Um item: a amostra, o nome e o botão. `id` vazio é o padrão do encaixe.
@@ -309,7 +371,7 @@ func _card(slot: String, id: String) -> Control:
 	column.add_child(_swatch(slot, id))
 
 	var name := Label.new()
-	name.text = Cosmetics.name_of(id) if not id.is_empty() else "Padrão"
+	name.text = _item_name(slot, id)
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	name.add_theme_font_override("font", AppTheme.display(600))
@@ -467,6 +529,8 @@ func _on_friend(button: Button, friend: String, id: String) -> void:
 ## A amostra do item. `id` vazio é o padrão do encaixe.
 func _swatch(slot: String, id: String, side := SWATCH) -> Control:
 	var look := {slot: id}
+	if slot in Cosmetics.AVATAR_SLOTS:
+		return _avatar_swatch(Cosmetics.avatar_item(look, slot), side)
 	if slot in PROFILE_SLOTS:
 		return _profile_swatch(slot, Account.look.merged(look, true), side)
 	if slot == Cosmetics.CUE:
@@ -511,6 +575,26 @@ func _swatch(slot: String, id: String, side := SWATCH) -> Control:
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
 	art.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	swatch.add_child(art)
+	return swatch
+
+
+## O ícone de um item do avatar (`assets/avatar/icons`, do `build_avatar.py`)
+## num quadrado arredondado; vazio (chapéu ou óculos nenhum), só o quadrado.
+func _avatar_swatch(id: String, side: float) -> Control:
+	var swatch := Panel.new()
+	swatch.custom_minimum_size = Vector2(side, side)
+	swatch.size_flags_horizontal = SIZE_SHRINK_CENTER
+	swatch.add_theme_stylebox_override("panel", AppTheme.box(AppTheme.SURFACE_HIGH, AppTheme.RADIUS))
+	# "Nenhum" (sem chapéu, sem óculos) mostra a cabeça como vem, de cabelo curto.
+	if id.is_empty():
+		id = Cosmetics.AVATAR_DEFAULTS[Cosmetics.HAIR]
+	var art := TextureRect.new()
+	art.texture = load("res://assets/avatar/icons/%s.png" % id)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	art.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+	art.mouse_filter = MOUSE_FILTER_IGNORE
 	swatch.add_child(art)
 	return swatch
 

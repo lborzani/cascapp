@@ -150,6 +150,24 @@ func _bone_rest_origin(bone: String) -> Vector3:
 	return skeleton.get_bone_global_rest(skeleton.find_bone(bone)).origin
 
 
+## A luz do avatar fora do jogo (o busto do perfil, a prévia da loja): luz
+## ambiente e duas direcionais, uma forte de frente e outra fraca do lado,
+## apontadas para `target`. Vai dentro de `parent` (um `SubViewport` com mundo próprio).
+static func light_rig(parent: Node, target: Vector3) -> void:
+	var environment := Environment.new()
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.ambient_light_color = Color("c4bdd8")
+	environment.ambient_light_energy = 0.7
+	var world := WorldEnvironment.new()
+	world.environment = environment
+	parent.add_child(world)
+	for light_at: Array in [[Vector3(-1.4, 2.4, -2.2), 1.4], [Vector3(1.8, 1.6, -1.2), 0.45]]:
+		var light := DirectionalLight3D.new()
+		light.light_energy = light_at[1]
+		light.transform = Transform3D(Basis.looking_at(target - (light_at[0] as Vector3)), light_at[0])
+		parent.add_child(light)
+
+
 ## Onde um osso está agora, no mundo (a cabeça dele).
 func bone_position(bone: String) -> Vector3:
 	return skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone(bone)).origin

@@ -117,6 +117,7 @@ func _ready() -> void:
 
 	await _admin_catalog()
 	await _app_wallet()
+	await _avatar_shop()
 	Prefs.forget_rewards()
 	print("%s — %d falha(s)" % ["OK" if _failures == 0 else "FALHOU", _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
@@ -156,6 +157,45 @@ func _admin_catalog() -> void:
 
 
 var _admin_api: RefCounted = null
+
+
+## A loja do avatar: a cor entra de graça, o item pago só depois de comprado, a
+## jaqueta dos testadores não se compra, e o visual inteiro (os onze encaixes da
+## loja de antes, os seis de roupa e as quatro cores) cabe no teto. As moedas
+## vêm do admin, porque o prêmio do dia já acabou na carteira.
+func _avatar_shop() -> void:
+	print("avatar")
+	if _admin_api == null or _admin_api.token.is_empty():
+		print("  (pulado: sem CASCAPP_PB_SUPERUSER)")
+		return
+	_check(await Account.fetch_prices(), "a loja traz os preços")
+	_check(Account.prices.has("hat_crown") and not Account.prices.has("hair_short"), "o padrão do avatar não tem preço")
+	_check("top_pioneer" in Account.exclusive and not Account.prices.has("top_pioneer"), "a jaqueta dos testadores é exclusiva")
+	_check(await Account.equip(Cosmetics.SKIN, "skin_3"), "a cor da pele é grátis")
+	_equals(await Account.equip(Cosmetics.HAT, "hat_crown"), false, "a coroa não comprada não entra")
+	_equals(await Account.equip(Cosmetics.TOP, "top_pioneer"), false, "nem a jaqueta")
+	_equals((await _post("/api/cascapp/buy", {"item": "top_pioneer"}))["code"], 404, "e a jaqueta não se compra")
+	await _admin(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"coins": 600})
+	_equals(await Account.buy("hat_crown"), 200, "a coroa (500) com 600")
+	_equals(Account.coins, 100, "o saldo cai o preço dela")
+	_check(await Account.equip(Cosmetics.HAT, "hat_crown"), "e ela entra em uso")
+	_equals(Account.look.get(Cosmetics.HAT), "hat_crown", "o visual guarda a coroa")
+	_equals(Account.look.get(Cosmetics.SKIN), "skin_3", "junto da cor da pele")
+	var full := {}
+	for slot: String in ["ball", "board", "finish", "pieces", "cue", "token", "deck", "frame", "banner", "title", "name_color"]:
+		full[slot] = slot + "_livre"
+	for slot: String in Cosmetics.AVATAR_SLOTS:
+		full[slot] = "hat_crown" if slot == Cosmetics.HAT else str(Cosmetics.AVATAR_DEFAULTS.get(slot, "face_livre"))
+	for slot: String in [Cosmetics.SKIN, Cosmetics.HAIR_COLOR, Cosmetics.TOP_COLOR, Cosmetics.BOTTOM_COLOR]:
+		full[slot] = slot + "_1"
+	_equals(full.size(), 21, "o visual inteiro tem 21 encaixes")
+	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"look": full}))["code"], 200, "e o servidor aceita")
+	full["extra_a"] = "x"
+	full["extra_b"] = "x"
+	full["extra_c"] = "x"
+	full["extra_d"] = "x"
+	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"look": full}))["code"], 400, "com 25 encaixes, recusa")
+	_check(await Account.equip(Cosmetics.HAT, ""), "o chapéu volta ao nenhum")
 
 
 func _prices() -> Dictionary:

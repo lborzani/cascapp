@@ -75,18 +75,7 @@ func _ready() -> void:
 	_viewport.own_world_3d = true
 	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_viewport)
-	var environment := Environment.new()
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("c4bdd8")
-	environment.ambient_light_energy = 0.7
-	var world := WorldEnvironment.new()
-	world.environment = environment
-	_viewport.add_child(world)
-	for light_at: Array in [[Vector3(-1.4, 2.4, -2.2), 1.4], [Vector3(1.8, 1.6, -1.2), 0.45]]:
-		var light := DirectionalLight3D.new()
-		light.light_energy = light_at[1]
-		light.transform = Transform3D(Basis.looking_at(LOOK_AT - (light_at[0] as Vector3)), light_at[0])
-		_viewport.add_child(light)
+	AvatarModel.light_rig(_viewport, LOOK_AT)
 	var camera := Camera3D.new()
 	camera.fov = FOV
 	camera.transform = Transform3D(Basis.looking_at(LOOK_AT - CAMERA), CAMERA)

@@ -97,6 +97,7 @@ func _ready() -> void:
 	await _kit(a, b)
 	_kit_card()
 	await _app_side(a, b)
+	await _avatar_gift(a, b)
 	print("%s — %d falha(s)" % ["OK" if _failures == 0 else "FALHOU", _failures])
 	get_tree().quit(1 if _failures > 0 else 0)
 
@@ -150,7 +151,7 @@ func _kit(a: String, b: String) -> void:
 	var testers: Array = (await _inbox())["gifts"].filter(func(g: Dictionary) -> bool: return (g.get("items", []) as Array).has("frame_pioneer"))
 	_equals(testers.size(), 1, "o kit de testador chega sozinho")
 	var tester_gift: Dictionary = testers[0] if not testers.is_empty() else {}
-	_equals((tester_gift.get("items", []) as Array).size(), 10, "com os dez itens")
+	_equals((tester_gift.get("items", []) as Array).size(), 11, "com os onze itens (a Jaqueta Pioneira do avatar é o 11º)")
 	_equals(GiftsPanel.sender_text(tester_gift), "Do cascapp", "do cascapp, sem remetente")
 	_check(not str(tester_gift.get("message", "")).is_empty(), "e com o bilhete")
 	await admin.call_api(HTTPClient.METHOD_PATCH, "/api/collections/users/records/" + b, {"tester": false})
@@ -161,6 +162,23 @@ func _kit(a: String, b: String) -> void:
 	var tester_owned: Array = (await _record(b)).get("owned", [])
 	_check("cue_pioneer" in tester_owned, "e os itens de testador entram na conta")
 	_check("board_pioneer" in tester_owned, "inclusive o tabuleiro Pioneiro")
+
+
+## Um item do avatar se presenteia como os outros: A manda os óculos, B ganha e
+## usa. O saldo de A vem do admin (pula sem `CASCAPP_PB_SUPERUSER`).
+func _avatar_gift(a: String, b: String) -> void:
+	print("presente do avatar")
+	var admin: RefCounted = preload("res://tests/pb_admin.gd").new(self)
+	if not await admin.sign_in():
+		print("  (pulado: sem CASCAPP_PB_SUPERUSER)")
+		return
+	await admin.call_api(HTTPClient.METHOD_PATCH, USERS + a, {"coins": 150})
+	await _as("a")
+	_equals((await _gift(b, "face_glasses"))["code"], 200, "manda os óculos (150)")
+	_check("face_glasses" in (await _record(b)).get("owned", []), "e eles entram na conta do amigo")
+	_equals(GiftsPanel.wearable({"item": "face_glasses"}), {Cosmetics.FACE: "face_glasses"}, "o painel sabe o encaixe deles")
+	await _as("b")
+	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + b, {"look": {Cosmetics.FACE: "face_glasses"}}))["code"], 200, "e B usa")
 
 
 ## O kit no painel, sem servidor: o texto, o que dá para usar e o cartão aberto.

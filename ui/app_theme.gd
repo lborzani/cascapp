@@ -409,14 +409,21 @@ static func _style_buttons(theme: Theme) -> void:
 		theme.set_color(state, "SegmentSelected", ACCENT_INK)
 	for state: String in ["normal", "hover", "pressed", "focus"]:
 		theme.set_stylebox(state, "SegmentSelected", _segment(ACCENT))
+	# Os mesmos, com 4 px de folga dos lados em vez de 12: para fileira de muitas
+	# abas (a loja tem sete), onde a folga comia o texto.
+	theme.set_type_variation("SegmentTight", "Segment")
+	theme.set_type_variation("SegmentSelectedTight", "SegmentSelected")
+	for state: String in ["normal", "hover", "pressed", "focus"]:
+		theme.set_stylebox(state, "SegmentTight", _segment(Color(0, 0, 0, 0), 4))
+		theme.set_stylebox(state, "SegmentSelectedTight", _segment(ACCENT, 4))
 
 
-static func _segment(fill: Color) -> StyleBoxFlat:
+static func _segment(fill: Color, side := 12) -> StyleBoxFlat:
 	var style := box(fill, RADIUS - 3)
 	style.content_margin_top = 9
 	style.content_margin_bottom = 9
-	style.content_margin_left = 12
-	style.content_margin_right = 12
+	style.content_margin_left = side
+	style.content_margin_right = side
 	return style
 
 

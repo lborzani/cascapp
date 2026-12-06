@@ -61,6 +61,9 @@ const SHOTS := [
 	["res://scenes/settings.tscn", "18t_avatar"],
 	["res://scenes/shop.tscn", "18n_presentear"],
 	["res://scenes/shop.tscn", "18r_loja_item"],
+	["res://scenes/shop.tscn", "18u_loja_avatar"],
+	["res://scenes/shop.tscn", "18v_loja_avatar_chapeu"],
+	["res://scenes/shop.tscn", "18w_loja_avatar_item"],
 	["res://scenes/shop.tscn", "18s_loja_item_faltam"],
 	["res://scenes/main_menu.tscn", "34_perfil_amigo"],
 	["res://scenes/main_menu.tscn", "34b_gaveta_amigos"],
@@ -272,6 +275,21 @@ func _next() -> void:
 			Account.daily_notice = 50
 		"18_ajustes":
 			Account.coins = 350
+		"18u_loja_avatar", "18v_loja_avatar_chapeu", "18w_loja_avatar_item":
+			# A aba do avatar com uma conta que já comprou o cacheado e o moletom.
+			Account.token = "print"
+			Account.coins = 420
+			Account.prices = {
+				"hair_buzz": 150, "hair_long": 250, "hair_bun": 200, "hair_curly": 250, "hair_spiky": 200,
+				"hat_cap": 200, "hat_beanie": 200, "hat_bucket": 250, "hat_crown": 500,
+				"face_glasses": 150, "face_shades": 200, "face_visor": 300,
+				"top_tank": 150, "top_hoodie": 300, "top_bowling": 350,
+				"bottom_shorts": 150, "bottom_joggers": 250, "shoes_boots": 300, "shoes_bowling": 350,
+			}
+			Account.paid = Account.prices.keys() + ["top_pioneer"]
+			Account.exclusive = ["top_pioneer"]
+			Account.owned = ["hair_curly", "top_hoodie"]
+			Account.look = {"hair": "hair_curly", "top": "top_hoodie", "skin": "skin_4", "hair_color": "hair_color_6", "top_color": "top_color_5"}
 		"18t_avatar":
 			# O editor de cores, com três já escolhidas.
 			Account.look = {"skin": "skin_3", "hair_color": "hair_color_6", "top_color": "top_color_2"}
@@ -600,6 +618,17 @@ func _next() -> void:
 		var tab := 0 if shot.begins_with("18i") else (1 if shot.begins_with("18j") else 2)
 		_scene._missions._tabs.set_current(tab)
 		_scene._missions._tabs.selected.emit(tab)
+	elif shot.begins_with("18u") or shot.begins_with("18v") or shot.begins_with("18w"):
+		var shop: ShopPanel = _scene.get_node("%Shop")
+		var avatar := ShopPanel.TABS.size() - 1
+		shop._tabs.set_current(avatar)
+		shop._tabs.selected.emit(avatar)
+		if shot.begins_with("18v"):
+			shop._kinds.set_current(1)
+			shop._kinds.selected.emit(1)
+		if shot.begins_with("18w"):
+			# A folha da coroa: o meu avatar com ela, em 3D, e o preço.
+			shop._open_item(Cosmetics.HAT, "hat_crown")
 	elif shot in ["18d_loja_tabuleiro", "18e_loja_pecas", "18e2_loja_acabamento", "18f_loja_taco", "18g_loja_perfil", "18q_loja_cartas"]:
 		var tab: int = {"18f_loja_taco": 1, "18d_loja_tabuleiro": 2, "18e_loja_pecas": 3, "18e2_loja_acabamento": 3, "18q_loja_cartas": 4, "18g_loja_perfil": 5}[shot]
 		var shop: ShopPanel = _scene.get_node("%Shop")
