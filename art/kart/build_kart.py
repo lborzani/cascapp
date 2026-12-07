@@ -280,7 +280,7 @@ def build_kart(label, maker, kmats):
     k["open_edges"] = {body.name: edges}
     for i, (y, r, width) in enumerate(k["axles"]):
         for s, side in ((1, "r"), (-1, "l")):
-            obj, edges = to_object("kart_%s_wheel_%s%s" % (label, "fr"[i], side), wheel_bm(r, width), mats)
+            obj, edges = to_object("kart_%s_wheel_%s%s" % (label, "rf"[i], side), wheel_bm(r, width), mats)
             obj.location = (s * k["track"], y, r)
             obj.rotation_mode = "QUATERNION"
             obj.rotation_quaternion = Quaternion() if s > 0 else Quaternion((0, 0, 1), math.pi)
@@ -378,6 +378,7 @@ def pose_driver(arm, k, steer, shift, foot_lift):
                                                                  wrist - elbow, (-s * 0.8, 0.6, 0.0))
         t["hand_" + side] = av.aim(arm, "hand_" + side, t["forearm_" + side], reach_dir)
     av.apply_pose(arm, t, shift)
+    k["pose"] = (dict(t), shift.copy())
     return miss
 
 
@@ -527,8 +528,59 @@ def main():
         rows.append(np.concatenate(tiles, axis=1))
     av.save(np.concatenate(rows[::-1], axis=0), os.path.join(RENDERS, "conceito_piloto.png"))
 
+    export(next(k for label, k, _ in karts if label == CHOSEN), next(a for label, _, a in karts if label == CHOSEN))
+
     bpy.context.preferences.filepaths.save_version = 0
     bpy.ops.wm.save_as_mainfile(filepath=os.path.join(HERE, "kart.blend"))
+
+
+# --- para a Godot -------------------------------------------------------------
+
+CHOSEN = "A"  # a variante escolhida na Fase 1 (2026-12-06)
+ASSETS = os.path.join(ROOT, "assets", "kart")
+STEER_DEG = 70  # o giro do volante em `steer_rotation`
+WHEEL_STEER_DEG = 18  # o giro das rodas da frente em `set_steer`
+
+
+def godot(v):
+    """Do Blender (z para cima, frente +y) para a Godot (y para cima, frente -z)."""
+    return [v.x, v.z, -v.y]
+
+
+def godot_q(q):
+    """O mesmo giro nos eixos da Godot, como [x, y, z, w]."""
+    return [q.x, q.z, -q.y, q.w]
+
+
+def export(k, arm):
+    """O kart escolhido em `assets/kart/kart.glb` (nós `body`, `wheel_fr`,
+    `wheel_fl`, `wheel_rr`, `wheel_rl`, `column` e `steer`, a pintura em
+    `kart_paint`) e, em `kart.json`, as três poses do piloto (curva para a
+    esquerda, reto, curva para a direita), já nos eixos da Godot, e o que a
+    Godot precisa para girar o volante e as rodas. A pose vai pronta: a Godot só
+    interpola entre elas, pelo `steer`, sem refazer o encaixe no banco."""
+    import json
+
+    show(everything(k, arm), True)
+    poses = {}
+    for key, steer in (("left", 1.0), ("straight", 0.0), ("right", -1.0)):
+        seat(arm, k, steer)
+        turns, shift = k["pose"]
+        poses[key] = {"turns": {bone: godot_q(q) for bone, q in turns.items()}, "shift": godot(shift)}
+    set_steer(k, 0.0)
+    for obj in k["parts"]:
+        obj.name = obj.name.split("_", 2)[2]
+        for slot in obj.material_slots:
+            if slot.material and slot.material.name.startswith("kart_paint"):
+                slot.material.name = "kart_paint"
+    wheels = {obj.name: obj.location.z for obj in k["parts"] if obj.name.startswith("wheel_")}
+    data = {"poses": poses, "column": godot(column_axis(k)), "steer_deg": STEER_DEG,
+            "wheel_steer_deg": WHEEL_STEER_DEG, "wheels": wheels}
+    os.makedirs(ASSETS, exist_ok=True)
+    with open(os.path.join(ASSETS, "kart.json"), "w", encoding="utf-8") as f:
+        json.dump(data, f, indent=1)
+    kit.export(k["parts"], os.path.join(ASSETS, "kart.glb"))
+    print("exportado: assets/kart/kart.glb e kart.json (%s)" % ", ".join(o.name for o in k["parts"]))
 
 
 if __name__ == "__main__":

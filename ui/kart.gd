@@ -1,0 +1,235 @@
+class_name Kart
+extends CharacterBody3D
+
+## Um kart na pista: o modelo (`assets/kart/kart.glb`), o piloto sentado e a
+## conta de [KartPhysics].
+##
+## Quem dirige (o controle na tela, o teclado ou, depois, o bot) escreve
+## [member steer], [member gas], [member brake] e [member drift]; o kart dá um
+## passo da conta por tick de física e anda com `move_and_slide`, que cuida do
+## chão, da rampa e da mureta. A batida volta para a conta por [method KartPhysics.bump].
+##
+## O resto é desenho: rodas que giram e esterçam, o volante, o kart inclinado com
+## o chão, o pulinho e as faíscas do drift, a chama do turbo. A pose do piloto
+## vem pronta do Blender (`assets/kart/kart.json`, três poses: curva para a
+## esquerda, reto e curva para a direita) e aqui só é interpolada pelo volante.
+
+const MODEL := preload("res://assets/kart/kart.glb")
+const DATA_PATH := "res://assets/kart/kart.json"
+## Faíscas do drift por nível de carga: sem carga, nível 1 e nível 2.
+const SPARK_COLORS := [Color("e8e2d0"), Color("4fc3ff"), Color("ff9b2f")]
+
+## O que quem dirige manda neste tick. `steer` de -1 (direita) a 1 (esquerda).
+var steer := 0.0
+var gas := false
+var brake := false
+var drift := false
+
+var physics := KartPhysics.new()
+var pilot: AvatarModel = null
+
+var _data := {}
+var _poses := {}
+## O desenho fica num nó filho, para inclinar com o chão sem mexer no corpo.
+var _visual: Node3D = null
+var _wheels := {}
+var _wheel_base := {}
+var _steer_node: Node3D = null
+var _steer_rest := Quaternion.IDENTITY
+var _paint: StandardMaterial3D = null
+var _spin := 0.0
+## O volante na tela anda atrás do comando, para a pose não pular.
+var _shown_steer := 0.0
+var _hop := 0.0
+var _was_drifting := false
+var _against_wall := false
+var _sparks: Array[CPUParticles3D] = []
+var _flame: CPUParticles3D = null
+
+
+func _init() -> void:
+	floor_snap_length = 0.4
+	floor_max_angle = deg_to_rad(40.0)
+	# Uma cápsula deitada ao longo do kart: o fundo redondo passa liso pelas
+	# emendas da malha do chão, onde uma caixa tropeçaria.
+	var shape := CollisionShape3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.42
+	capsule.height = 1.7
+	shape.shape = capsule
+	shape.rotation.x = PI / 2.0
+	shape.position = Vector3(0.0, 0.42, 0.05)
+	add_child(shape)
+
+
+func _ready() -> void:
+	_data = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	for key: String in _data["poses"]:
+		var turns := {}
+		var raw: Dictionary = _data["poses"][key]["turns"]
+		for bone: String in raw:
+			var q: Array = raw[bone]
+			turns[bone] = Quaternion(q[0], q[1], q[2], q[3])
+		var s: Array = _data["poses"][key]["shift"]
+		_poses[key] = {"turns": turns, "shift": Vector3(s[0], s[1], s[2])}
+
+	_visual = Node3D.new()
+	add_child(_visual)
+	var model := MODEL.instantiate()
+	_visual.add_child(model)
+	for node: Node3D in model.find_children("*", "MeshInstance3D", true, false):
+		var key := String(node.name)
+		if key.begins_with("wheel_"):
+			_wheels[key] = node
+			_wheel_base[key] = node.quaternion
+		elif key == "steer":
+			_steer_node = node
+			_steer_rest = node.quaternion
+		_take_paint(node as MeshInstance3D)
+	pilot = AvatarModel.new()
+	_visual.add_child(pilot)
+	_build_fx()
+	_pose_pilot()
+
+
+## Uma cópia da pintura (`kart_paint`) por kart, para [method dress] pintar só este.
+func _take_paint(mesh: MeshInstance3D) -> void:
+	for surface in mesh.mesh.get_surface_count():
+		var source := mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+		if source == null or source.resource_name != "kart_paint":
+			continue
+		if _paint == null:
+			_paint = source.duplicate()
+		mesh.set_surface_override_material(surface, _paint)
+
+
+## Veste o piloto e pinta o kart com a cor do assento.
+func dress(look: Dictionary, color: Color) -> void:
+	pilot.dress(look, color)
+	if _paint != null:
+		_paint.albedo_color = color
+
+
+## Põe o kart parado em `at`, olhando para `facing` (no chão).
+func place(at: Vector3, facing: Vector3) -> void:
+	physics = KartPhysics.new()
+	physics.yaw = atan2(-facing.x, -facing.z)
+	global_position = at
+	rotation = Vector3(0.0, physics.yaw, 0.0)
+	velocity = Vector3.ZERO
+
+
+func _physics_process(delta: float) -> void:
+	physics.step(steer, gas, brake, drift)
+	rotation.y = physics.yaw
+	var fall: float = velocity.y - ProjectSettings.get_setting("physics/3d/default_gravity", 9.8) * delta
+	velocity = physics.velocity()
+	velocity.y = 0.0 if is_on_floor() else fall
+	move_and_slide()
+	# A mureta: a batida mais de frente do tick volta para a conta.
+	var worst: KinematicCollision3D = null
+	for i in get_slide_collision_count():
+		var hit := get_slide_collision(i)
+		if hit.get_normal().y < 0.5 and (worst == null or hit.get_normal().dot(physics.forward()) < worst.get_normal().dot(physics.forward())):
+			worst = hit
+	# A batida conta no primeiro toque. Encostado, a velocidade da conta fica
+	# presa à real e um pouco: o kart contra a mureta não junta velocidade
+	# parado, mas guarda o bastante para o volante virar e tirá-lo dali.
+	if worst != null and not _against_wall:
+		physics.bump(worst.get_normal())
+	elif worst != null:
+		var real := get_real_velocity()
+		physics.speed = clampf(physics.speed, -Vector2(real.x, real.z).length() - 2.0, Vector2(real.x, real.z).length() + 2.0)
+	_against_wall = worst != null
+
+
+func _process(delta: float) -> void:
+	var drifting := physics.drift_dir != 0
+	if drifting and not _was_drifting:
+		_hop = 1.0
+	_was_drifting = drifting
+	_hop = maxf(0.0, _hop - delta * 5.0)
+	# No drift o piloto segura a curva: a pose fica do lado dele.
+	var wanted := physics.drift_dir * 0.65 + steer * 0.35 if drifting else steer
+	_shown_steer = move_toward(_shown_steer, wanted, delta * 4.0)
+
+	# O kart inclina com o chão e escorrega de lado no drift (o corpo aponta
+	# para dentro da curva; a conta já anda com o rumo menos o escorregão).
+	var up := get_floor_normal() if is_on_floor() else Vector3.UP
+	var local_up := (global_basis.inverse() * up).normalized()
+	var tilt := Quaternion(Vector3.UP, local_up)
+	var target := Basis(tilt * Quaternion(Vector3.UP, physics.slip * 0.6))
+	_visual.basis = _visual.basis.slerp(target, minf(1.0, delta * 10.0))
+	_visual.position.y = sin(_hop * PI) * 0.12
+
+	_spin -= physics.speed * delta
+	var radius: Dictionary = _data["wheels"]
+	var turn := deg_to_rad(float(_data["wheel_steer_deg"])) * _shown_steer
+	for key: String in _wheels:
+		var wheel: Node3D = _wheels[key]
+		var q := Quaternion(Vector3.RIGHT, _spin / float(radius[key])) * (_wheel_base[key] as Quaternion)
+		if key.begins_with("wheel_f"):
+			q = Quaternion(Vector3.UP, turn) * q
+		wheel.quaternion = q
+	var column: Array = _data["column"]
+	var axis := Vector3(column[0], column[1], column[2]).normalized()
+	_steer_node.quaternion = Quaternion(axis, deg_to_rad(-float(_data["steer_deg"])) * _shown_steer) * _steer_rest
+	# ponytail: a pose a cada quadro; com 6 karts, congelar os de longe (Fase 4).
+	_pose_pilot()
+
+	var level := physics.charge_level()
+	for spark in _sparks:
+		spark.emitting = drifting and physics.speed > KartPhysics.DRIFT_STALL
+		spark.color = SPARK_COLORS[level]
+	_flame.emitting = physics.boost_time > 0.0
+
+
+func _pose_pilot() -> void:
+	var side := "left" if _shown_steer >= 0.0 else "right"
+	var f := absf(_shown_steer)
+	var from: Dictionary = _poses["straight"]
+	var to: Dictionary = _poses[side]
+	var turns := {}
+	for bone: String in from["turns"]:
+		turns[bone] = (from["turns"][bone] as Quaternion).slerp(to["turns"][bone], f)
+	pilot.pose(turns, (from["shift"] as Vector3).lerp(to["shift"], f))
+
+
+## As faíscas atrás das rodas de trás e a chama do turbo no escapamento. Partícula
+## de CPU: no `gl_compatibility` do celular é a que funciona sem surpresa.
+func _build_fx() -> void:
+	for x: float in [-0.48, 0.48]:
+		var spark := _particles(0.16, 0.035)
+		spark.position = Vector3(x, 0.04, 0.6)
+		spark.direction = Vector3(0.0, 0.6, 1.0)
+		spark.spread = 35.0
+		spark.initial_velocity_min = 2.0
+		spark.initial_velocity_max = 4.0
+		spark.gravity = Vector3(0.0, -9.0, 0.0)
+		_visual.add_child(spark)
+		_sparks.append(spark)
+	_flame = _particles(0.22, 0.09)
+	_flame.position = Vector3(0.0, 0.42, 0.82)
+	_flame.direction = Vector3(0.0, 0.3, 1.0)
+	_flame.spread = 12.0
+	_flame.initial_velocity_min = 3.0
+	_flame.initial_velocity_max = 5.0
+	_flame.gravity = Vector3.ZERO
+	_flame.color = Color("ffb547")
+	_visual.add_child(_flame)
+
+
+func _particles(life: float, size: float) -> CPUParticles3D:
+	var p := CPUParticles3D.new()
+	p.emitting = false
+	p.amount = 24
+	p.lifetime = life
+	p.local_coords = false
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3.ONE * size
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.vertex_color_use_as_albedo = true
+	mesh.material = material
+	p.mesh = mesh
+	return p

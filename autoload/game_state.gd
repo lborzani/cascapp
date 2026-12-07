@@ -17,6 +17,7 @@ const MONOPOLY := &"monopoly"
 const UNO := &"uno"
 const POOL := &"pool"
 const BOWLING := &"bowling"
+const KART := &"kart"
 
 ## Categorias do catálogo, na ordem em que a tela inicial as oferece.
 ##
@@ -242,6 +243,22 @@ const GAMES := [
 		"players_range": [2, BowlingRules.MAX_SEATS],
 		"bot_levels": false,
 		"visible": true,
+	},
+	# Kart: corrida arcade com os avatares, em paisagem. Em construção (plano
+	# "Cascapp kart com os avatares"): `debug_only` só mostra no build de teste,
+	# até a Fase 5 pôr no catálogo de verdade.
+	{
+		"id": KART,
+		"title": "Kart",
+		"category": CAT_SPORT,
+		"icon": Board.Kind.PIN,
+		"scene": "res://scenes/kart_match.tscn",
+		"modes": [Mode.SOLO],
+		"clock": false,
+		"players": 1,
+		"bot_levels": false,
+		"visible": true,
+		"debug_only": true,
 	},
 ]
 
@@ -493,7 +510,7 @@ func category_of(id: StringName) -> StringName:
 func games_in(category: StringName = &"") -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for entry in GAMES:
-		if not entry.get("visible", true):
+		if not entry.get("visible", true) or (entry.get("debug_only", false) and not OS.is_debug_build()):
 			continue
 		if not category.is_empty() and entry.get("category", &"") != category:
 			continue

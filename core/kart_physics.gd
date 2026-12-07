@@ -1,0 +1,167 @@
+class_name KartPhysics
+extends RefCounted
+
+## A conta do kart, sem nó: acelerar, frear, dar ré, esterçar, derrapar e o turbo.
+##
+## Um passo por tick fixo ([constant DT]), só com aritmética sobre o estado e as
+## entradas do tick. O mesmo estado com as mesmas entradas dá o mesmo resultado,
+## bit a bit; é o que a corrida online vai precisar (servidor que manda e
+## predição no aparelho), como a física da sinuca.
+##
+## O nó (`Kart`) só aplica o resultado: anda com [method velocity] por
+## `move_and_slide`, que trata o chão, a rampa e a mureta, e devolve a batida por
+## [method bump].
+##
+## Eixos da Godot: y para cima e a frente do kart em -z. `yaw` cresce virando
+## para a esquerda (anti-horário visto de cima), e `steer` 1 é virar para a esquerda.
+##
+## O drift: segurar o botão numa curva, com velocidade, prende o kart nessa
+## curva. O volante só a abre ou a fecha. Quanto mais tempo derrapando, mais
+## carga ([method charge_level]: 1 e 2); soltar o botão dispara o turbo da carga.
+## Enquanto derrapa, a traseira escorrega para fora ([member slip]): o kart
+## aponta para dentro da curva e anda um pouco para fora dela.
+
+const DT := 1.0 / 60.0
+
+## Velocidades em m/s; o kart tem 1,6 m e o piloto 1,1 m sentado.
+const MAX_SPEED := 16.0
+const BOOST_SPEED := 22.0
+const REVERSE_SPEED := 5.0
+## Aceleração com o pedal no fundo; ela cai perto da velocidade máxima.
+const ACCEL := 13.0
+const BRAKE := 26.0
+## O kart solto perde velocidade devagar.
+const COAST := 4.0
+## Turbo: empurra acima do máximo e, depois, o excesso cai com `OVERSPEED_DECAY`.
+const BOOST_ACCEL := 30.0
+const OVERSPEED_DECAY := 6.0
+
+## Giro do volante, em rad/s, na velocidade em que ele é mais forte.
+const TURN_RATE := 2.3
+## Abaixo disto (m/s) o kart quase não esterça; parado não gira.
+const TURN_RAMP := 4.0
+## No máximo, o giro cai esta fração (curva mais aberta em alta).
+const TURN_HIGH_SPEED_LOSS := 0.3
+
+## O drift: só começa com o volante virado além de `DRIFT_MIN_STEER` e acima de
+## `DRIFT_MIN_SPEED`. Giro base para o lado do drift e quanto o volante muda.
+const DRIFT_MIN_STEER := 0.3
+const DRIFT_MIN_SPEED := 7.0
+const DRIFT_TURN := 1.5
+const DRIFT_TURN_RANGE := 0.9
+## A traseira escorrega até `DRIFT_SLIP` rad, e chega lá com `SLIP_RATE` por s.
+const DRIFT_SLIP := 0.32
+const SLIP_RATE := 3.0
+## A carga do turbo, em segundos de drift: nível 1 e nível 2. Virar para
+## dentro do drift carrega mais rápido.
+const CHARGE_1 := 0.9
+const CHARGE_2 := 1.8
+const CHARGE_INTO := 0.5
+## Quanto dura o turbo de cada nível (s).
+const BOOST_TIME := [0.0, 0.6, 1.1]
+## Cair abaixo disto (m/s) no meio do drift o desfaz sem turbo.
+const DRIFT_STALL := 4.0
+
+## O rumo do kart (rad), a velocidade ao longo dele (m/s; negativa é ré) e o
+## quanto o movimento sai do rumo no drift (rad).
+var yaw := 0.0
+var speed := 0.0
+var slip := 0.0
+## -1, 0 ou 1: o lado do drift (1 para a esquerda), e há quanto tempo dura.
+var drift_dir := 0
+var drift_time := 0.0
+## O turbo que falta (s).
+var boost_time := 0.0
+
+
+## Um tick. `steer` de -1 (direita) a 1 (esquerda).
+func step(steer: float, gas: bool, brake: bool, drift: bool) -> void:
+	steer = clampf(steer, -1.0, 1.0)
+	_throttle(gas, brake)
+	_drift(steer, drift)
+	_turn(steer)
+	var target := DRIFT_SLIP * drift_dir
+	slip = move_toward(slip, target, SLIP_RATE * DT)
+
+
+func _throttle(gas: bool, brake: bool) -> void:
+	var top := BOOST_SPEED if boost_time > 0.0 else MAX_SPEED
+	if boost_time > 0.0:
+		boost_time = maxf(0.0, boost_time - DT)
+		speed = minf(top, speed + BOOST_ACCEL * DT)
+	elif speed > MAX_SPEED:
+		speed = maxf(MAX_SPEED, speed - OVERSPEED_DECAY * DT)
+	if brake and not gas:
+		# Freia até parar e, parado, dá ré.
+		speed = maxf(-REVERSE_SPEED, speed - (BRAKE if speed > 0.0 else ACCEL * 0.5) * DT)
+	elif gas:
+		if speed < 0.0:
+			speed = minf(0.0, speed + BRAKE * DT)
+		elif speed < top:
+			# A força cai perto do máximo: arranca forte e chega devagar.
+			speed = minf(top, speed + ACCEL * (1.0 - 0.7 * speed / top) * DT)
+	else:
+		speed = move_toward(speed, 0.0, COAST * DT)
+
+
+func _drift(steer: float, held: bool) -> void:
+	if drift_dir == 0:
+		if held and absf(steer) > DRIFT_MIN_STEER and speed > DRIFT_MIN_SPEED:
+			drift_dir = 1 if steer > 0.0 else -1
+			drift_time = 0.0
+		return
+	if not held or speed < DRIFT_STALL:
+		var level := charge_level() if speed >= DRIFT_STALL else 0
+		drift_dir = 0
+		drift_time = 0.0
+		if level > 0:
+			boost_time = maxf(boost_time, BOOST_TIME[level])
+		return
+	drift_time += DT * (1.0 + CHARGE_INTO * maxf(0.0, steer * drift_dir))
+
+
+func _turn(steer: float) -> void:
+	var grip := clampf(absf(speed) / TURN_RAMP, 0.0, 1.0)
+	grip *= 1.0 - TURN_HIGH_SPEED_LOSS * clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
+	var rate := TURN_RATE * steer
+	if drift_dir != 0:
+		# Preso na curva: o volante para dentro fecha, para fora abre.
+		rate = drift_dir * (DRIFT_TURN + DRIFT_TURN_RANGE * steer * drift_dir)
+	# De ré, o volante inverte, como num carro.
+	yaw += rate * grip * signf(speed) * DT
+
+
+## 0 sem carga, 1 e 2 os níveis do turbo que soltar o drift agora dispara.
+func charge_level() -> int:
+	if drift_dir == 0:
+		return 0
+	if drift_time >= CHARGE_2:
+		return 2
+	return 1 if drift_time >= CHARGE_1 else 0
+
+
+## Para onde o kart aponta (y 0).
+func forward() -> Vector3:
+	return Vector3(-sin(yaw), 0.0, -cos(yaw))
+
+
+## A velocidade no chão: ao longo do rumo, menos o escorregão do drift.
+func velocity() -> Vector3:
+	var travel := yaw - slip
+	return Vector3(-sin(travel), 0.0, -cos(travel)) * speed
+
+
+## A batida na mureta, com a normal dela no chão: de frente para, de raspão
+## só perde um pouco. Batida desfaz o drift, sem turbo.
+func bump(normal: Vector3) -> void:
+	var head_on := absf(forward().dot(Vector3(normal.x, 0.0, normal.z).normalized()))
+	speed *= 1.0 - 0.75 * head_on
+	if head_on > 0.5:
+		drift_dir = 0
+		drift_time = 0.0
+		boost_time = 0.0
+
+
+## O estado inteiro, para comparar e para mandar pela rede depois.
+func snapshot() -> Array:
+	return [yaw, speed, slip, drift_dir, drift_time, boost_time]
