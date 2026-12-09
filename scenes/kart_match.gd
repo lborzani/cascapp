@@ -73,13 +73,17 @@ func _process(delta: float) -> void:
 ## A câmera segue o rumo do kart com atraso (as curvas se sentem) e abre o campo
 ## de visão no turbo.
 func _place_camera(delta: float) -> void:
-	_camera_yaw = lerp_angle(_camera_yaw, kart.physics.yaw, minf(1.0, delta * 5.0))
+	# Segue o kart interpolado (`Kart.smooth`), não o corpo: o corpo só anda a cada
+	# tick de física, e a câmera atrás dele tremia. A suavização é `1 - e^(-k·dt)`,
+	# que dá o mesmo atraso a 60, 90 ou 120 quadros por segundo.
+	var body := kart.smooth()
+	_camera_yaw = lerp_angle(_camera_yaw, body.basis.get_euler().y, 1.0 - exp(-delta * 5.0))
 	var back := Vector3(sin(_camera_yaw), 0.0, cos(_camera_yaw))
-	var at := kart.global_position
+	var at := body.origin
 	var wanted := at + back * CAMERA_BACK + Vector3.UP * CAMERA_UP
-	camera.global_position = camera.global_position.lerp(wanted, minf(1.0, delta * 10.0)) if delta < 1.0 else wanted
+	camera.global_position = camera.global_position.lerp(wanted, 1.0 - exp(-delta * 10.0)) if delta < 1.0 else wanted
 	camera.look_at(at - back * CAMERA_LOOK_AHEAD + Vector3.UP * CAMERA_LOOK_UP)
-	camera.fov = lerpf(camera.fov, FOV_BOOST if kart.physics.boost_time > 0.0 else FOV, minf(1.0, delta * 4.0))
+	camera.fov = lerpf(camera.fov, FOV_BOOST if kart.physics.boost_time > 0.0 else FOV, 1.0 - exp(-delta * 4.0))
 
 
 func _build_world() -> void:

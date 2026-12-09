@@ -10,6 +10,9 @@ extends Control
 ## de arrasto é o giro todo), e não a posição absoluta: o polegar não precisa
 ## achar o centro.
 ##
+## O DRIFT também acelera, e o polegar direito escorrega entre os botões sem
+## levantar: do ▲ para o DRIFT na entrada da curva, e de volta.
+##
 ## No PC (e nos testes), o teclado dirige quando nenhum dedo está na tela:
 ## setas ou WASD, espaço é o drift.
 
@@ -60,10 +63,18 @@ func _input(event: InputEvent) -> void:
 		elif _touches.erase(touch.index) and not _touches.values().has("wheel"):
 			steer = 0.0
 		_sync()
-	elif event is InputEventScreenDrag and _touches.get(event.index, "") == "wheel":
+	elif event is InputEventScreenDrag and _touches.has(event.index):
 		var drag := make_input_local(event) as InputEventScreenDrag
-		steer = clampf((_wheel_from - drag.position.x) / WHEEL_R, -1.0, 1.0)
-		queue_redraw()
+		if _touches[drag.index] == "wheel":
+			steer = clampf((_wheel_from - drag.position.x) / WHEEL_R, -1.0, 1.0)
+			queue_redraw()
+			return
+		# O polegar direito escorrega de um botão para outro sem levantar: do
+		# acelerador para o DRIFT e de volta. Fora dos botões, fica o último.
+		var zone := _zone(drag.position)
+		if not zone.is_empty() and zone != "wheel" and zone != _touches[drag.index]:
+			_touches[drag.index] = zone
+			_sync()
 
 
 ## Que parte do controle fica sob `at`: o volante ocupa a metade esquerda de
@@ -80,9 +91,10 @@ func _zone(at: Vector2) -> String:
 
 func _sync() -> void:
 	var held := _touches.values()
-	gas = held.has("gas")
-	brake = held.has("brake")
 	drift = held.has("drift")
+	# O DRIFT também acelera: um polegar só não segura dois botões.
+	gas = held.has("gas") or drift
+	brake = held.has("brake")
 	queue_redraw()
 
 
@@ -93,9 +105,9 @@ func _process(_delta: float) -> void:
 	var right := Input.is_physical_key_pressed(KEY_RIGHT) or Input.is_physical_key_pressed(KEY_D)
 	var was := [steer, gas, brake, drift]
 	steer = float(left) - float(right)
-	gas = Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W)
-	brake = Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
 	drift = Input.is_physical_key_pressed(KEY_SPACE)
+	gas = Input.is_physical_key_pressed(KEY_UP) or Input.is_physical_key_pressed(KEY_W) or drift
+	brake = Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
 	if was != [steer, gas, brake, drift]:
 		queue_redraw()
 

@@ -43,6 +43,11 @@ var _shown_steer := 0.0
 var _hop := 0.0
 var _was_drifting := false
 var _against_wall := false
+## O corpo nos dois últimos ticks de física, para [method smooth].
+var _prev := Transform3D.IDENTITY
+var _curr := Transform3D.IDENTITY
+## A inclinação do desenho (chão e drift), relativa ao corpo.
+var _lean := Basis.IDENTITY
 var _sparks: Array[CPUParticles3D] = []
 var _flame: CPUParticles3D = null
 
@@ -73,7 +78,10 @@ func _ready() -> void:
 		var s: Array = _data["poses"][key]["shift"]
 		_poses[key] = {"turns": turns, "shift": Vector3(s[0], s[1], s[2])}
 
+	# Fora da hierarquia de transformação: o desenho segue [method smooth], e não
+	# o corpo, que só muda a cada tick de física.
 	_visual = Node3D.new()
+	_visual.top_level = true
 	add_child(_visual)
 	var model := MODEL.instantiate()
 	_visual.add_child(model)
@@ -117,6 +125,15 @@ func place(at: Vector3, facing: Vector3) -> void:
 	global_position = at
 	rotation = Vector3(0.0, physics.yaw, 0.0)
 	velocity = Vector3.ZERO
+	_prev = global_transform
+	_curr = global_transform
+
+
+## O kart entre o tick de física anterior e o atual, na fração em que o quadro
+## está. A física anda a 60 Hz e a tela do celular a 60, 90 ou 120: desenhar o
+## corpo direto faz o kart (e a câmera atrás dele) andar aos solavancos.
+func smooth() -> Transform3D:
+	return _prev.interpolate_with(_curr, Engine.get_physics_interpolation_fraction())
 
 
 func _physics_process(delta: float) -> void:
@@ -141,6 +158,8 @@ func _physics_process(delta: float) -> void:
 		var real := get_real_velocity()
 		physics.speed = clampf(physics.speed, -Vector2(real.x, real.z).length() - 2.0, Vector2(real.x, real.z).length() + 2.0)
 	_against_wall = worst != null
+	_prev = _curr
+	_curr = global_transform
 
 
 func _process(delta: float) -> void:
@@ -159,8 +178,8 @@ func _process(delta: float) -> void:
 	var local_up := (global_basis.inverse() * up).normalized()
 	var tilt := Quaternion(Vector3.UP, local_up)
 	var target := Basis(tilt * Quaternion(Vector3.UP, physics.slip * 0.6))
-	_visual.basis = _visual.basis.slerp(target, minf(1.0, delta * 10.0))
-	_visual.position.y = sin(_hop * PI) * 0.12
+	_lean = _lean.slerp(target, 1.0 - exp(-delta * 10.0))
+	_visual.global_transform = smooth() * Transform3D(_lean, Vector3(0.0, sin(_hop * PI) * 0.12, 0.0))
 
 	_spin -= physics.speed * delta
 	var radius: Dictionary = _data["wheels"]

@@ -48,11 +48,48 @@ func _run() -> void:
 	_check(worst < scene.ROAD_WIDTH * 0.5, "o centro do kart nunca passou da mureta (máximo %.2f m do meio)" % worst)
 	_check(kart.global_position.y > -0.5, "e não caiu da pista")
 
+	print("desenho entre os ticks")
+	var a: Vector3 = kart._prev.origin
+	var b: Vector3 = kart._curr.origin
+	_check(a.distance_to(b) > 0.01, "o kart andou no último tick")
+	var mid := a.lerp(b, 0.5)
+	_check(a.lerp(b, 0.0).is_equal_approx(a) and kart.smooth().origin.distance_to(mid) <= a.distance_to(b) * 0.51 + 0.001,
+			"o desenho fica entre a posição do tick anterior e a do atual")
+
+	print("o polegar escorrega do acelerador para o DRIFT")
+	pad.steer = 0.0
+	pad.drift = false
+	pad.gas = false
+	var buttons: Dictionary = pad._buttons()
+	_touch(0, buttons["gas"][0], true)
+	_check(pad.gas and not pad.drift, "tocar no ▲ acelera")
+	_drag(0, buttons["drift"][0])
+	_check(pad.drift and pad.gas, "escorregar até o DRIFT faz drift e continua acelerando")
+	_drag(0, buttons["gas"][0])
+	_check(pad.gas and not pad.drift, "e voltar ao ▲ solta o drift")
+	_touch(0, buttons["gas"][0], false)
+	_check(not pad.gas, "levantar o dedo solta tudo")
+
 	if _failures == 0:
 		print("OK — cena do kart.")
 	else:
 		printerr("%d teste(s) falharam." % _failures)
 	quit(1 if _failures > 0 else 0)
+
+
+func _touch(index: int, at: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = at
+	event.pressed = pressed
+	root.push_input(event, true)  # já nas coordenadas da base, sem a escala da janela
+
+
+func _drag(index: int, at: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = at
+	root.push_input(event, true)  # já nas coordenadas da base, sem a escala da janela
 
 
 func _frames(n: int) -> void:
