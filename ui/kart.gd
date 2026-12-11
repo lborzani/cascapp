@@ -104,7 +104,8 @@ func _ready() -> void:
 func _take_paint(mesh: MeshInstance3D) -> void:
 	for surface in mesh.mesh.get_surface_count():
 		var source := mesh.mesh.surface_get_material(surface) as StandardMaterial3D
-		if source == null or source.resource_name != "kart_paint":
+		# O Blender renomeia para `kart_paint.001` quando o nome já existe no arquivo.
+		if source == null or not source.resource_name.begins_with("kart_paint"):
 			continue
 		if _paint == null:
 			_paint = source.duplicate()
@@ -145,16 +146,23 @@ func _physics_process(delta: float) -> void:
 	move_and_slide()
 	# A mureta: a batida mais de frente do tick volta para a conta.
 	var worst: KinematicCollision3D = null
+	var touching := false
 	for i in get_slide_collision_count():
 		var hit := get_slide_collision(i)
-		if hit.get_normal().y < 0.5 and (worst == null or hit.get_normal().dot(physics.forward()) < worst.get_normal().dot(physics.forward())):
+		if hit.get_normal().y >= 0.5:
+			continue
+		# Outro kart não é mureta: encostar nele não freia de vez, só não deixa
+		# a conta passar da velocidade real (abaixo).
+		if hit.get_collider() is Kart:
+			touching = true
+		elif worst == null or hit.get_normal().dot(physics.forward()) < worst.get_normal().dot(physics.forward()):
 			worst = hit
 	# A batida conta no primeiro toque. Encostado, a velocidade da conta fica
 	# presa à real e um pouco: o kart contra a mureta não junta velocidade
 	# parado, mas guarda o bastante para o volante virar e tirá-lo dali.
 	if worst != null and not _against_wall:
 		physics.bump(worst.get_normal())
-	elif worst != null:
+	elif worst != null or touching:
 		var real := get_real_velocity()
 		physics.speed = clampf(physics.speed, -Vector2(real.x, real.z).length() - 2.0, Vector2(real.x, real.z).length() + 2.0)
 	_against_wall = worst != null

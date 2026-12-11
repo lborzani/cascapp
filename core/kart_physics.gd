@@ -72,6 +72,9 @@ var drift_dir := 0
 var drift_time := 0.0
 ## O turbo que falta (s).
 var boost_time := 0.0
+## A velocidade máxima e a do turbo multiplicadas por isto: o nível do bot e a
+## ajuda a quem está atrás (`KartRace.assist`). Quem corre manda a cada tick.
+var top_scale := 1.0
 
 
 ## Um tick. `steer` de -1 (direita) a 1 (esquerda).
@@ -85,12 +88,12 @@ func step(steer: float, gas: bool, brake: bool, drift: bool) -> void:
 
 
 func _throttle(gas: bool, brake: bool) -> void:
-	var top := BOOST_SPEED if boost_time > 0.0 else MAX_SPEED
+	var top := (BOOST_SPEED if boost_time > 0.0 else MAX_SPEED) * top_scale
 	if boost_time > 0.0:
 		boost_time = maxf(0.0, boost_time - DT)
 		speed = minf(top, speed + BOOST_ACCEL * DT)
-	elif speed > MAX_SPEED:
-		speed = maxf(MAX_SPEED, speed - OVERSPEED_DECAY * DT)
+	elif speed > MAX_SPEED * top_scale:
+		speed = maxf(MAX_SPEED * top_scale, speed - OVERSPEED_DECAY * DT)
 	if brake and not gas:
 		# Freia até parar e, parado, dá ré.
 		speed = maxf(-REVERSE_SPEED, speed - (BRAKE if speed > 0.0 else ACCEL * 0.5) * DT)
@@ -164,4 +167,4 @@ func bump(normal: Vector3) -> void:
 
 ## O estado inteiro, para comparar e para mandar pela rede depois.
 func snapshot() -> Array:
-	return [yaw, speed, slip, drift_dir, drift_time, boost_time]
+	return [yaw, speed, slip, drift_dir, drift_time, boost_time, top_scale]

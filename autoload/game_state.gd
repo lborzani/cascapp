@@ -256,7 +256,7 @@ const GAMES := [
 		"modes": [Mode.SOLO],
 		"clock": false,
 		"players": 1,
-		"bot_levels": false,
+		"bot_levels": true,
 		"visible": true,
 		"debug_only": true,
 	},

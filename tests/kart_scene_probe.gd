@@ -20,8 +20,12 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
+	# Um kart só, sem bots no caminho; espera a contagem da largada.
+	scene.racers = 1
 	root.add_child(scene)
 	await process_frame
+	while scene._count > 0.0:
+		await physics_frame
 	var kart: Kart = scene.kart
 	var pad: KartPad = scene.pad
 	pad.set_process(false)
