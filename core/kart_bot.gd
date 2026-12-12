@@ -19,7 +19,8 @@ extends RefCounted
 const LEVELS := [
 	{"speed": 0.86, "wander": 2.6, "corner": 0.55, "drift": false},
 	{"speed": 0.93, "wander": 1.6, "corner": 0.62, "drift": true},
-	{"speed": 0.99, "wander": 0.8, "corner": 0.68, "drift": true},
+	# O Difícil a 99% era difícil demais no celular (1º teste, 2026-12-12).
+	{"speed": 0.955, "wander": 1.1, "corner": 0.65, "drift": true},
 ]
 ## A margem da faixa até a mureta (m).
 const EDGE := 1.6
