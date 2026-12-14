@@ -1,6 +1,6 @@
 import { createVerifier } from './accounts.js';
 import { createReporter } from './ratings.js';
-import { createRelay } from './server.js';
+import { createRelay, type RelayOptions } from './server.js';
 
 const PORT = Number(process.env.PORT ?? 8080);
 
@@ -11,10 +11,20 @@ const POCKETBASE_URL = process.env.POCKETBASE_URL ?? '';
 // partida conta para o Elo — o resto das contas segue igual.
 const RELAY_SECRET = process.env.CASCAPP_RELAY_SECRET ?? '';
 
+// O canal UDP (`live/`): `host:porta` e o segredo que os dois servidores dividem.
+// Sem os dois, ninguém recebe bilhete e as partidas passam inteiras por aqui.
+const UDP_SECRET = process.env.CASCAPP_UDP_SECRET ?? '';
+const [udpHost = '', udpPort = ''] = (process.env.CASCAPP_UDP_ADDR ?? '').split(':');
+const udp: Pick<RelayOptions, 'udp'> =
+  UDP_SECRET === '' || udpHost === '' || !(Number(udpPort) > 0)
+    ? {}
+    : { udp: { host: udpHost, port: Number(udpPort), secret: UDP_SECRET } };
+
 const relay = createRelay(
   POCKETBASE_URL === ''
-    ? {}
+    ? udp
     : {
+        ...udp,
         verifyToken: createVerifier(POCKETBASE_URL),
         ...(RELAY_SECRET === '' ? {} : { reportResult: createReporter(POCKETBASE_URL, RELAY_SECRET) }),
       }

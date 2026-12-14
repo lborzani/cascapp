@@ -216,6 +216,12 @@ export type ServerMessage =
    * recebia.
    */
   | { t: 'swap'; seat: Seat; name: string; watchers: number; key?: string }
+  /**
+   * O canal UDP desta sala, para quem acabou de sentar ou de assistir: o endereço
+   * do servidor (`live/`) e o bilhete que o abre (`ticket.ts`). Vem outro a cada
+   * troca de assento. Sem servidor configurado, não vem, e tudo passa por aqui.
+   */
+  | { t: 'udp'; host: string; port: number; ticket: string }
   | { t: 'peer'; seat: Seat }
   | { t: 'peer_left'; seat: Seat }
   /**

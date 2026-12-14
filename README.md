@@ -15,6 +15,7 @@ e análise de partidas de xadrez.
 | `scenes/`, `ui/` | telas e componentes |
 | `autoload/` | estado global (conta, rede, amigos, navegação) |
 | `net/`, `relay/` | cliente de rede e o relay (Node/TypeScript) que liga os jogadores |
+| `live/` | canal UDP (Go): repassa a posição do que se move, fora do relay |
 | `pocketbase/` | contas, amigos, loja e missões (hooks e migrações) |
 | `tests/` | testes e sondas de cena, rodados no CI |
 | `tools/` | release, deploy do relay e geradores de assets |

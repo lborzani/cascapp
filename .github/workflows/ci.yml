@@ -2,9 +2,9 @@ name: CI
 
 # O que roda a cada empurrão e a cada proposta de junção.
 #
-# Três tarefas, na ordem em que o erro costuma aparecer: o relay tem suíte
-# própria em Node e é a mais rápida; os testes do jogo abrem as cenas de verdade
-# com os autoloads de verdade; e o APK só é montado depois que os dois passaram,
+# Quatro tarefas, na ordem em que o erro costuma aparecer: o relay e o canal UDP têm suíte
+# própria e são os mais rápidos; os testes do jogo abrem as cenas de verdade
+# com os autoloads de verdade; e o APK só é montado depois que todos passaram,
 # porque exportar código quebrado é gastar dez minutos para produzir um pacote
 # que ninguém deveria instalar.
 #
@@ -52,6 +52,29 @@ jobs:
 
       - run: npm test
         working-directory: relay
+
+  # O canal UDP. O detector de corrida só roda aqui: no Windows ele pede um
+  # compilador de C.
+  live:
+    name: Canal UDP (Go)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: live
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: live/go.mod
+          cache: false
+
+      - run: go vet ./...
+
+      - run: go test -race ./...
+
+      - run: docker build -t cascapp-live .
 
   jogo:
     name: Testes do jogo (Godot headless)
@@ -239,7 +262,7 @@ jobs:
 
   apk:
     name: APK de depuração
-    needs: [relay, jogo]
+    needs: [relay, live, jogo]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:

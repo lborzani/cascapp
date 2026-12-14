@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 
 import type { Account, TokenVerifier } from './accounts.js';
@@ -27,6 +28,7 @@ import {
   type Room,
   type SeatOutcome,
 } from './rooms.js';
+import { AUDIENCE_SEAT, signTicket } from './ticket.js';
 
 /**
  * Relay de partidas: alguns sockets, uma sala, repasse cego.
@@ -77,6 +79,11 @@ export interface RelayOptions {
    * Ausente, nenhuma partida conta para o Elo. Ver `ratings.ts`.
    */
   reportResult?: ResultReporter;
+  /**
+   * O servidor do canal UDP (`live/`) e o segredo dividido com ele. Ausente,
+   * ninguém recebe bilhete e as partidas passam inteiras por aqui.
+   */
+  udp?: { host: string; port: number; secret: string };
   /** Quanto tempo o assento do outro fica vazio até o relato de quem ficou valer sozinho. */
   abandonMs?: number;
 }
@@ -103,7 +110,7 @@ const DEFAULTS = {
   // O teto não existe para limitar o jogo: existe para o abuso bater num número
   // antes de bater na memória.
   roomLimit: 1_000,
-} as const satisfies Required<Omit<RelayOptions, 'verifyToken' | 'reportResult' | 'abandonMs'>>;
+} as const satisfies Required<Omit<RelayOptions, 'verifyToken' | 'reportResult' | 'udp' | 'abandonMs'>>;
 
 /**
  * O app espera 95 s de ausência antes de dizer "o oponente saiu"; o relay
@@ -492,6 +499,7 @@ export function createRelay(options: RelayOptions = {}): Relay {
       key: outcome.key,
       watchers: watchersOf(outcome.room).length,
     });
+    sendTicket(socket, outcome.room, outcome.seat);
     for (const peer of peersOf(outcome.room, outcome.seat)) {
       send(peer, { t: 'peer', seat: outcome.seat });
     }
@@ -501,6 +509,30 @@ export function createRelay(options: RelayOptions = {}): Relay {
     sendIdentities(socket, outcome.room);
     sendQueue(socket, outcome.room);
     confirmIdentity(socket, session, outcome.room, outcome.seat, token);
+  }
+
+  // --- canal UDP (ver `ticket.ts`) --------------------------------------------
+
+  /** Por sala, o id dela no servidor UDP e o último bilhete. Some junto com a sala. */
+  const channels = new WeakMap<Room<WebSocket>, { id: Buffer; epoch: number }>();
+
+  /**
+   * O bilhete vale até a sala vencer (`roomMaxMs`), e não por minutos: se o
+   * servidor UDP cair e voltar no meio da partida, o aparelho entra de novo com o
+   * que já tem. Quem perde o assento perde o bilhete quando o dono novo entra.
+   */
+  function sendTicket(socket: WebSocket, room: Room<WebSocket>, seat: Seat): void {
+    if (config.udp === undefined) return;
+    let channel = channels.get(room);
+    if (channel === undefined) {
+      channel = { id: randomBytes(8), epoch: 0 };
+      channels.set(room, channel);
+    }
+    channel.epoch += 1;
+    const expires = Math.ceil((room.createdAt + config.roomMaxMs) / 1000);
+    const { host, port, secret } = config.udp;
+    const ticket = signTicket({ room: channel.id, seat, epoch: channel.epoch, expires }, secret);
+    send(socket, { t: 'udp', host, port, ticket });
   }
 
   // --- fila de quem joga a próxima -------------------------------------------
@@ -563,6 +595,8 @@ export function createRelay(options: RelayOptions = {}): Relay {
       send(seated, seated === challenger ? { ...swap, key: outcome.key } : swap);
     }
     for (const watcher of watchersOf(room)) send(watcher, swap);
+    sendTicket(challenger, room, seat);
+    sendTicket(socket, room, AUDIENCE_SEAT);
     announceQueue(room);
     confirmIdentity(challenger, other, room, seat, outcome.next.token);
   }
@@ -763,6 +797,7 @@ export function createRelay(options: RelayOptions = {}): Relay {
       present: presentSeats(outcome.room),
       watchers,
     });
+    sendTicket(socket, outcome.room, AUDIENCE_SEAT);
     sendIdentities(socket, outcome.room);
     sendQueue(socket, outcome.room);
     announceWatchers(outcome.room);
