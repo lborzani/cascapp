@@ -103,6 +103,10 @@ services:
     environment:
       POCKETBASE_URL: http://pocketbase:8090
       CASCAPP_RELAY_SECRET: ${CASCAPP_RELAY_SECRET:-}
+      # O canal UDP (`live/`, no Lightsail): `host:porta` e o segredo dividido com
+      # ele. Vazio, ninguém recebe bilhete e as partidas passam só por aqui.
+      CASCAPP_UDP_ADDR: ${CASCAPP_UDP_ADDR:-}
+      CASCAPP_UDP_SECRET: ${CASCAPP_UDP_SECRET:-}
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8080/healthz"]
       interval: 30s

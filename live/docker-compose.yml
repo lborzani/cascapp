@@ -1,0 +1,20 @@
+# Sobe em ~/cascapp-live no Lightsail (`tools/deploy_live.sh`). O segredo fica no
+# `.env` de lá, e é o mesmo `CASCAPP_UDP_SECRET` do relay.
+services:
+  live:
+    build:
+      context: .
+      network: host
+    image: cascapp-live:latest
+    restart: unless-stopped
+    # A mesma porta 7777 por dois endereços: quem escolhe é o `CASCAPP_UDP_ADDR`
+    # do relay. A 443 é a que as redes mais deixam passar (é a do QUIC).
+    ports:
+      - "443:7777/udp"
+      - "3478:7777/udp"
+    environment:
+      CASCAPP_UDP_SECRET: ${CASCAPP_UDP_SECRET:?falta no .env}
+    mem_limit: 128m
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
