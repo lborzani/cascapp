@@ -63,9 +63,14 @@ export function createAuth(sa, fetchImpl = fetch, now = () => Date.now()) {
   };
 }
 
-/** A mensagem `data` do FCM v1 para um aparelho. Prioridade alta acorda o celular. */
-export function messageFor(token, { title, body, friend }) {
-  return { message: { token, data: { title, body, friend }, android: { priority: 'HIGH' } } };
+/**
+ * A mensagem `data` do FCM v1 para um aparelho. Prioridade alta acorda o celular.
+ * `type` só vai quando há (`online`: o aviso de amigo que abriu o app); sem ele
+ * é mensagem de amigo, como sempre foi.
+ */
+export function messageFor(token, { title, body, friend, type = '' }) {
+  const data = type ? { title, body, friend, type } : { title, body, friend };
+  return { message: { token, data, android: { priority: 'HIGH' } } };
 }
 
 /** O pedido do PocketBase, limpo, ou `null` se não vale. */
@@ -73,7 +78,8 @@ export function readRequest(body, maxTokens) {
   const tokens = Array.isArray(body?.tokens) ? body.tokens.filter((t) => typeof t === 'string' && t.length > 0 && t.length <= 500) : [];
   if (tokens.length === 0 || tokens.length > maxTokens) return null;
   if (typeof body.title !== 'string' || typeof body.body !== 'string' || typeof body.friend !== 'string') return null;
-  return { tokens, title: body.title.slice(0, 80), body: body.body.slice(0, 200), friend: body.friend.slice(0, 40) };
+  const type = typeof body.type === 'string' ? body.type.slice(0, 20) : '';
+  return { tokens, title: body.title.slice(0, 80), body: body.body.slice(0, 200), friend: body.friend.slice(0, 40), type };
 }
 
 /**
@@ -83,7 +89,7 @@ export function readRequest(body, maxTokens) {
  */
 export function createPush({ sa, fetchImpl = fetch, auth, fcmBase }) {
   const url = `${fcmBase}/v1/projects/${sa.project_id}/messages:send`;
-  return async ({ tokens, title, body, friend }) => {
+  return async ({ tokens, title, body, friend, type }) => {
     const bearer = await auth();
     let sent = 0;
     const dropped = [];
@@ -91,7 +97,7 @@ export function createPush({ sa, fetchImpl = fetch, auth, fcmBase }) {
       const reply = await fetchImpl(url, {
         method: 'POST',
         headers: { Authorization: `Bearer ${bearer}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify(messageFor(token, { title, body, friend })),
+        body: JSON.stringify(messageFor(token, { title, body, friend, type })),
       });
       if (reply.ok) {
         sent += 1;

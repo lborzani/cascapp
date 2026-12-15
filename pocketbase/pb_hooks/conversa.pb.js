@@ -81,6 +81,23 @@ routerAdd("POST", "/api/cascapp/chat/{friend}", (e) => {
   return e.json(200, conversa.toJson(row))
 }, $apis.requireAuth("users"))
 
+// A conta abriu o app (presença no relay): os amigos com o app fechado recebem
+// "Fulano está online". Um aviso a cada `conversa.ONLINE_EVERY_MS`; antes disso
+// a rota só responde. Sempre 204: o app não espera nada daqui.
+routerAdd("POST", "/api/cascapp/online", (e) => {
+  const conversa = require(`${__hooks}/conversa.js`)
+  const user = e.app.findRecordById("users", e.auth.id)
+  const last = user.getDateTime("online_pushed")
+  const now = new DateTime()
+  if (!conversa.onlineDue(last.isZero() ? 0 : last.unix() * 1000, now.unix() * 1000)) {
+    return e.noContent(204)
+  }
+  user.set("online_pushed", now)
+  e.app.saveNoValidate(user)
+  conversa.notifyOnline(e.app, user.id)
+  return e.noContent(204)
+}, $apis.requireAuth("users"))
+
 // O token do Firebase deste aparelho (`pb_migrations/1761050000_tokens_push.js`).
 // O mesmo token que estava em outra conta passa para esta: o aparelho é um só.
 routerAdd("PUT", "/api/cascapp/push-token", (e) => {

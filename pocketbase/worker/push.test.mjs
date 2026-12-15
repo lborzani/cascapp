@@ -60,6 +60,13 @@ test('mensagem data, com prioridade alta', () => {
   });
 });
 
+test('tipo só vai no data quando há', () => {
+  assert.deepEqual(messageFor('tok', { title: 'Ana', body: 'está online', friend: 'abc', type: 'online' }).message.data,
+    { title: 'Ana', body: 'está online', friend: 'abc', type: 'online' });
+  assert.equal(readRequest({ tokens: ['x'], title: 'a', body: 'b', friend: 'c', type: 'online' }, 20).type, 'online');
+  assert.equal(readRequest({ tokens: ['x'], title: 'a', body: 'b', friend: 'c' }, 20).type, '');
+});
+
 test('pedido do PocketBase: só tokens de verdade e textos cortados', () => {
   assert.equal(readRequest({ tokens: [], title: 'a', body: 'b', friend: 'c' }, 20), null);
   assert.equal(readRequest({ tokens: ['x'], title: 1, body: 'b', friend: 'c' }, 20), null);
