@@ -7,6 +7,11 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.98
+
+- Aviso de amigo online: quando um amigo abre o app, chega uma notificação no seu celular. No máximo um aviso por amigo a cada 3 horas, e amigo silenciado não avisa.
+- Não quer esses avisos? Desligue o canal "Amigos online" nas notificações do app, nos ajustes do Android. As mensagens continuam chegando.
+
 ## 1.97
 
 - Boliche online mais liso: a jogada de quem arremessa aparece mais cedo e sem engasgos, inclusive no 4G.
