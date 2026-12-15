@@ -93,9 +93,6 @@ const BODIES := 1 + BowlingRules.PINS
 const POSE_INTS := 7
 const POSE_MM := 1000.0
 const POSE_QUAT := 10000.0
-## Atraso de propósito ao seguir os quadros: folga para os que a rede entrega
-## fora do ritmo, sem a bola parar no meio.
-const FOLLOW_DELAY := 0.2
 
 # --- desenho: o verniz ----------------------------------------------------------
 
@@ -144,10 +141,16 @@ var _pin_shape: Shape3D = null
 ## `top_level`, posto entre os dois últimos quadros de física na fração em que o
 ## quadro da tela cai. Corpo -> [desenho, transformada anterior, atual, reflexo].
 var _smooth := {}
-## Os quadros seguidos, `[segundos, poses]` em ordem, e o ponto da jogada que a
-## tela mostra agora.
-var _frames: Array = []
-var _clock := 0.0
+## Os quadros seguidos (as poses, por segundo da jogada) e o tempo do último.
+## O `LiveBuffer` decide quanto a tela fica atrás deles, pela rede de agora.
+var _buffer: LiveBuffer = null
+var _last_at := -INF
+## O relógio da tela, em segundos: o `delta` somado, que é o tempo que a tela
+## de fato andou (e o do teste com `--fixed-fps`).
+var _now := 0.0
+## Quadros que entraram nesta jogada, e o maior passo entre eles (`follow_stats`).
+var _heard := 0
+var _last_step := 0
 
 
 func _init() -> void:
@@ -204,7 +207,7 @@ static func launch(params: PackedFloat32Array) -> Dictionary:
 func rack(mask: int) -> void:
 	rolling = false
 	following = false
-	_frames.clear()
+	_buffer = null
 	for pin in BowlingRules.PINS:
 		if pins[pin] != null:
 			_drop(pins[pin])
@@ -239,22 +242,32 @@ func follow(step: int, poses: PackedInt32Array) -> void:
 	if not following:
 		following = true
 		rolling = false
-		_frames.clear()
-		_clock = at - FOLLOW_DELAY
+		_buffer = LiveBuffer.new()
+		_last_at = -INF
+		_heard = 0
+		_last_step = 0
 		var start: Variant = pose_of(poses, 0)
 		_spawn_ball(start.origin if start != null else Vector3(0.0, BALL_R, START_Z))
 		for body in _bodies():
 			body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 			body.freeze = true
-	if _frames.is_empty() or at > _frames[-1][0]:
-		_frames.append([at, poses])
-	elif is_equal_approx(at, _frames[-1][0]):
-		_frames[-1][1] = poses
+	if _buffer.push(at, poses, _now):
+		_last_at = maxf(_last_at, at)
+		_heard += 1
+		_last_step = maxi(_last_step, step)
+
+
+## Para a linha de depuração da partida: a espera de agora (segundos), quantos
+## quadros chegaram e quantos se esperavam, mandados um a cada `every` passos.
+func follow_stats(every: int) -> Array:
+	if _buffer == null:
+		return [0.0, 0, 0]
+	return [_buffer.delay(), _heard, _last_step / every + 1]
 
 
 ## A tela já mostrou o último quadro recebido.
 func caught_up() -> bool:
-	return following and not _frames.is_empty() and _clock >= _frames[-1][0]
+	return following and _buffer.shown() >= _last_at
 
 
 func _bodies() -> Array[RigidBody3D]:
@@ -543,8 +556,9 @@ func ball_point() -> Vector3:
 
 
 func _process(delta: float) -> void:
+	_now += delta
 	if following:
-		_follow_frames(delta)
+		_follow_frames()
 		return
 	var fraction := Engine.get_physics_interpolation_fraction()
 	for body: RigidBody3D in _smooth:
@@ -553,31 +567,22 @@ func _process(delta: float) -> void:
 		_place(entry, before.interpolate_with(entry[2], fraction))
 
 
-## Anda o ponto mostrado e põe cada corpo entre os dois quadros em volta dele.
+## Põe cada corpo entre os dois quadros em volta do ponto que a tela mostra.
 ##
 ## Sem quadro novo, a pista segura no último (a bola espera, não inventa
-## caminho). Atrás da folga, por um quadro que atrasou ou por ter começado
-## tarde, ela anda até duas vezes mais rápido até alcançar, sem pular.
-func _follow_frames(delta: float) -> void:
-	if _frames.is_empty():
+## caminho). Atrás, por um quadro que atrasou ou por ter começado tarde, ela
+## anda mais rápido até alcançar, sem pular (ver `LiveBuffer`).
+func _follow_frames() -> void:
+	var around := _buffer.at(_now)
+	if around.is_empty():
 		return
-	var last: float = _frames[-1][0]
-	var lag := last - _clock
-	_clock = minf(_clock + delta * (1.0 + clampf(lag / FOLLOW_DELAY - 1.0, 0.0, 1.0)), last)
-	var next := 0
-	while next < _frames.size() - 1 and _frames[next][0] < _clock:
-		next += 1
-	var after: Array = _frames[next]
-	var before: Array = _frames[maxi(next - 1, 0)]
-	var span: float = after[0] - before[0]
-	var weight := clampf((_clock - before[0]) / span, 0.0, 1.0) if span > 0.0 else 1.0
 	for index in BODIES:
 		var body := ball if index == 0 else pins[index - 1]
-		var to: Variant = pose_of(after[1], index)
+		var to: Variant = pose_of(around[1], index)
 		if body == null or to == null:
 			continue
-		var from: Variant = pose_of(before[1], index)
-		var pose: Transform3D = to if from == null else (from as Transform3D).interpolate_with(to, weight)
+		var from: Variant = pose_of(around[0], index)
+		var pose: Transform3D = to if from == null else (from as Transform3D).interpolate_with(to, around[2])
 		body.global_transform = pose
 		var entry: Array = _smooth[body]
 		entry[1] = pose

@@ -17,6 +17,12 @@ extends SceneTree
 ## como a partida faz enquanto a bola rola. O teste prova que os quadros chegam
 ## aos outros dois antes do lance, com o assento de quem jogou e as poses
 ## intactas: é com eles que a pista dos outros mostra a mesma jogada.
+##
+## Com o relay dando bilhete do canal UDP (`CASCAPP_UDP_ADDR`, servidor de
+## `live/` rodando), os quadros do meio vão pelo canal, e só o primeiro e o
+## último pelo relay, como na partida. Sem bilhete, tudo pelo relay. O assento 2
+## nunca entra no canal, como uma versão sem ele: recebe tudo pela cópia no
+## formato antigo, e manda só pelo relay.
 
 const NetLink := preload("res://autoload/net_link.gd")
 const FakeBle := preload("res://tests/fake_ble.gd")
@@ -54,12 +60,14 @@ var _states := {}
 var _ready_seats := {}
 ## [quem recebeu, assento carimbado pelo servidor, caminho].
 var _received: Array = []
-## Quadros que chegaram: [quem recebeu, lance, assento carimbado, poses].
+## Quadros que chegaram: [quem recebeu, lance, assento carimbado, poses, passo].
 var _frames_in: Array = []
 ## Os quadros mandados em cada lance, na ordem.
 var _frames_out := {}
 ## Quantos quadros do lance cada um tinha quando o lance chegou: [quem, lance, quantos].
 var _frames_before: Array = []
+## Os três estão no canal UDP: os quadros do meio vão por ele.
+var _udp := false
 
 
 func _initialize() -> void:
@@ -89,8 +97,10 @@ func _spawn(index: int) -> Node:
 	link.table_ready.connect(func(_seats: int): _ready_seats[index] = true)
 	link.move_received.connect(func(data: Dictionary): _apply(index, data))
 	link.frame_received.connect(func(data: Dictionary):
-		_frames_in.append([index, int(data["n"]), int(data["seat"]), data["x"]]))
+		_frames_in.append([index, int(data["n"]), int(data["seat"]), data["x"], int(data["k"])]))
 	_links.append(link)
+	if index < 2:
+		link.open_live()
 	return link
 
 
@@ -135,7 +145,7 @@ func _throw(step: Array) -> void:
 		var fallen: int = step[1] if frame == FRAMES_PER_THROW - 1 else 0
 		var poses := _poses(-2.0 * frame, fallen, racked)
 		sent.append(poses)
-		_links[seat].send_frame(ply, frame * 4, poses)
+		_links[seat].send_frame(ply, frame * 4, poses, frame == 0 or frame == FRAMES_PER_THROW - 1)
 	_frames_out[ply] = sent
 	_rules.apply_move(state, checked)
 	_links[seat].send_move({"p": move.path, "pr": 0}, ply)
@@ -160,7 +170,13 @@ func _process(delta: float) -> bool:
 				_spawn(2).join_relay(CODE, &"bowling")
 				_phase = 3
 		3:
-			if _ready_seats.size() == SEATS:
+			# Com bilhete, espera os três no canal; sem servidor UDP no ar, desiste
+			# dele em 5 s e segue pelo relay, como a partida.
+			var offered: bool = not _links[0]._live_offer.is_empty()
+			var working: bool = _links.slice(0, 2).all(func(link: Node) -> bool: return link.live_working())
+			if _ready_seats.size() == SEATS and (not offered or working or _elapsed > 5.0):
+				_udp = offered and working
+				print("canal UDP: %s" % ("o 0 e o 1 nele, o 2 fora" if _udp else "sem bilhete" if not offered else "servidor fora do ar"))
 				for index in SEATS:
 					_states[index] = _rules.initial_state()
 				_phase = 4
@@ -227,17 +243,21 @@ func _report() -> void:
 
 	# A jogada em quadros chegou inteira aos outros dois, antes do lance.
 	_equals(_frames_in.size(), THROWS.size() * (SEATS - 1) * FRAMES_PER_THROW, "os quadros de cada arremesso chegaram aos outros dois")
-	_check(_frames_before.all(func(entry: Array) -> bool: return entry[2] == FRAMES_PER_THROW), "todos antes do lance")
+	if _udp:
+		# Pelo canal, os do meio podem chegar depois do lance (são caminhos
+		# diferentes). O primeiro e o último vão pelo relay, na frente dele.
+		_check(_frames_before.all(func(entry: Array) -> bool: return entry[2] >= 2), "o primeiro e o último antes do lance")
+		_check(_links.slice(0, 2).all(func(link: Node) -> bool: return link.live_stats["udp"] > 0), "os do meio pelo canal UDP")
+		_check(_links[2].live_stats["udp"] == 0 and _links[0].live_stats["copies"] > 0, "e o 2, fora do canal, pela cópia no relay")
+	else:
+		_check(_frames_before.all(func(entry: Array) -> bool: return entry[2] == FRAMES_PER_THROW), "todos antes do lance")
 	var frames_ok := true
-	var order := {}
 	for entry: Array in _frames_in:
 		var ply: int = entry[1]
-		var key := "%d:%d" % [entry[0], ply]
-		var at: int = order.get(key, 0)
-		order[key] = at + 1
 		var sent: Array = _frames_out.get(ply, [])
+		var at: int = entry[4] / 4
 		frames_ok = frames_ok and at < sent.size() and entry[3] == sent[at] and entry[2] == int(THROWS[ply][0])
-	_check(frames_ok, "na ordem, com o assento de quem jogou e as poses intactas")
+	_check(frames_ok, "com o assento de quem jogou e as poses intactas")
 	var last: PackedInt32Array = _frames_out[0][-1]
 	var down := 0
 	for pin in BowlingRules.PINS:

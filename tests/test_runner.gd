@@ -70,11 +70,11 @@ func _test_live_buffer() -> void:
 	for i in 10:
 		taken += int(buffer.push(i / 15.0, i, 100.0 + i / 15.0 + 0.04))
 	_equals(taken, 10, "as amostras em ordem entram")
-	_check(absf(buffer.delay() - LiveBuffer.MIN_DELAY) < 0.001, "rede firme: a espera cai ao mínimo (%.3f)" % buffer.delay())
+	_check(absf(buffer.delay() - (1 / 15.0 + LiveBuffer.MARGIN)) < 0.001, "rede firme: a espera é o intervalo e a folga (%.3f)" % buffer.delay())
 	var now := 100.0 + 9 / 15.0 + 0.04
 	var pair := buffer.at(now)
 	_check(pair.size() == 3 and pair[0] < pair[1] and pair[2] >= 0.0 and pair[2] <= 1.0, "a tela fica entre duas amostras (%s)" % [pair])
-	_check(absf(buffer.shown() - (9 / 15.0 - LiveBuffer.MIN_DELAY)) < 0.001, "a espera atrás da última")
+	_check(absf(buffer.shown() - (9 / 15.0 - buffer.delay())) < 0.001, "a espera atrás da última")
 	_check(not buffer.push(9 / 15.0, 9, now), "repetida é recusada")
 	_check(not buffer.push(0.0, 0, now), "velha demais para a tela é recusada")
 
@@ -93,12 +93,42 @@ func _test_live_buffer() -> void:
 		if p[2] > 0.0 and not seen.has(p[0]):
 			seen.append(p[0])
 	_check(not back, "a tela nunca volta no tempo")
-	_check(seen.slice(0, 3) == [9, 10, 11], "e passa pelas amostras na ordem (%s)" % [seen])
+	var sorted := seen.duplicate()
+	sorted.sort()
+	_check(seen == sorted and seen.has(10) and seen.has(11), "e passa pelas amostras na ordem (%s)" % [seen])
 	_check(buffer.delay() > 0.15, "a rede oscilou: a espera cresceu (%.3f)" % buffer.delay())
 
 	# Buraco: sem amostra nova, a tela para na última e não inventa.
 	var held := buffer.at(now + 5.0)
 	_equals([held[0], held[1], held[2]], [12, 12, 0.0], "num buraco, fica parada na última")
+
+	# Rede firme, tela a 60 por segundo: sempre há amostra à frente, e a tela
+	# anda em todo quadro.
+	var firm := LiveBuffer.new()
+	var sent := 0
+	var stuck := 0
+	var last_shown := -INF
+	for frame in 180:
+		var t := 50.0 + frame / 60.0
+		while sent / 15.0 + 0.04 <= t - 50.0:
+			firm.push(sent / 15.0, sent, 50.0 + sent / 15.0 + 0.04)
+			sent += 1
+		if sent == 0:
+			continue
+		firm.at(t)
+		if frame > 30 and firm.shown() <= last_shown:
+			stuck += 1
+		last_shown = firm.shown()
+	_equals(stuck, 0, "entre uma chegada e outra a tela não para")
+
+	# Chegou tudo de uma vez: começa da primeira e alcança, no máximo ao dobro.
+	var late := LiveBuffer.new()
+	for i in 20:
+		late.push(i / 15.0, i, 30.0)
+	_equals(late.at(30.0)[0], 0, "começa da primeira amostra")
+	late.at(30.5)
+	var ran := late.shown()
+	_check(ran > 0.5 and ran <= 1.0 + 0.001, "e anda mais rápido para alcançar (%.2f s em 0,5 s)" % ran)
 
 	# A rede firma de novo: a espera desce aos poucos, sem salto.
 	var calm := LiveBuffer.new()

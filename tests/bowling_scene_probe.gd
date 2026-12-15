@@ -432,9 +432,9 @@ func _probe_online() -> void:
 	_check(scene._shown == 1 and scene._view.lane.following, "os quadros da Ana vão direto para a pista")
 	_check(scene._view._phase == BowlingView.Phase.ROLLING and not scene._view.enabled, "com a bola rolando e sem mira")
 	_check(scene._view.lane.pins[9].freeze, "e sem física daqui")
-	var wrong: int = scene._view.lane._frames.size()
+	var wrong: float = scene._view.lane._last_at
 	Net.frame_received.emit({"n": 1, "k": 64, "x": _poses(-8.0, 0, 0b1000000000), "seat": 1})
-	_equals(scene._view.lane._frames.size(), wrong, "quadro de quem não tem a vez é ignorado")
+	_equals(scene._view.lane._last_at, wrong, "quadro de quem não tem a vez é ignorado")
 	Net.move_received.emit({"p": BowlingRules.roll(0b1000000000).path, "n": 1, "seat": 0})
 	await _frames(2)
 	_equals(scene._state.ply, 1, "o lance espera a pista mostrar o último quadro")

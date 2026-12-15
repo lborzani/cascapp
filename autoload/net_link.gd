@@ -363,8 +363,12 @@ func send_move(data: Dictionary, index: int, clocks: Array = []) -> void:
 ## Sai 15 vezes por segundo do aparelho que roda a física, para os outros verem a
 ## jogada enquanto ela acontece, e igual à de quem jogou. Não é lance: não entra no
 ## histórico, e perdido não faz falta, porque o lance que vem no fim traz a máscara.
-func send_frame(index: int, step: int, poses: PackedInt32Array) -> void:
-	_send({"t": "frame", "n": index, "k": step, "x": Array(poses)})
+##
+## Vai pelo canal de tempo real (`send_live`). A cópia pelo relay sai no formato
+## de antes, que as versões sem canal entendem.
+func send_frame(index: int, step: int, poses: PackedInt32Array, sure := false) -> void:
+	send_live(FRAME_KIND, (index << 16) | step, poses.to_byte_array(), sure,
+		{"t": "frame", "n": index, "k": step, "x": Array(poses)})
 
 
 # --- tempo real ----------------------------------------------------------------
@@ -378,13 +382,16 @@ func send_frame(index: int, step: int, poses: PackedInt32Array) -> void:
 ## Quanto passou por cada caminho nesta sala: recebidos por UDP, pelo relay, e
 ## cópias mandadas pelo relay. Para a linha de depuração e os testes.
 var live_stats := {"udp": 0, "relay": 0, "copies": 0}
+## O `kind` dos quadros do boliche (`send_frame`), que saem por `frame_received`.
+const FRAME_KIND := 1
 var _live: LiveLink = null
 var _live_wanted := false
 var _live_offer := {}
 ## O que já chegou, para a cópia do outro caminho não entrar duas vezes.
 var _live_seen := {}
 var _live_order: Array[String] = []
-const LIVE_SEEN := 1024
+## A cópia do outro caminho chega em segundos: a memória não precisa ser longa.
+const LIVE_SEEN := 256
 
 
 ## A cena que manda ou recebe em tempo real liga o canal. Os outros jogos não
@@ -400,10 +407,11 @@ func live_working() -> bool:
 
 
 ## Manda `body` (no máximo uns mil bytes) para todos da sala. `kind` diz o que
-## é (0 a 255, à escolha do jogo) e `stamp` quando, no relógio de quem manda,
+## é (2 a 255, à escolha do jogo) e `stamp` quando, no relógio de quem manda,
 ## em geral o passo de física. Com `sure`, vai pelo relay e chega com certeza:
-## para o primeiro e o último quadro de uma jogada.
-func send_live(kind: int, stamp: int, body: PackedByteArray, sure := false) -> void:
+## para o primeiro e o último quadro de uma jogada. `relay` troca a cópia pelo
+## relay por uma mensagem própria (a de `send_frame`).
+func send_live(kind: int, stamp: int, body: PackedByteArray, sure := false, relay := {}) -> void:
 	if is_spectator or not connected:
 		return
 	var by_udp := not sure and live_working()
@@ -411,7 +419,7 @@ func send_live(kind: int, stamp: int, body: PackedByteArray, sure := false) -> v
 		_live.send(kind, stamp, body)
 	if not by_udp or _someone_off_live():
 		live_stats["copies"] += 1
-		_send({"t": "live", "k": kind, "s": stamp, "b": Marshalls.raw_to_base64(body)})
+		_send(relay if not relay.is_empty() else {"t": "live", "k": kind, "s": stamp, "b": Marshalls.raw_to_base64(body)})
 
 
 ## Alguém na sala que o canal não alcança. Pelo assento, e a plateia pelo número.
@@ -460,7 +468,10 @@ func _take_live(seat: int, kind: int, stamp: int, body: PackedByteArray, path: S
 	if _live_order.size() > LIVE_SEEN:
 		_live_seen.erase(_live_order.pop_front())
 	live_stats[path] += 1
-	live_received.emit(seat, kind, stamp, body)
+	if kind == FRAME_KIND:
+		frame_received.emit({"n": stamp >> 16, "k": stamp & 0xFFFF, "x": body.to_int32_array(), "seat": seat})
+	else:
+		live_received.emit(seat, kind, stamp, body)
 
 
 ## O mar posicionado, casa a casa.
@@ -630,12 +641,10 @@ func _handle_message(message: Dictionary, from_seat: int) -> void:
 		"live":
 			_take_live(from_seat, int(message.get("k", -1)), int(message.get("s", -1)), Marshalls.base64_to_raw(str(message.get("b", ""))), "relay")
 		"frame":
-			frame_received.emit({
-				"n": int(message.get("n", -1)),
-				"k": int(message.get("k", -1)),
-				"x": _packed(message.get("x")),
-				"seat": from_seat,
-			})
+			var index := int(message.get("n", -1))
+			var step := int(message.get("k", -1))
+			if index >= 0 and step >= 0 and step <= 0xFFFF:
+				_take_live(from_seat, FRAME_KIND, (index << 16) | step, _packed(message.get("x")).to_byte_array(), "relay")
 		"sync":
 			var history := _list(message.get("m"))
 			# Teto no histórico recebido. Ele é replayado lance a lance do outro

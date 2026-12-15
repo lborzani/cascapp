@@ -256,7 +256,9 @@ func _test_follow() -> void:
 	var last := Vector3.INF
 	var shown := 0
 	var screen := 0
-	while not mirror.caught_up() and _alive():
+	# A partida só pergunta se a pista alcançou depois do último quadro (o lance vem
+	# atrás dele), e o teste também.
+	while (shown < sent.size() or not mirror.caught_up()) and _alive():
 		# Chega o que já foi "mandado" até este quadro da tela.
 		while shown < sent.size() and sent[shown][0] <= screen:
 			mirror.follow(sent[shown][0], sent[shown][1])
@@ -267,7 +269,7 @@ func _test_follow() -> void:
 		screen += 1
 		var drawn: Vector3 = mirror.ball_point()
 		var rolling_part: bool = drawn.z > -(BowlingLane.HEAD_PIN - 1.0)
-		if last != Vector3.INF and screen > started + BowlingLane.FOLLOW_DELAY * FPS + 2 and rolling_part:
+		if last != Vector3.INF and screen > started + LiveBuffer.MAX_DELAY * FPS + 2 and rolling_part:
 			if drawn.is_equal_approx(last):
 				still += 1
 			else:
@@ -276,7 +278,7 @@ func _test_follow() -> void:
 	_check(mirror.pins[0].freeze and mirror.ball.freeze, "quem segue não roda física")
 	_check(still == 0 and moved > 30, "a bola anda em todo quadro da tela (%d andando, %d parados)" % [moved, still])
 	var lag := float(screen) / FPS - float(sent[-1][0]) / FPS
-	_check(lag < BowlingLane.FOLLOW_DELAY + 0.05, "e mostra o fim só %.2f s depois de quem jogou" % lag)
+	_check(lag < 0.15, "e mostra o fim só %.2f s depois de quem jogou (eram 0,2 s fixos)" % lag)
 	var worst := 0.0
 	var final: PackedInt32Array = sent[-1][1]
 	for pin in BowlingRules.PINS:
@@ -284,6 +286,57 @@ func _test_follow() -> void:
 		worst = maxf(worst, pose.origin.distance_to(mirror.pins[pin].global_position))
 	_check(worst < 0.01, "os pinos terminam onde terminaram em quem jogou (%.1f mm)" % (worst * 1000.0))
 	_equals(mirror.knocked(), result["mask"], "e os mesmos pinos no chão")
+	mirror.free()
+	await _follow_rough(sent, result["mask"])
+
+
+## A mesma jogada por uma rede ruim: 10% dos quadros do meio perdidos, até 80 ms
+## de oscilação e fora de ordem. O primeiro e o último vêm pelo relay, inteiros e
+## na ordem, como a partida manda. A tela não volta no tempo, segura em vez de
+## inventar, e termina na pose exata de quem jogou.
+func _follow_rough(sent: Array, mask: int) -> void:
+	print("seguir a jogada por uma rede ruim")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var arrivals: Array = []
+	var lost := 0
+	for i in sent.size():
+		var step: int = sent[i][0]
+		if i == 0 or i == sent.size() - 1:
+			arrivals.append([step + 6, i])
+		elif rng.randf() < 0.1:
+			lost += 1
+		else:
+			arrivals.append([step + rng.randi_range(0, 5), i])
+	arrivals.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var mirror := BowlingLane.new()
+	root.add_child(mirror)
+	mirror.rack(BowlingRules.ALL_PINS)
+	var next := 0
+	var screen := 0
+	var back := false
+	var shown := -INF
+	while (next < arrivals.size() or not mirror.caught_up()) and _alive():
+		while next < arrivals.size() and arrivals[next][0] <= screen:
+			var frame: Array = sent[arrivals[next][1]]
+			mirror.follow(frame[0], frame[1])
+			next += 1
+		await process_frame
+		screen += 1
+		if mirror.following:
+			back = back or mirror._buffer.shown() < shown
+			shown = mirror._buffer.shown()
+	print("  %d de %d quadros perdidos, espera em %.0f ms" % [lost, sent.size(), mirror._buffer.delay() * 1000.0])
+	_check(lost > 0, "a rede perdeu quadros")
+	_check(not back, "a tela nunca volta no tempo")
+	var lag := float(screen) / FPS - float(sent[-1][0]) / FPS
+	_check(lag < LiveBuffer.MAX_DELAY + 0.1, "e mostra o fim %.2f s depois de quem jogou" % lag)
+	var worst := 0.0
+	for pin in BowlingRules.PINS:
+		var pose: Transform3D = BowlingLane.pose_of(sent[-1][1], pin + 1)
+		worst = maxf(worst, pose.origin.distance_to(mirror.pins[pin].global_position))
+	_check(worst < 0.01, "os pinos terminam onde terminaram em quem jogou (%.1f mm)" % (worst * 1000.0))
+	_equals(mirror.knocked(), mask, "e os mesmos pinos no chão")
 	mirror.free()
 
 

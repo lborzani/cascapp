@@ -79,6 +79,9 @@ var _bar: MatchBar = null
 var _overlay: Control = null
 var _overlay_title: Label = null
 var _result_header: ResultHeader = null
+## Só em build de depuração, em rede: por onde chegam os quadros, quanto a pista
+## espera e quantos se perderam na jogada que ela mostra.
+var _net_debug: Label = null
 
 
 func _ready() -> void:
@@ -109,6 +112,15 @@ func _ready() -> void:
 		Net.sync_received.connect(_apply_sync)
 		Net.names_changed.connect(_refresh)
 		Net.bots_changed.connect(_adopt_bot_seats)
+		Net.open_live()
+		if OS.is_debug_build():
+			_net_debug = Label.new()
+			_net_debug.add_theme_font_size_override("font_size", 12)
+			_net_debug.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			_net_debug.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+			_net_debug.grow_vertical = Control.GROW_DIRECTION_BEGIN
+			_net_debug.position.y -= 56.0
+			add_child(_net_debug)
 		# Revanche é de dois; numa mesa de até quatro quem quer jogar de novo abre
 		# outra sala, como no Uno.
 		_again.visible = false
@@ -121,6 +133,16 @@ func _ready() -> void:
 
 
 # --- montagem -----------------------------------------------------------------
+
+
+func _process(_delta: float) -> void:
+	if _net_debug == null:
+		return
+	var lane: Array = _view.lane.follow_stats(FRAME_EVERY)
+	_net_debug.text = "%s · UDP %d · relay %d · cópias %d · espera %d ms · perdidos %d" % [
+		"canal" if Net.live_working() else "relay", Net.live_stats["udp"], Net.live_stats["relay"],
+		Net.live_stats["copies"], roundi(lane[0] * 1000.0), maxi(0, lane[2] - lane[1]),
+	]
 
 
 func _build() -> void:
@@ -271,7 +293,9 @@ func _on_released(params: PackedFloat32Array) -> void:
 func _start_streaming() -> void:
 	if Game.mode == Game.Mode.ONLINE:
 		_step = 0
-		Net.send_frame(_state.ply, _step, _view.lane.snapshot())
+		# O primeiro e o último vão pelo relay, que entrega com certeza: a pista
+		# dos outros começa e termina na pose exata daqui.
+		Net.send_frame(_state.ply, _step, _view.lane.snapshot(), true)
 
 
 func _physics_process(_delta: float) -> void:
@@ -290,7 +314,7 @@ func _on_settled(mask: int) -> void:
 	if _step >= 0:
 		# O último quadro é a pose exata de onde saiu a máscara: a pista dos outros
 		# termina igual à daqui.
-		Net.send_frame(_state.ply, _step + 1, _view.lane.snapshot())
+		Net.send_frame(_state.ply, _step + 1, _view.lane.snapshot(), true)
 		_step = -1
 	var move := _rules.validate(_state, BowlingRules.roll(mask, _pending).path)
 	_pending = PackedFloat32Array()
