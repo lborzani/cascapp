@@ -40,3 +40,7 @@ relay/dist/
 
 # Escrito pelo tests/sem_janela.gd só enquanto a cena roda.
 override.cfg
+
+# Binário do canal UDP (`go build` em `live/`).
+/live/live
+/live/live.exe

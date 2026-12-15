@@ -211,7 +211,21 @@ jobs:
       # outro — e o único que pegaria uma divergência entre o protocolo do jogo e
       # o do servidor, que são dois repositórios de linguagens diferentes dentro
       # do mesmo.
+      # O servidor do canal UDP só é construído: quem o sobe e derruba é o
+      # `live_smoke`, que testa a volta pelo relay com ele fora do ar.
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: live/go.mod
+          cache: false
+
+      - name: Construir o canal UDP
+        run: go build -o live .
+        working-directory: live
+
       - name: Subir o relay
+        env:
+          CASCAPP_UDP_SECRET: segredo-de-ci-sem-valor-nenhum-fora-daqui
+          CASCAPP_UDP_ADDR: 127.0.0.1:7777
         run: |
           npm ci
           npm run build
@@ -247,8 +261,11 @@ jobs:
       - name: Partida ponta a ponta
         env:
           CHESS_RELAY_URL: ws://127.0.0.1:8080/ws
+          CASCAPP_UDP_SECRET: segredo-de-ci-sem-valor-nenhum-fora-daqui
+          LIVE_BIN: live/live
         run: |
           godot --headless --path . --script res://tests/relay_smoke.gd
+          godot --headless --path . --script res://tests/live_smoke.gd
           godot --headless --path . --script res://tests/spectate_smoke.gd
           godot --headless --path . --script res://tests/next_up_smoke.gd
           godot --headless --path . --script res://tests/table_smoke.gd

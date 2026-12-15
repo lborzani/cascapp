@@ -90,6 +90,9 @@ signal seat_returned(seat: int)
 signal move_received(data: Dictionary)
 ## Um quadro da jogada do boliche em curso: `{n, k, x, seat}` (ver `send_frame`).
 signal frame_received(data: Dictionary)
+## O que outro aparelho mandou por `send_live`, uma vez só, pelo caminho que
+## chegou primeiro.
+signal live_received(seat: int, kind: int, stamp: int, body: PackedByteArray)
 signal join_failed(reason: String)
 ## Revanche é convite, não ordem: quem pede espera, e quem recebe decide. Antes
 ## um toque em "Revanche" reiniciava a partida dos dois lados na hora, e o outro
@@ -268,6 +271,7 @@ func leave() -> void:
 	if connected:
 		_send_direct({"t": "bye"})
 	_close_relay()
+	_stop_live()
 	# A partida sem internet acaba aqui. Quem abre a próxima pelo Bluetooth liga
 	# de novo; quem entra por um convite de amigo ou pelo cartão de voltar não
 	# herda o modo da partida anterior.
@@ -361,6 +365,102 @@ func send_move(data: Dictionary, index: int, clocks: Array = []) -> void:
 ## histórico, e perdido não faz falta, porque o lance que vem no fim traz a máscara.
 func send_frame(index: int, step: int, poses: PackedInt32Array) -> void:
 	_send({"t": "frame", "n": index, "k": step, "x": Array(poses)})
+
+
+# --- tempo real ----------------------------------------------------------------
+#
+# O que se substitui sozinho (a pose dos pinos, a posição do kart) vai pelo canal
+# UDP (`LiveLink`, servidor em `live/`), e o que tem de chegar segue no relay.
+# Quem não está no canal (rede que bloqueia UDP, versão antiga, Bluetooth, o
+# servidor fora do ar) recebe uma cópia pelo relay, e quem recebe pelos dois
+# caminhos fica só com o primeiro.
+
+## Quanto passou por cada caminho nesta sala: recebidos por UDP, pelo relay, e
+## cópias mandadas pelo relay. Para a linha de depuração e os testes.
+var live_stats := {"udp": 0, "relay": 0, "copies": 0}
+var _live: LiveLink = null
+var _live_wanted := false
+var _live_offer := {}
+## O que já chegou, para a cópia do outro caminho não entrar duas vezes.
+var _live_seen := {}
+var _live_order: Array[String] = []
+const LIVE_SEEN := 1024
+
+
+## A cena que manda ou recebe em tempo real liga o canal. Os outros jogos não
+## precisam dele, e não gastam bateria e dados com a sessão aberta.
+func open_live() -> void:
+	_live_wanted = true
+	_start_live()
+
+
+## O canal responde agora. Falso também em sala sem canal.
+func live_working() -> bool:
+	return _live != null and _live.working()
+
+
+## Manda `body` (no máximo uns mil bytes) para todos da sala. `kind` diz o que
+## é (0 a 255, à escolha do jogo) e `stamp` quando, no relógio de quem manda,
+## em geral o passo de física. Com `sure`, vai pelo relay e chega com certeza:
+## para o primeiro e o último quadro de uma jogada.
+func send_live(kind: int, stamp: int, body: PackedByteArray, sure := false) -> void:
+	if is_spectator or not connected:
+		return
+	var by_udp := not sure and live_working()
+	if by_udp:
+		_live.send(kind, stamp, body)
+	if not by_udp or _someone_off_live():
+		live_stats["copies"] += 1
+		_send({"t": "live", "k": kind, "s": stamp, "b": Marshalls.raw_to_base64(body)})
+
+
+## Alguém na sala que o canal não alcança. Pelo assento, e a plateia pelo número.
+func _someone_off_live() -> bool:
+	for seat in _relay_bridge().present_seats():
+		if seat != local_seat and not _live.reaches(seat, 0):
+			return true
+	return watcher_count > 0 and not _live.reaches(LiveLink.AUDIENCE, watcher_count)
+
+
+func _on_udp_offered(host: String, port: int, ticket: String) -> void:
+	_live_offer = {"host": host, "port": port, "ticket": ticket}
+	_start_live()
+
+
+func _start_live() -> void:
+	if not _live_wanted or _live_offer.is_empty():
+		return
+	if _live == null:
+		_live = LiveLink.new()
+		_live.name = "LiveLink"
+		_live.received.connect(func(seat: int, kind: int, stamp: int, body: PackedByteArray):
+			_take_live(seat, kind, stamp, body, "udp"))
+		add_child(_live)
+	_live.open(_live_offer["host"], _live_offer["port"], _live_offer["ticket"])
+
+
+func _stop_live() -> void:
+	_live_wanted = false
+	_live_offer = {}
+	if _live != null:
+		_live.close()
+		_live.queue_free()
+		_live = null
+	_live_seen = {}
+	_live_order = []
+	live_stats = {"udp": 0, "relay": 0, "copies": 0}
+
+
+func _take_live(seat: int, kind: int, stamp: int, body: PackedByteArray, path: String) -> void:
+	var key := "%d:%d:%d" % [seat, kind, stamp]
+	if _live_seen.has(key):
+		return
+	_live_seen[key] = true
+	_live_order.append(key)
+	if _live_order.size() > LIVE_SEEN:
+		_live_seen.erase(_live_order.pop_front())
+	live_stats[path] += 1
+	live_received.emit(seat, kind, stamp, body)
 
 
 ## O mar posicionado, casa a casa.
@@ -527,6 +627,8 @@ func _handle_message(message: Dictionary, from_seat: int) -> void:
 				"c": _list(message.get("c")),
 				"seat": from_seat,
 			})
+		"live":
+			_take_live(from_seat, int(message.get("k", -1)), int(message.get("s", -1)), Marshalls.base64_to_raw(str(message.get("b", ""))), "relay")
 		"frame":
 			frame_received.emit({
 				"n": int(message.get("n", -1)),
@@ -1135,6 +1237,7 @@ func _wire_relay() -> bool:
 	_relay_bridge().queue_changed.connect(_on_relay_queue)
 	_relay_bridge().swapped.connect(_on_relay_swapped)
 	_relay_bridge().rated.connect(func(ratings: Array): rated.emit(ratings))
+	_relay_bridge().udp_offered.connect(_on_udp_offered)
 	return true
 
 

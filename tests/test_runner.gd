@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_rounds_played()
 	_test_match_clock()
 	_test_chat_log()
+	_test_live_buffer()
 
 	if _failures == 0:
 		print("OK — todos os testes passaram.")
@@ -58,6 +59,60 @@ func _initialize() -> void:
 
 ## O chat da partida. Tudo aqui é o que um cliente modificado pode mandar: o relay
 ## repassa o envelope sem abrir, e quem recebe é a última barreira.
+## O buffer da tela de quem assiste a outro aparelho: ordem, repetição, buraco e
+## a espera acompanhando a rede.
+func _test_live_buffer() -> void:
+	print("buffer de tempo real")
+	var buffer := LiveBuffer.new()
+	_equals(buffer.at(0.0), [], "vazio antes da primeira amostra")
+	# 15 por segundo, chegando 40 ms depois, sem oscilação.
+	var taken := 0
+	for i in 10:
+		taken += int(buffer.push(i / 15.0, i, 100.0 + i / 15.0 + 0.04))
+	_equals(taken, 10, "as amostras em ordem entram")
+	_check(absf(buffer.delay() - LiveBuffer.MIN_DELAY) < 0.001, "rede firme: a espera cai ao mínimo (%.3f)" % buffer.delay())
+	var now := 100.0 + 9 / 15.0 + 0.04
+	var pair := buffer.at(now)
+	_check(pair.size() == 3 and pair[0] < pair[1] and pair[2] >= 0.0 and pair[2] <= 1.0, "a tela fica entre duas amostras (%s)" % [pair])
+	_check(absf(buffer.shown() - (9 / 15.0 - LiveBuffer.MIN_DELAY)) < 0.001, "a espera atrás da última")
+	_check(not buffer.push(9 / 15.0, 9, now), "repetida é recusada")
+	_check(not buffer.push(0.0, 0, now), "velha demais para a tela é recusada")
+
+	# Fora de ordem: a 12 chega antes da 11, e as duas entram no lugar certo.
+	_check(buffer.push(12 / 15.0, 12, now + 0.2), "a 12 chega primeiro")
+	_check(buffer.push(11 / 15.0, 11, now + 0.21), "a 11 chega depois e entra")
+	_check(buffer.push(10 / 15.0, 10, now + 0.22), "a 10 também")
+	var seen: Array = []
+	var shown := -INF
+	var back := false
+	for step in 40:
+		var t := now + 0.22 + step * 0.01
+		var p := buffer.at(t)
+		back = back or buffer.shown() < shown
+		shown = buffer.shown()
+		if p[2] > 0.0 and not seen.has(p[0]):
+			seen.append(p[0])
+	_check(not back, "a tela nunca volta no tempo")
+	_check(seen.slice(0, 3) == [9, 10, 11], "e passa pelas amostras na ordem (%s)" % [seen])
+	_check(buffer.delay() > 0.15, "a rede oscilou: a espera cresceu (%.3f)" % buffer.delay())
+
+	# Buraco: sem amostra nova, a tela para na última e não inventa.
+	var held := buffer.at(now + 5.0)
+	_equals([held[0], held[1], held[2]], [12, 12, 0.0], "num buraco, fica parada na última")
+
+	# A rede firma de novo: a espera desce aos poucos, sem salto.
+	var calm := LiveBuffer.new()
+	var jitter := [0.0, 0.25, 0.0, 0.25]
+	for i in 20:
+		calm.push(i / 15.0, i, 10.0 + i / 15.0 + jitter[i % 4])
+	var high := calm.delay()
+	for i in range(20, 120):
+		var t := 10.0 + i / 15.0 + 0.04
+		calm.push(i / 15.0, i, t)
+		calm.at(t)
+	_check(high > 0.25 and calm.delay() < high and calm.delay() >= LiveBuffer.MIN_DELAY, "a espera desce quando a rede firma (%.3f para %.3f)" % [high, calm.delay()])
+
+
 func _test_chat_log() -> void:
 	print("chat da partida")
 

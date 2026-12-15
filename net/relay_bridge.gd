@@ -74,6 +74,10 @@ signal identity(seat: int, name: String, profile: Dictionary)
 signal rated(ratings: Array)
 signal failed(reason: String)
 signal state_changed(state: State)
+## O canal UDP desta sala (`live/`): onde fica e o bilhete que o abre. Vem ao
+## sentar, ao assistir, a cada reconexão e a cada troca de assento. Relay sem
+## canal não manda, e a sala por Bluetooth também não.
+signal udp_offered(host: String, port: int, ticket: String)
 
 enum State {
 	OFFLINE,
@@ -662,6 +666,8 @@ func _handle(message: Dictionary) -> void:
 				message_received.emit(payload, int(message.get("from", -1)))
 		"pong":
 			pass
+		"udp":
+			udp_offered.emit(str(message.get("host", "")), int(message.get("port", 0)), str(message.get("ticket", "")))
 		"error":
 			var reason := str(message.get("reason", ""))
 			if _is_own_room_taken(reason):
