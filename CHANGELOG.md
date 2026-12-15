@@ -7,6 +7,11 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.97
+
+- Boliche online mais liso: a jogada de quem arremessa aparece mais cedo e sem engasgos, inclusive no 4G.
+- No boliche online, agora você vê o outro jogador mirar e balançar o braço antes de a bola sair.
+
 ## 1.96
 
 - Avatar novo: um boneco de corpo e rosto novos, todo em facetas, que você veste do seu jeito.
