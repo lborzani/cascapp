@@ -100,6 +100,8 @@ var enabled := false:
 	set(value):
 		enabled = value
 		_drag = Drag.NONE
+		if value:
+			_remote = null
 		if value and _phase == Phase.IDLE:
 			_phase = Phase.AIM
 		elif not value and _phase == Phase.AIM:
@@ -138,6 +140,12 @@ enum Drag { NONE, BALL, AIM, SPIN }
 
 var _phase := Phase.IDLE
 var _drag := Drag.NONE
+## A mira de quem joga em outro aparelho (`show_aim`), o relógio da tela que a
+## mostra, a fase dela agora e o tempo da última amostra. Nula sem mira de fora.
+var _remote: LiveBuffer = null
+var _remote_clock := 0.0
+var _remote_phase := Phase.IDLE
+var _remote_at := 0.0
 var _swing := 0.0
 var _angle := 0.0
 ## Força do balanço em curso, de 0 a 1: o tempo que o botão ficou seguro.
@@ -278,6 +286,7 @@ func _on_resized() -> void:
 
 ## Arma os pinos de `mask`, devolve a bola à linha de falta e a câmera à mira.
 func rack(mask: int) -> void:
+	_remote = null
 	lane.rack(mask)
 	_trail_points.clear()
 	_draw_trail()
@@ -306,6 +315,7 @@ func throw(chosen: PackedFloat32Array) -> void:
 ## de rodar a própria física (ver `BowlingLane.follow`).
 func follow(step: int, poses: PackedInt32Array) -> void:
 	if not lane.following:
+		_remote = null
 		_phase = Phase.ROLLING
 		_through = _angle
 		_angle = 0.0
@@ -313,6 +323,46 @@ func follow(step: int, poses: PackedInt32Array) -> void:
 		lane.ball_skin = ball_skin
 	lane.follow(step, poses)
 	_sync()
+
+
+## A mira deste aparelho, para os outros a mostrarem (`show_aim`): posição,
+## direção, efeito, fase, ângulo do braço e força.
+func aim_state() -> PackedFloat32Array:
+	return PackedFloat32Array([aim_position, aim_direction, aim_spin, _phase, _angle, _power])
+
+
+## A mira de quem joga em outro aparelho, no segundo `at` do relógio dele. A
+## vista a mostra entre duas amostras (`LiveBuffer`): o boneco, a bola no braço e
+## a linha da mira, sem os controles. Na nossa vez ou com a bola rolando, nada.
+func show_aim(at: float, state: PackedFloat32Array) -> void:
+	if enabled or _phase == Phase.ROLLING or state.size() != 6:
+		return
+	# Depois de uma pausa (quem joga parou de mexer), começa de novo: a pausa não
+	# conta como oscilação da rede e não atrasa o resto da mira.
+	if _remote == null or at - _remote_at > 0.5:
+		_remote = LiveBuffer.new()
+	_remote_at = at
+	_remote.push(at, state, _remote_clock)
+	_render()
+
+
+## Põe a mira de fora no ponto que a tela mostra.
+func _show_remote(delta: float) -> void:
+	_remote_clock += delta
+	if _remote == null:
+		return
+	var around := _remote.at(_remote_clock)
+	if around.is_empty():
+		return
+	var from: PackedFloat32Array = around[0]
+	var to: PackedFloat32Array = around[1]
+	var weight: float = around[2]
+	aim_position = lerpf(from[0], to[0], weight)
+	aim_direction = lerpf(from[1], to[1], weight)
+	aim_spin = lerpf(from[2], to[2], weight)
+	_remote_phase = int(to[3]) as Phase
+	_angle = lerpf(from[4], to[4], weight)
+	_power = lerpf(from[5], to[5], weight)
 
 
 ## Veste o boneco de quem joga agora (`Cosmetics`); `shirt` é a cor do assento,
@@ -371,6 +421,7 @@ func _release(timing: float) -> void:
 
 
 func _start_rolling(chosen: PackedFloat32Array) -> void:
+	_remote = null
 	_phase = Phase.ROLLING
 	_through = _angle
 	_angle = 0.0
@@ -403,6 +454,7 @@ func _process(delta: float) -> void:
 			_angle = _top * (4.0 * absf(fposmod(_swing / SWING_PERIOD, 1.0) - 0.5) - 1.0)
 		Phase.ROLLING:
 			_through = move_toward(_through, FOLLOW_THROUGH, FOLLOW_SPEED * delta)
+	_show_remote(delta)
 	_clock += delta
 	_rise = move_toward(_rise, 1.0 if _phase == Phase.ROLLING else 0.0, RISE_SPEED * delta)
 	_place_preview()
@@ -672,7 +724,7 @@ func _render() -> void:
 
 func _live() -> bool:
 	return (
-		_phase in [Phase.HOLD, Phase.SWING, Phase.ROLLING] or _drag != Drag.NONE
+		_phase in [Phase.HOLD, Phase.SWING, Phase.ROLLING] or _drag != Drag.NONE or _remote != null
 		or lane.rolling or lane.following or _camera_moving
 		or _shake > 0.0 or not _trail_points.is_empty()
 	)
@@ -681,6 +733,9 @@ func _live() -> bool:
 func _draw() -> void:
 	draw_texture_rect(_viewport.get_texture(), Rect2(Vector2.ZERO, size), false)
 	if not enabled:
+		# De quem joga em outro aparelho, só a linha da mira: os controles são dele.
+		if _remote != null and _remote_phase == Phase.AIM:
+			_draw_path()
 		return
 	if _phase == Phase.AIM:
 		_draw_path()

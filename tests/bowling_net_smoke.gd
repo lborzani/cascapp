@@ -68,6 +68,10 @@ var _frames_out := {}
 var _frames_before: Array = []
 ## Os três estão no canal UDP: os quadros do meio vão por ele.
 var _udp := false
+## Miras antes de cada arremesso (`Net.AIM_KIND`), e as que chegaram:
+## [quem recebeu, assento carimbado, carimbo, mira].
+const AIMS_PER_THROW := 3
+var _aims_in: Array = []
 
 
 func _initialize() -> void:
@@ -98,6 +102,9 @@ func _spawn(index: int) -> Node:
 	link.move_received.connect(func(data: Dictionary): _apply(index, data))
 	link.frame_received.connect(func(data: Dictionary):
 		_frames_in.append([index, int(data["n"]), int(data["seat"]), data["x"], int(data["k"])]))
+	link.live_received.connect(func(seat: int, kind: int, stamp: int, body: PackedByteArray):
+		if kind == NetLink.AIM_KIND:
+			_aims_in.append([index, seat, stamp, body.to_float32_array()]))
 	_links.append(link)
 	if index < 2:
 		link.open_live()
@@ -139,6 +146,9 @@ func _throw(step: Array) -> void:
 		return
 	# A jogada em quadros, como a partida manda enquanto a bola rola; o último com
 	# os pinos da máscara deitados.
+	# Antes, a mira, como a partida manda enquanto quem joga mira e balança.
+	for tick in range(1, AIMS_PER_THROW + 1):
+		_links[seat].send_live(NetLink.AIM_KIND, (ply << 16) | (tick * 4), _aim_of(ply, tick).to_byte_array())
 	var racked := BowlingRules.standing(state)
 	var sent: Array = []
 	for frame in FRAMES_PER_THROW:
@@ -190,6 +200,10 @@ func _process(delta: float) -> bool:
 				_throw(THROWS[_next])
 				_next += 1
 	return false
+
+
+func _aim_of(ply: int, tick: int) -> PackedFloat32Array:
+	return PackedFloat32Array([0.1 * tick, -0.05 * ply, 0.25, BowlingView.Phase.HOLD, 3.0 * tick, 0.5])
 
 
 func _bridge(index: int) -> RelayBridge:
@@ -258,6 +272,14 @@ func _report() -> void:
 		var at: int = entry[4] / 4
 		frames_ok = frames_ok and at < sent.size() and entry[3] == sent[at] and entry[2] == int(THROWS[ply][0])
 	_check(frames_ok, "com o assento de quem jogou e as poses intactas")
+
+	# A mira de antes de cada arremesso chegou aos outros dois, inteira.
+	_equals(_aims_in.size(), THROWS.size() * (SEATS - 1) * AIMS_PER_THROW, "a mira de quem joga chegou aos outros dois")
+	var aims_ok := true
+	for entry: Array in _aims_in:
+		var ply: int = entry[2] >> 16
+		aims_ok = aims_ok and entry[1] == int(THROWS[ply][0]) and entry[3] == _aim_of(ply, (entry[2] & 0xFFFF) / 4)
+	_check(aims_ok, "com o assento de quem mira e os números intactos")
 	var last: PackedInt32Array = _frames_out[0][-1]
 	var down := 0
 	for pin in BowlingRules.PINS:

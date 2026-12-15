@@ -384,6 +384,8 @@ func send_frame(index: int, step: int, poses: PackedInt32Array, sure := false) -
 var live_stats := {"udp": 0, "relay": 0, "copies": 0}
 ## O `kind` dos quadros do boliche (`send_frame`), que saem por `frame_received`.
 const FRAME_KIND := 1
+## O `kind` da mira do boliche antes do arremesso (ver `bowling_match.gd`).
+const AIM_KIND := 2
 var _live: LiveLink = null
 var _live_wanted := false
 var _live_offer := {}

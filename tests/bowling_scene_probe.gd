@@ -424,6 +424,24 @@ func _probe_online() -> void:
 	await _frames(3)
 	_equals(scene._state.ply, 1, "arremesso de quem não tem a vez é recusado")
 
+	# A Ana mira antes de jogar: anda para a direita, aponta, segura a força e
+	# balança. Daqui se vê o boneco e a linha, sem os controles dela.
+	var view: BowlingView = scene._view
+	_aim(1, 99, 4, [0.5, 0.2, 0.0, BowlingView.Phase.AIM, 0.0, 0.0])
+	_equals(view._remote, null, "mira de quem não tem a vez é ignorada")
+	_aim(0, 0, 4, [0.5, 0.2, 0.0, BowlingView.Phase.AIM, 0.0, 0.0])
+	_equals(view._remote, null, "e mira de outro lance também")
+	for tick in range(4, 81, 4):
+		var t := tick / 80.0
+		var phase := BowlingView.Phase.AIM if tick < 40 else BowlingView.Phase.HOLD
+		_aim(0, 1, tick, [0.5 * t, 0.2 * t, -0.4 * t, phase, 30.0 * maxf(0.0, t * 2.0 - 1.0), t])
+		await _frames(4)
+	_check(view._remote != null and not view.enabled, "a mira da Ana chega e a pista segue sem aceitar a daqui")
+	_check(absf(view.aim_position - 0.5) < 0.05 and view.aim_direction > 0.15, "o boneco anda e a linha aponta (%.2f, %.2f)" % [view.aim_position, view.aim_direction])
+	_check(view._angle > 5.0 and view._remote_phase == BowlingView.Phase.HOLD, "e o braço sobe com a força (%.1f°)" % view._angle)
+	_check(not view._button.visible, "sem o botão dela")
+	_check(view._live(), "com a pista desenhando a cada quadro")
+
 	# A segunda bola da Ana chega em quadros, enquanto ela joga: a pista segue o
 	# que ela manda, sem física, e o lance só entra depois do último quadro.
 	for step in range(0, 61, 4):
@@ -450,6 +468,16 @@ func _probe_online() -> void:
 		frames += 1
 	_equals(BowlingRules.turn_of(scene._state), 1, "o frame da Ana fechou e a vez é daqui")
 	_check(scene._view.enabled, "e a pista aceita mira")
+	_equals(scene._view._remote, null, "sem a mira da Ana")
+
+	# Daqui, a mira vai aos outros enquanto muda, e parada não vai nada.
+	var copies: int = Net.live_stats["copies"]
+	scene._view.aim_position = 0.4
+	await _frames(10)
+	_check(Net.live_stats["copies"] > copies, "a mira que mudou sai daqui")
+	copies = Net.live_stats["copies"]
+	await _frames(20)
+	_equals(Net.live_stats["copies"], copies, "e parada não sai")
 
 	# Reconexão: o histórico chega e a cartela é refeita sem física.
 	var history: Array[Dictionary] = []
@@ -506,6 +534,11 @@ func _open() -> Node:
 	await get_tree().process_frame
 	await get_tree().process_frame
 	return scene
+
+
+## Uma mira de `seat` no lance `ply`, como o `Net` a entrega.
+func _aim(seat: int, ply: int, tick: int, state: Array) -> void:
+	Net.live_received.emit(seat, Net.AIM_KIND, (ply << 16) | tick, PackedFloat32Array(state).to_byte_array())
 
 
 func _frames(count: int) -> void:
