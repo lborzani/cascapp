@@ -246,6 +246,10 @@ func _process(delta: float) -> void:
 			if not _hello_sent:
 				_hello_sent = true
 				_send({"t": "presence", "token": _token, "friends": _ids()})
+				# Só a autoload avisa os amigos (push "está online"); os testes
+				# abrem presença à parte.
+				if get_parent() == get_tree().root and has_node(^"/root/Account"):
+					Account.announce_online()
 			while _socket.get_available_packet_count() > 0:
 				_handle(_socket.get_packet().get_string_from_utf8())
 			# Com o aviso de convite na tela também: é a resposta do `who` que o

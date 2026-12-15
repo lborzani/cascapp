@@ -43,7 +43,7 @@ class PushService : FirebaseMessagingService() {
             return
         }
         val friend = data["friend"] ?: return
-        notify(this, friend, data["title"] ?: "Um amigo", data["body"] ?: "")
+        notify(this, friend, data["title"] ?: "Um amigo", data["body"] ?: "", data["type"] == "online")
     }
 
     private fun inForeground(): Boolean {
@@ -57,24 +57,35 @@ class PushService : FirebaseMessagingService() {
         const val KEY_TOKEN = "token"
         const val EXTRA_CHAT = "org.chessandcheckers.app.CHAT"
         private const val CHANNEL = "friend-messages"
+        private const val CHANNEL_ONLINE = "friends-online"
 
         /** Sem a permissão (Android 13+), não avisa: a mensagem espera o app abrir. */
-        fun notify(context: Context, friend: String, title: String, body: String) {
+        /**
+         * [online]: o aviso "está online" (`POST /api/cascapp/online`). Canal
+         * próprio, que o usuário desliga nos ajustes do Android sem perder as
+         * mensagens, e id próprio, para não apagar a mensagem do mesmo amigo.
+         * Tocar só abre o app.
+         */
+        fun notify(context: Context, friend: String, title: String, body: String, online: Boolean = false) {
             if (Build.VERSION.SDK_INT >= 33 &&
                 context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
             ) return
             val launch = context.packageManager.getLaunchIntentForPackage(context.packageName) ?: return
-            launch.putExtra(EXTRA_CHAT, friend)
+            if (!online) launch.putExtra(EXTRA_CHAT, friend)
+            val id = if (online) "online:$friend".hashCode() else friend.hashCode()
             // Um pedido por amigo: tocar na de um não abre a conversa de outro.
             val open = PendingIntent.getActivity(
-                context, friend.hashCode(), launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+                context, id, launch, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
             )
             val manager = context.getSystemService(NotificationManager::class.java)
             val builder = if (Build.VERSION.SDK_INT >= 26) {
-                manager.createNotificationChannel(
+                val channel = if (online) {
+                    NotificationChannel(CHANNEL_ONLINE, "Amigos online", NotificationManager.IMPORTANCE_DEFAULT)
+                } else {
                     NotificationChannel(CHANNEL, "Mensagens de amigos", NotificationManager.IMPORTANCE_HIGH)
-                )
-                Notification.Builder(context, CHANNEL)
+                }
+                manager.createNotificationChannel(channel)
+                Notification.Builder(context, channel.id)
             } else {
                 @Suppress("DEPRECATION")
                 Notification.Builder(context)
@@ -85,7 +96,7 @@ class PushService : FirebaseMessagingService() {
                 .setContentIntent(open)
                 .setAutoCancel(true)
             // Uma notificação por amigo: a nova substitui a anterior dele.
-            manager.notify(friend.hashCode(), builder.build())
+            manager.notify(id, builder.build())
         }
     }
 }

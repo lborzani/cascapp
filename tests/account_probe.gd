@@ -226,6 +226,8 @@ func _ready() -> void:
 	await _as(other_device)
 	_check(await Account.push_token(push), "o mesmo aparelho em outra conta leva o token")
 	await _as(device)
+	_check(await Account.announce_online(), "avisa os amigos que abriu o app")
+	_check(await Account.announce_online(), "de novo logo depois: aceito, o servidor só não manda")
 	_equals(await Account.chat(second), [], "conversa nova vazia")
 	var sent_text := await Account.send_chat(second, {"kind": "text", "text": "  oi\n\ntudo   bem?  "})
 	_equals(sent_text["code"], 200, "manda texto")

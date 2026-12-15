@@ -338,6 +338,15 @@ func push_token(token: String) -> bool:
 	return reply["code"] == 204
 
 
+## A conta abriu o app: os amigos com o app fechado recebem "está online"
+## (`POST /api/cascapp/online`). O servidor limita a um aviso a cada 3 h, então
+## chamar a cada conexão da presença é seguro.
+func announce_online() -> bool:
+	if not signed_in():
+		return false
+	return (await _call(HTTPClient.METHOD_POST, "/api/cascapp/online", {}))["code"] == 204
+
+
 ## Manda um relato de crash (`CrashReport`). Devolve o código HTTP: 201 gravou,
 ## 200 já estava lá, 0 sem conta ou sem resposta.
 func report_crash(body: Dictionary) -> int:
