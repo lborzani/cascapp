@@ -66,6 +66,7 @@ var _go := 0.0
 var _result: Control = null
 var _result_title: Label = null
 var _result_rows: GridContainer = null
+var _leave: LeaveButton = null
 
 
 func _ready() -> void:
@@ -367,15 +368,30 @@ func _build_ui() -> void:
 	root.add_child(pad)
 	hud = KartHud.new()
 	root.add_child(hud)
-	var leave := LeaveButton.new()
-	leave.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	leave.offset_left = -60.0
-	leave.offset_right = -16.0
-	leave.offset_top = 12.0
-	leave.offset_bottom = 56.0
-	leave.confirmed.connect(Nav.go_back)
-	root.add_child(leave)
+	_leave = LeaveButton.new()
+	_leave.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_leave.offset_left = -60.0
+	_leave.offset_right = -16.0
+	_leave.offset_top = 12.0
+	_leave.offset_bottom = 56.0
+	_leave.confirmed.connect(_quit)
+	root.add_child(_leave)
 	_build_result(root)
+
+
+
+## O gesto de voltar pergunta, como o botão de sair. Com o resultado na tela,
+## sai direto: não há corrida a proteger atrás dele.
+func go_back() -> void:
+	if _result.visible:
+		_quit()
+		return
+	_leave.ask()
+
+
+func _quit() -> void:
+	Game.reset_to_menu()
+	get_tree().change_scene_to_file(Nav.MENU_SCENE)
 
 
 ## O cartão do fim: a posição do jogador, a tabela dos 6 e os botões.
@@ -418,7 +434,7 @@ func _build_result(root: Control) -> void:
 	var out := Button.new()
 	out.text = "Sair"
 	out.theme_type_variation = &"GhostButton"
-	out.pressed.connect(Nav.go_back)
+	out.pressed.connect(_quit)
 	buttons.add_child(out)
 	var again := Button.new()
 	again.text = "Correr de novo"
