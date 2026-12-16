@@ -7,6 +7,12 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99
+
+- Algo deu errado no meio da partida? Toque no inseto no alto da tela e conte o que aconteceu. Vai junto um vídeo dos últimos 2 minutos do jogo e o registro técnico do app, para a gente ver o problema como você viu.
+- O vídeo mostra só o jogo, incluindo o que aparecer do chat, e só sai do seu celular se você tocar em Enviar.
+- Sem internet na hora, o relato fica guardado e segue sozinho depois.
+
 ## 1.98
 
 - Aviso de amigo online: quando um amigo abre o app, chega uma notificação no seu celular. No máximo um aviso por amigo a cada 3 horas, e amigo silenciado não avisa.
