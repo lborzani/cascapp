@@ -52,6 +52,8 @@ var status: MatchStatus = null
 var leave: LeaveButton = null
 ## O `?`: as regras desta mesa, sem sair da partida.
 var help: Button = null
+## O de reportar um erro, depois do `?`. Também em todas as partidas.
+var report: ReportButton = null
 ## O balão da conversa. Só em partida pela rede; nulo nas outras.
 var chat: ChatButton = null
 ## O aviso da partida, por cima do título e da faixa de contexto (ver
@@ -108,6 +110,9 @@ func _init() -> void:
 	frame_button(help)
 	help.pressed.connect(func() -> void: open_rules())
 	row.add_child(help)
+
+	report = ReportButton.new()
+	row.add_child(report)
 
 	actions = HBoxContainer.new()
 	actions.add_theme_constant_override("separation", AppTheme.SPACE_S)

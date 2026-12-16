@@ -18,6 +18,7 @@ const FLAG := &"flag"
 const GIFT := &"gift"
 const BOOK := &"book"
 const SHIELD := &"shield"
+const BUG := &"bug"
 
 
 ## `kind` num quadrado de lado `side` centrado em `at`.
@@ -76,6 +77,8 @@ static func draw(canvas: CanvasItem, kind: StringName, at: Vector2, side: float,
 				at + Vector2(0.0, r * 0.85), at + Vector2(r, r * 0.65), at + Vector2(r, -r * 0.75),
 				at + Vector2(0.0, -r * 0.55), at + Vector2(0.0, r * 0.85),
 			]), ink, w, true)
+		BUG:
+			_bug(canvas, at, r, ink, w)
 		SHIELD:
 			var outline := PackedVector2Array()
 			outline.append(at + Vector2(0.0, -r))
@@ -89,6 +92,21 @@ static func draw(canvas: CanvasItem, kind: StringName, at: Vector2, side: float,
 			canvas.draw_polyline(PackedVector2Array([
 				at + Vector2(-r * 0.35, 0.0), at + Vector2(-r * 0.05, r * 0.3), at + Vector2(r * 0.4, -r * 0.3),
 			]), ink, w, true)
+
+
+static func _bug(canvas: CanvasItem, at: Vector2, r: float, ink: Color, w: float) -> void:
+	var shell := PackedVector2Array()
+	for index in 25:
+		var angle := TAU * index / 24.0
+		shell.append(at + Vector2(cos(angle) * r * 0.5, r * 0.2 + sin(angle) * r * 0.7))
+	canvas.draw_polyline(shell, ink, w, true)
+	canvas.draw_line(at + Vector2(0.0, -r * 0.5), at + Vector2(0.0, r * 0.9), ink, w * 0.75, true)
+	for side: float in [-1.0, 1.0]:
+		canvas.draw_line(at + Vector2(side * r * 0.2, -r * 0.5), at + Vector2(side * r * 0.5, -r), ink, w, true)
+		for step: float in [-0.25, 0.2, 0.65]:
+			canvas.draw_line(
+				at + Vector2(side * r * 0.5, step * r), at + Vector2(side * r, (step * 1.4 - 0.1) * r), ink, w, true
+			)
 
 
 static func _rounded(canvas: CanvasItem, rect: Rect2, radius: float, ink: Color, width: float) -> void:

@@ -376,6 +376,13 @@ func _build_ui() -> void:
 	_leave.offset_bottom = 56.0
 	_leave.confirmed.connect(_quit)
 	root.add_child(_leave)
+	var report := ReportButton.new()
+	report.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	report.offset_left = -112.0
+	report.offset_right = -68.0
+	report.offset_top = 12.0
+	report.offset_bottom = 56.0
+	root.add_child(report)
 	_build_result(root)
 
 

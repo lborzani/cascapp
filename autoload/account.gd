@@ -38,6 +38,8 @@ const EMAIL_DOMAIN := "anon.cascapp.invalid"
 const RETRY_SECONDS := 60.0
 ## Um pedido a mais que isto é servidor fora do ar, e não lentidão.
 const TIMEOUT_SECONDS := 8.0
+## O envio de um relato com vídeo: alguns MB, às vezes num 4G ruim.
+const UPLOAD_SECONDS := 180.0
 ## A foto deste aparelho, já comprimida. Vale antes de a conta ter recebido.
 const AVATAR_CACHE := "user://avatar.webp"
 
@@ -353,6 +355,26 @@ func report_crash(body: Dictionary) -> int:
 	if not signed_in():
 		return 0
 	return (await _call(HTTPClient.METHOD_POST, "/api/cascapp/crash", body))["code"]
+
+
+## Manda um relato de erro da partida (`MatchReport`): os campos e os MP4, na
+## ordem. Devolve o código HTTP: 201 gravou, 200 já estava lá, 0 sem conta ou sem
+## resposta.
+func send_report(fields: Dictionary, videos: Array[PackedByteArray]) -> int:
+	if not signed_in():
+		return 0
+	var boundary := "cascapp" + _random_hex(12)
+	var body := ("--%s\r\nContent-Disposition: form-data; name=\"@jsonPayload\"\r\n\r\n" % boundary).to_utf8_buffer()
+	body.append_array(JSON.stringify(fields).to_utf8_buffer())
+	for index in videos.size():
+		body.append_array(("\r\n--%s\r\nContent-Disposition: form-data; name=\"videos\"; filename=\"parte%02d.mp4\"\r\nContent-Type: video/mp4\r\n\r\n" % [boundary, index]).to_utf8_buffer())
+		body.append_array(videos[index])
+	body.append_array(("\r\n--%s--\r\n" % boundary).to_utf8_buffer())
+	var reply := await _raw(
+		HTTPClient.METHOD_POST, "/api/cascapp/report",
+		"multipart/form-data; boundary=" + boundary, body, UPLOAD_SECONDS
+	)
+	return reply["code"]
 
 
 ## Id do amigo → mensagens não lidas. `null` quando não deu para perguntar.
@@ -999,9 +1021,12 @@ func _call(method: int, path: String, body: Dictionary) -> Dictionary:
 
 
 ## `{"code": int, "body": PackedByteArray}`, para corpo que não é JSON (a foto).
-func _raw(method: int, path: String, content_type: String, body: PackedByteArray) -> Dictionary:
+func _raw(method: int, path: String, content_type: String, body: PackedByteArray, seconds := TIMEOUT_SECONDS) -> Dictionary:
 	var http := HTTPRequest.new()
-	http.timeout = TIMEOUT_SECONDS
+	http.timeout = seconds
+	# O Godot manda o corpo inteiro de uma vez, parando quem o chamou. Com vídeo são
+	# segundos, e na thread principal a partida congelaria.
+	http.use_threads = seconds > TIMEOUT_SECONDS
 	add_child(http)
 	var headers := PackedStringArray()
 	if not content_type.is_empty():

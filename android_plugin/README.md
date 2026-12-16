@@ -10,6 +10,7 @@ dois caminhos que exigem código nativo:
 | `GodotQrScannerPlugin.kt` | `GodotQrScanner` | ler o QR com a câmera, dentro da própria tela do jogo |
 | `GodotWifiLinkPlugin.kt` | `GodotWifiLink` | hotspot local (caminho legado, ver README raiz) |
 | `GodotBlePlugin.kt` | `GodotBle` | partida sem internet por Bluetooth LE |
+| `GodotRecorderPlugin.kt` | `GodotRecorder` | vídeo dos últimos 2 minutos da partida, para o relato de erro |
 
 ## Bluetooth: a partida sem internet
 

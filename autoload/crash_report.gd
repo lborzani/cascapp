@@ -124,9 +124,17 @@ static func log_of(pid: int) -> String:
 		var cut := tail(text, LOG_TAIL)
 		if cut.length() == text.length():
 			return text
-		# O fim cortou a linha de boot: ela volta no topo, pela versão da sessão.
-		return boot + "\n…\n" + cut
+		# O fim cortou a linha de boot: ela volta no topo, pela versão da sessão. A
+		# última tela também, quando os lances da partida a empurraram para fora.
+		var screen := "" if cut.contains("\ntela: ") else last_screen(text)
+		return boot + "\n" + screen + "…\n" + cut
 	return ""
+
+
+## A última linha `tela: …` do log, com a quebra no fim; vazia se não há.
+static func last_screen(text: String) -> String:
+	var at := text.rfind("\ntela: ")
+	return text.substr(at + 1).get_slice("\n", 0) + "\n" if at >= 0 else ""
 
 
 static func tail(text: String, lines: int) -> String:
