@@ -14,6 +14,7 @@ das partidas roda no mesmo compose e sai pelo túnel do Cloudflare
 | Busca (`/search`) | `https://api.cascapp.com.br/search` | internet, só com token de conta (`worker/search.mjs`) |
 | Painel admin | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
 | Painel de crashes | `https://homeserver.tailb8b7e1.ts.net:8092/crashes/` | só a tailnet; entra com o superusuário (`pb_public/crashes/`) |
+| Painel de relatos | `https://homeserver.tailb8b7e1.ts.net:8092/reports/` | só a tailnet; entra com o superusuário (`pb_public/reports/`) |
 | Container | `127.0.0.1:8092` no `homeserver` | só o próprio servidor |
 
 O app usa `https://api.cascapp.com.br` como endereço base. O túnel do Cloudflare
@@ -229,13 +230,35 @@ O painel `pb_public/crashes/index.html` (servido pelo próprio PocketBase com
 motivo, versão e última tela, e o detalhe de cada um com o log e o tombstone já
 lido. Como o túnel só repassa `/api/`, ele só abre pela tailnet.
 
+## Relatos de erro da partida
+
+Coleção `match_reports` (`pb_migrations/1765400000_match_reports.js`), sem
+nenhuma regra aberta: o app grava pela rota `POST /api/cascapp/report`
+(`pb_hooks/report.pb.js`) e só o painel admin lê. É o que o jogador manda pelo
+botão da partida: o texto dele, o jogo, a sala, o log da sessão e o vídeo dos
+últimos 2 minutos (`autoload/match_recorder.gd`), em vários MP4 na ordem.
+
+O corpo é multipart: os campos em JSON no `@jsonPayload` e os vídeos em `videos`.
+O mesmo relato (`user` + `key`) não duplica: a rota responde 200. Cada conta manda
+no máximo 10 em 24 h (429), com até 24 MB cada (413). Os vídeos são protegidos: o
+endereço só abre com o token de arquivo do superusuário.
+
+O painel `pb_public/reports/index.html` mostra cada relato com o texto, os vídeos em
+sequência e o log, por jogo e por versão. O app é testado por
+`tests/report_probe.tscn`.
+
+Todos os vídeos juntos ficam em 1 GB (`VIDEOS_MAX` em `report.js`): passando disso,
+os mais antigos são apagados e o relato fica. O backup diário leva os vídeos junto e
+guarda 7 cópias, então reserve uns 8 GB no disco da Pi. Teste:
+`node --test pocketbase/report.test.js`.
+
 ## Subir ou atualizar
 
 Do repositório, com acesso SSH ao `homeserver` pela tailnet (`USUARIO` é o seu
 usuário no Pi):
 
 ```bash
-tar -C pocketbase -cf - Dockerfile docker-compose.yml pb_migrations pb_hooks | ssh USUARIO@homeserver 'mkdir -p ~/cascapp-contas && tar -C ~/cascapp-contas -xf -'
+tar -C pocketbase -cf - Dockerfile docker-compose.yml pb_migrations pb_hooks pb_public | ssh USUARIO@homeserver 'mkdir -p ~/cascapp-contas && tar -C ~/cascapp-contas -xf -'
 ssh USUARIO@homeserver 'cd ~/cascapp-contas && docker build --network host -t cascapp-pocketbase:0.40.5 . && docker compose up -d --no-build'
 ```
 

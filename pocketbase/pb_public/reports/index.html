@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cascapp · relatos de erro</title>
+<!--
+  Painel dos relatos que o jogador manda da partida (`match_reports`, ver
+  `pocketbase/README.md`): o texto, o vídeo e o log. Irmão do `../crashes/`: só
+  existe na tailnet, em https://homeserver.tailb8b7e1.ts.net:8092/reports/, e entra
+  com o superusuário. O token fica na aba e vale para os dois. Sem dependência: um
+  arquivo só.
+-->
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface-1: #ffffff; --surface-2: #f3f3f3; --line: #e3e3e3;
+  --text-primary: #191919; --text-secondary: #666666;
+  --critical: #dc3c3d; --accent: #257de0;
+  --hl-error: #fde8e8; --hl-screen: #e6f0fc;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface-1: #191919; --surface-2: #222222; --line: #2e2e2e;
+    --text-primary: #efefef; --text-secondary: #9c9c9c;
+    --accent: #338ced;
+    --hl-error: #3a1d1d; --hl-screen: #16263b;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+.viz-root { background: var(--page); color: var(--text-primary); min-height: 100vh; padding: 24px; }
+h1 { font-size: 20px; margin: 0 0 4px; }
+h2 { font-size: 15px; margin: 0 0 12px; }
+.muted { color: var(--text-secondary); }
+.card { background: var(--surface-1); border: 1px solid var(--line); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+header { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; margin-bottom: 16px; flex-wrap: wrap; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+select, input, button { font: inherit; color: inherit; background: var(--surface-1); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+button { cursor: pointer; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; color: var(--text-secondary); font-weight: 500; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+td { border-bottom: 1px solid var(--line); padding: 6px 8px; font-variant-numeric: tabular-nums; vertical-align: top; }
+tbody tr.row { cursor: pointer; }
+tbody tr.row:hover, tbody tr.row.sel { background: var(--surface-2); }
+.grid2 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; }
+@media (max-width: 1000px) { .grid2 { grid-template-columns: minmax(0, 1fr); } }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 12px; font-size: 13px; }
+dt { color: var(--text-secondary); }
+dd { margin: 0; word-break: break-word; }
+pre { background: var(--surface-2); border-radius: 6px; padding: 10px; font: 12px/1.4 ui-monospace, Consolas, monospace; overflow: auto; max-height: 460px; margin: 0; }
+pre .err { background: var(--hl-error); }
+pre .scr { background: var(--hl-screen); font-weight: 600; }
+.tabs { display: flex; gap: 4px; margin-bottom: 8px; }
+.tabs button.on { background: var(--surface-2); font-weight: 600; }
+#login { max-width: 360px; margin: 10vh auto; }
+#login input { width: 100%; margin-bottom: 8px; }
+.error { color: var(--critical); }
+.empty { color: var(--text-secondary); padding: 24px 0; text-align: center; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+video { display: block; width: 100%; max-height: 70vh; background: #000; border-radius: 6px; margin-bottom: 8px; }
+.message { font-size: 16px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0 0 12px; }
+td .text { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
+.tabs { flex-wrap: wrap; }
+.scroll { overflow-x: auto; }
+#reports td:first-child { white-space: nowrap; }
+#reports tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+#detail h3 { font-size: 13px; margin: 16px 0 8px; }
+</style>
+</head>
+<body>
+<div class="viz-root">
+
+<form id="login" class="card" hidden>
+  <h1>Cascapp · relatos de erro</h1>
+  <p class="muted">Entre com o superusuário do painel admin.</p>
+  <input id="email" type="email" placeholder="e-mail" aria-label="E-mail" autocomplete="username" required>
+  <input id="password" type="password" placeholder="senha" aria-label="Senha" autocomplete="current-password" required>
+  <button class="primary" type="submit">Entrar</button>
+  <p id="login-error" class="error"></p>
+</form>
+
+<main id="app" hidden>
+  <header>
+    <div>
+      <h1>Relatos de erro do Cascapp</h1>
+      <div class="muted"><span id="updated"></span> · <a href="../crashes/">ver crashes</a></div>
+    </div>
+    <div class="filters">
+      <label class="sr" for="f-game">Jogo</label>
+      <select id="f-game"><option value="">Todos os jogos</option></select>
+      <label class="sr" for="f-version">Versão</label>
+      <select id="f-version"><option value="">Todas as versões</option></select>
+      <button id="reload" type="button">Atualizar</button>
+      <button id="logout" type="button">Sair</button>
+    </div>
+  </header>
+
+  <div class="grid2">
+    <section class="card scroll">
+      <table>
+        <thead><tr><th>Quando</th><th>Jogo</th><th>O que aconteceu</th><th>Conta</th><th>Versão</th></tr></thead>
+        <tbody id="reports"></tbody>
+      </table>
+    </section>
+    <section class="card" id="detail"></section>
+  </div>
+</main>
+</div>
+
+<script>
+"use strict"
+const API = location.origin
+// A mesma chave do painel de crashes: entrar num é entrar no outro.
+const TOKEN_KEY = "cascapp-crash-token"
+const RECORDS = "/api/collections/match_reports/records"
+const GAMES = {
+  chess: "Xadrez", checkers: "Damas", battleship: "Batalha naval", ludo: "Ludo", monopoly: "Metrópole",
+  uno: "Uno", pool: "Sinuca", bowling: "Boliche", kart: "Kart",
+}
+const MODES = { hotseat: "mesmo aparelho", online: "online", solo: "contra bots", spectator: "assistindo" }
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
+const gameName = (id) => GAMES[id] || id
+const fmtDate = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+
+let all = []
+let selected = ""
+// Os endereços `blob:` do relato aberto, para soltar a memória ao trocar.
+let blobs = []
+
+async function request(path, options = {}) {
+  const headers = { "Content-Type": "application/json" }
+  const token = sessionStorage.getItem(TOKEN_KEY)
+  if (token) headers.Authorization = token
+  const reply = await fetch(API + path, { ...options, headers })
+  if (reply.status === 401 || reply.status === 403) { logout(); throw new Error("sessão expirou") }
+  if (!reply.ok) throw new Error(`HTTP ${reply.status}`)
+  return reply
+}
+const api = async (path, options) => (await request(path, options)).json()
+
+function logout() {
+  sessionStorage.removeItem(TOKEN_KEY)
+  closeDetail()
+  $("app").hidden = true
+  $("login").hidden = false
+}
+
+$("login").addEventListener("submit", async (event) => {
+  event.preventDefault()
+  $("login-error").textContent = ""
+  const reply = await fetch(API + "/api/collections/_superusers/auth-with-password", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ identity: $("email").value, password: $("password").value }),
+  })
+  if (!reply.ok) { $("login-error").textContent = "E-mail ou senha não conferem."; return }
+  sessionStorage.setItem(TOKEN_KEY, (await reply.json()).token)
+  $("password").value = ""
+  start()
+})
+$("logout").addEventListener("click", logout)
+$("reload").addEventListener("click", load)
+for (const id of ["f-game", "f-version"]) $(id).addEventListener("change", render)
+
+async function load() {
+  $("updated").textContent = "Carregando…"
+  try {
+    const items = []
+    for (let page = 1; ; page++) {
+      // Sem o `log`, que pode ter 256 KB: ele vem ao abrir o relato.
+      const reply = await api(`${RECORDS}?page=${page}&perPage=500&sort=-reported_at&expand=user` +
+        "&fields=id,message,game,version,videos,reported_at,expand.user.name,expand.user.tester")
+      items.push(...reply.items)
+      if (page >= reply.totalPages) break
+    }
+    all = items
+    fillSelect("f-game", [...new Set(all.map((r) => r.game))].sort(), gameName)
+    fillSelect("f-version", [...new Set(all.map((r) => r.version))].sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true })), (v) => v)
+    $("updated").textContent = `${all.length} ${all.length === 1 ? "relato" : "relatos"} · atualizado ${fmtDate(Date.now())}`
+    render()
+  } catch (error) {
+    $("updated").textContent = "Falhou: " + error.message
+  }
+}
+
+function fillSelect(id, values, label) {
+  const select = $(id), keep = select.value
+  select.length = 1
+  for (const v of values) select.add(new Option(label(v), v))
+  select.value = values.includes(keep) ? keep : ""
+}
+
+const who = (user) => `${esc(user?.name || "(sem nome)")}${user?.tester ? " · testador" : ""}`
+
+function render() {
+  const game = $("f-game").value, version = $("f-version").value
+  const rows = all.filter((r) => (!game || r.game === game) && (!version || r.version === version))
+  $("reports").innerHTML = rows.length ? rows.map((r) => `<tr class="row${r.id === selected ? " sel" : ""}" data-id="${esc(r.id)}" tabindex="0">
+    <td>${fmtDate(r.reported_at)}</td>
+    <td>${esc(gameName(r.game))}</td>
+    <td><div class="text">${r.message ? esc(r.message) : '<span class="muted">(sem texto)</span>'}</div>${r.videos.length ? "" : '<span class="muted">sem vídeo</span>'}</td>
+    <td>${who(r.expand?.user)}</td>
+    <td>${esc(r.version)}</td></tr>`).join("")
+    : `<tr><td colspan="5" class="empty">Nenhum relato.</td></tr>`
+  $("reports").querySelectorAll("tr.row").forEach((tr) => {
+    tr.addEventListener("click", () => showDetail(tr.dataset.id))
+    tr.addEventListener("keydown", (event) => { if (event.key === "Enter") showDetail(tr.dataset.id) })
+  })
+}
+
+function closeDetail() {
+  selected = ""
+  blobs.forEach((url) => URL.revokeObjectURL(url))
+  blobs = []
+  $("detail").innerHTML = `<h2>Detalhe</h2><p class="muted">Escolha um relato.</p>`
+}
+
+async function showDetail(id) {
+  closeDetail()
+  selected = id
+  $("reports").querySelectorAll("tr.row").forEach((tr) => tr.classList.toggle("sel", tr.dataset.id === id))
+  const box = $("detail")
+  box.innerHTML = `<h2>Detalhe</h2><p class="muted">Carregando…</p>`
+  let r
+  try { r = await api(`${RECORDS}/${id}?expand=user`) } catch (error) {
+    if (selected === id) box.innerHTML = `<h2>Detalhe</h2><p class="error">Falhou: ${esc(error.message)}</p>`
+    return
+  }
+  // Outro relato foi escolhido enquanto este vinha.
+  if (selected !== id) return
+  const user = r.expand?.user
+  box.innerHTML = `<h2>${esc(gameName(r.game))} · ${esc(MODES[r.mode] || r.mode || "?")}</h2>
+    <p class="message">${r.message ? esc(r.message) : '<span class="muted">O jogador não escreveu nada.</span>'}</p>
+    <dl>
+      <dt>Quando</dt><dd>${new Date(r.reported_at).toLocaleString("pt-BR")}</dd>
+      <dt>Conta</dt><dd>${who(user)}${user?.friend_code ? " · " + esc(user.friend_code) : ""}</dd>
+      <dt>Versão</dt><dd>${esc(r.version)}</dd>
+      <dt>Celular</dt><dd>${esc(r.device)} · Android ${esc(r.android)}</dd>
+      ${r.room ? `<dt>Sala</dt><dd>${esc(r.room)}</dd>` : ""}
+    </dl>
+    <h3>Vídeo</h3><div id="video"></div>
+    <h3>Log</h3><pre id="log" tabindex="0">${highlightLog(r.log)}</pre>`
+  // O que interessa é o fim: o momento do relato.
+  $("log").scrollTop = $("log").scrollHeight
+  showVideo(r)
+}
+
+// Os MP4 da partida, do mais antigo ao mais novo, num tocador só: o fim de um
+// começa o seguinte. São baixados inteiros porque o token de arquivo vence em
+// poucos minutos, e avançar o vídeo depois disso daria erro.
+async function showVideo(r) {
+  const box = $("video")
+  if (!r.videos.length) {
+    box.innerHTML = `<p class="muted">Sem vídeo: o app é de antes da gravação, ou o vídeo já saiu pelo limite de espaço.</p>`
+    return
+  }
+  box.innerHTML = `<p class="muted">Baixando ${(r.videos_size / 1048576).toFixed(1).replace(".", ",")} MB…</p>`
+  let files
+  try {
+    const { token } = await api("/api/files/token", { method: "POST" })
+    files = await Promise.all(r.videos.map(async (name) =>
+      (await request(`/api/files/match_reports/${r.id}/${encodeURIComponent(name)}?token=${encodeURIComponent(token)}`)).blob()))
+  } catch (error) {
+    if (selected === r.id) box.innerHTML = `<p class="error">O vídeo falhou: ${esc(error.message)}</p>`
+    return
+  }
+  if (selected !== r.id) return
+  blobs = files.map((file) => URL.createObjectURL(file))
+  box.innerHTML = `<video controls playsinline></video><div class="tabs">${blobs.map((_, i) =>
+    `<button type="button">${i === blobs.length - 1 ? "Final" : "Parte " + (i + 1)}</button>`).join("")}</div>`
+  const video = box.querySelector("video"), parts = [...box.querySelectorAll("button")]
+  let current = 0
+  const open = (index, play) => {
+    current = index
+    parts.forEach((b, i) => b.classList.toggle("on", i === index))
+    video.src = blobs[index]
+    if (play) video.play().catch(() => {})
+  }
+  parts.forEach((b, i) => b.addEventListener("click", () => open(i, true)))
+  video.addEventListener("ended", () => { if (current + 1 < blobs.length) open(current + 1, true) })
+  open(0, false)
+}
+
+function highlightLog(log) {
+  if (!log) return `<span class="muted">Sem log.</span>`
+  return log.split("\n").map((line) => {
+    const safe = esc(line)
+    if (/^(tela: |\d\d:\d\d:\d\d partida: )/.test(line)) return `<span class="scr">${safe}</span>`
+    if (/^(ERROR|SCRIPT ERROR|USER ERROR)|^\d\d:\d\d:\d\d rede: /.test(line)) return `<span class="err">${safe}</span>`
+    return safe
+  }).join("\n")
+}
+
+function start() {
+  $("login").hidden = true
+  $("app").hidden = false
+  closeDetail()
+  load()
+}
+
+if (sessionStorage.getItem(TOKEN_KEY)) start(); else logout()
+</script>
+</body>
+</html>
