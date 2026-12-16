@@ -21,6 +21,15 @@ onRecordCreate((e) => {
   e.next()
 }, "users")
 
+// Toda gravação da conta escreve só os campos que mudou. O padrão do PocketBase
+// é regravar a linha inteira: um PATCH do nome, ou o `/online`, que leu a conta
+// antes de um prêmio e gravou depois dele, devolvia o saldo, o `earned_today` e o
+// `missions_state` antigos, e o teto do dia e o resgate valiam de novo.
+onRecordUpdate((e) => {
+  e.record.ignoreUnchangedFields(true)
+  e.next()
+}, "users")
+
 // O app equipa pelo update normal da conta; aqui só se confere que todo item
 // pago do visual foi comprado. O painel admin (superusuário) passa direto: ele
 // reenvia o registro inteiro, e conta antiga tem `look` nulo, que a conferência

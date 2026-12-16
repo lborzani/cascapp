@@ -23,6 +23,8 @@ func _ready() -> void:
 		printerr("defina CASCAPP_PB_URL apontando para um PocketBase de teste")
 		get_tree().quit(1)
 		return
+	# Prêmio que sobrou de outra execução subiria para a conta nova daqui.
+	Prefs.forget_rewards()
 	while Account._busy:
 		await get_tree().process_frame
 	_seed = "presentes-%d" % Time.get_ticks_usec()

@@ -112,6 +112,8 @@ equipado (`look`, `{"ball": "ball_wood", "frame": "frame_neon", ...}`). O saldo
 e os itens são do servidor: só as rotas de `pb_hooks/loja.pb.js` mexem neles,
 e a regra de atualização recusa o app escrevendo `coins`, `owned` ou os campos
 do dia. A conta nova nasce zerada por cima do que vier no corpo.
+Toda gravação de `users` escreve só os campos que mudou (hook no `loja.pb.js`):
+sem isso, um PATCH do nome no meio de um prêmio regravaria o saldo antigo.
 
 - `GET /api/cascapp/shop`, aberta: os preços (`items`), o bônus diário e o
   prêmio por partida. O catálogo mora na coleção `shop_items`, editada no

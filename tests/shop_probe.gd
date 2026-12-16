@@ -20,6 +20,8 @@ func _ready() -> void:
 		printerr("defina CASCAPP_PB_URL apontando para um PocketBase de teste")
 		get_tree().quit(1)
 		return
+	# Prêmio que sobrou de outra execução subiria para a conta nova daqui.
+	Prefs.forget_rewards()
 	while Account._busy:
 		await get_tree().process_frame
 	# Uma conta nova por execução: o PocketBase local guarda as anteriores.
@@ -58,7 +60,10 @@ func _ready() -> void:
 	reward = await _post("/api/cascapp/reward", {"game": "chess", "result": "draw"})
 	_equals(reward["data"].get("granted"), 15.0, "empatar paga 15")
 	var paid := 25
+	# O app salva a conta enquanto o prêmio sobe (nome, foto, aviso de online). Essa
+	# gravação lê o usuário fora da transação do prêmio e não pode desfazê-lo.
 	for i in 20:
+		Account._call(HTTPClient.METHOD_PATCH, me, {"name": "Loja %d" % i})
 		reward = await _post("/api/cascapp/reward", {"game": "uno", "result": "win"})
 		paid += int(reward["data"].get("granted", 0))
 	_equals(paid, 300, "as vitórias param no teto de 300 do dia")
