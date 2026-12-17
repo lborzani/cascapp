@@ -8,7 +8,7 @@ const assert = require("node:assert")
 const missoes = require("./pb_hooks/missoes.js")
 
 const m = (key, track, kind, extra) =>
-  Object.assign({ key, track, kind, game: "", target: 2, title: "", reward_coins: 10, reward_item: "", active: true, event: "" }, extra)
+  Object.assign({ key, track, kind, game: "", target: 2, title: "", reward_coins: 10, reward_items: [], active: true, event: "" }, extra)
 
 const POOL = ["a", "b", "c", "d", "e", "f", "g", "h"].map((k) => m("d_" + k, "daily", "play"))
 
@@ -57,9 +57,28 @@ test("progresso: jogar, vencer, jogo certo e jogos variados", () => {
 })
 
 test("poda: tira dia passado e evento acabado, mantém conquistas", () => {
+  const now = missoes.CLAIM_MS + 1500
   const events = [{ key: "natal", starts: 1000, ends: 2000 }, { key: "pascoa", starts: 0, ends: 1000 }]
   const state = { "d:2026-11-24": { p: {}, c: [], g: [] }, "d:2026-11-25": { p: { a: 1 }, c: [], g: [] }, "e:natal": { p: { n: 1 } }, "e:pascoa": { p: {} }, perm: { p: { x: 9 }, c: [], g: [] } }
-  assert.deepStrictEqual(Object.keys(missoes.prune(state, events, "2026-11-25", 1500)).sort(), ["d:2026-11-25", "e:natal", "perm"])
+  assert.deepStrictEqual(Object.keys(missoes.prune(state, events, "2026-11-25", now)).sort(), ["d:2026-11-25", "e:natal", "perm"])
+})
+
+test("evento: rascunho não vale, e o que acabou deixa só resgatar", () => {
+  const event = { id: "ev1", key: "natal", published: true, starts: 1000, ends: 2000 }
+  const all = [m("e_x", "event", "play", { event: "ev1", reward_items: ["hat_santa"] })]
+  const keys = (ev, now, state) => missoes.liveMissions(all, [ev], "u1", "2026-12-24", now, state).map((x) => x.key)
+  const done = { "e:natal": { p: { e_x: 2 }, c: [], g: [] } }
+  assert.deepStrictEqual(keys(event, 1500, {}), ["e_x"])
+  assert.deepStrictEqual(keys({ ...event, published: false }, 1500, done), [], "rascunho")
+  assert.deepStrictEqual(keys(event, 2000, done), ["e_x"], "completa, ainda se resgata")
+  assert.deepStrictEqual(keys(event, 2000, { "e:natal": { p: { e_x: 1 }, c: [], g: [] } }), [], "pela metade, não")
+  assert.deepStrictEqual(keys(event, 2000, { "e:natal": { p: { e_x: 2 }, c: ["e_x"], g: [] } }), [], "já resgatada, sai")
+  assert.deepStrictEqual(keys(event, 2000 + missoes.CLAIM_MS, done), [], "passado o prazo, acabou")
+  all.push(m("e_y", "event", "play", { event: "ev1", reward_items: ["a", "b"] }))
+  const offer = (ev, now) => missoes.onOffer(all.concat([m("p", "perm", "play", { reward_items: ["title_x"] })]), [ev], now)
+  assert.deepStrictEqual(offer(event, 1500), ["hat_santa", "a", "b", "title_x"], "a loja mostra no ar")
+  assert.deepStrictEqual(offer(event, 2000), ["title_x"], "e tira quando acaba")
+  assert.deepStrictEqual(offer({ ...event, published: false }, 1500), ["title_x"])
 })
 
 test("jogo desligado: a missão sai, as outras ficam, e a completa não se perde", () => {
@@ -78,12 +97,19 @@ test("jogo desligado: a missão sai, as outras ficam, e a completa não se perde
   assert.deepStrictEqual(live([m("p", "perm", "play", { paused: true })], { perm: { p: { p: 2 }, c: [], g: [] } }), ["p"])
 })
 
+test("o app vê o conjunto, e o antigo, o primeiro item", () => {
+  const seen = (items) => missoes.view({}, [Object.assign(m("a", "perm", "play", { reward_items: items }), { period: "perm" })])[0]
+  assert.deepStrictEqual([seen(["x", "y"]).reward_items, seen(["x", "y"]).reward_item], [["x", "y"], "x"])
+  assert.strictEqual(seen([]).reward_item, "")
+})
+
 test("missão salva pelo admin", () => {
-  const shop = ["title_veteran"]
-  assert.strictEqual(missoes.missionProblem(m("a", "daily", "play"), shop), "")
-  assert.strictEqual(missoes.missionProblem(m("a", "perm", "play", { reward_coins: 0, reward_item: "title_veteran" }), shop), "")
-  assert.notStrictEqual(missoes.missionProblem(m("a", "perm", "play", { reward_item: "title_nada" }), shop), "")
-  assert.notStrictEqual(missoes.missionProblem(m("a", "event", "play"), shop), "", "evento sem evento")
-  assert.notStrictEqual(missoes.missionProblem(m("a", "daily", "play", { event: "ev1" }), shop), "", "diária com evento")
-  assert.notStrictEqual(missoes.missionProblem(m("a", "daily", "play", { reward_coins: 0 }), shop), "", "não paga nada")
+  assert.strictEqual(missoes.missionProblem(m("a", "daily", "play")), "")
+  assert.strictEqual(missoes.missionProblem(m("a", "perm", "play", { reward_coins: 0, reward_items: ["title_veteran"] })), "")
+  assert.notStrictEqual(missoes.missionProblem(m("a", "event", "play")), "", "evento sem evento")
+  assert.notStrictEqual(missoes.missionProblem(m("a", "daily", "play", { event: "ev1" })), "", "diária com evento")
+  assert.notStrictEqual(missoes.missionProblem(m("a", "daily", "play", { reward_coins: 0 })), "", "não paga nada")
+  assert.strictEqual(missoes.missionProblem(m("a", "perm", "variety", { target: 8 })), "")
+  assert.notStrictEqual(missoes.missionProblem(m("a", "perm", "variety", { target: 9 })), "", "mais jogos do que existem")
+  assert.notStrictEqual(missoes.missionProblem(m("a", "perm", "variety", { game: "uno" })), "", "variados num jogo só")
 })

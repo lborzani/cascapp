@@ -175,7 +175,7 @@ func _avatar_shop() -> void:
 		return
 	_check(await Account.fetch_prices(), "a loja traz os preços")
 	_check(Account.prices.has("hat_crown") and not Account.prices.has("hair_short"), "o padrão do avatar não tem preço")
-	_check("top_pioneer" in Account.exclusive and not Account.prices.has("top_pioneer"), "a jaqueta dos testadores é exclusiva")
+	_check("top_pioneer" in Account.paid and not Account.prices.has("top_pioneer") and not "top_pioneer" in Account.exclusive, "a jaqueta dos testadores não se compra nem aparece como prêmio de missão")
 	_check(await Account.equip(Cosmetics.SKIN, "skin_3"), "a cor da pele é grátis")
 	_equals(await Account.equip(Cosmetics.HAT, "hat_crown"), false, "a coroa não comprada não entra")
 	_equals(await Account.equip(Cosmetics.TOP, "top_pioneer"), false, "nem a jaqueta")

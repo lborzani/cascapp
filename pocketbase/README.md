@@ -134,20 +134,30 @@ rotas, no `tests/shop_probe.tscn` contra um PocketBase local.
 
 ### Missões e eventos
 
-Editados no painel admin, sem deploy (`pb_migrations/1764100000_missoes.js`):
+Editados sem deploy (`pb_migrations/1764100000_missoes.js` e
+`1765800000_eventos.js`):
 
-- `events`: `key`, `name`, `starts`, `ends`. Fora da janela, as missões do
-  evento somem e não se resgatam.
+- `events`: `key`, `name`, `starts`, `ends`, `published`, `notice` e `notified`.
+  Sem `published` é rascunho, e ninguém vê. Acabada a janela, as missões somem,
+  menos as completas, que se resgatam por mais 7 dias (`CLAIM_MS`).
+- O aviso (`notice`) vai para todos os celulares quando o evento começa, uma vez:
+  a tarefa `eventos` roda a cada minuto e marca `notified` antes de mandar.
+  Adiar o início para o futuro limpa a marca.
 - `missions`: `track` (`daily`: 3 sorteadas por conta e por dia; `perm`:
   conquista que nunca zera; `event`: precisa de `event`), `kind` (`play`, `win`,
   `variety` = jogos diferentes), `game` opcional, `target`, `title` opcional,
-  `reward_coins`, `reward_item` (de `shop_items`, normalmente um exclusivo) e
-  `active`. Um hook recusa missão que não paga nada, item que não está no
-  catálogo e evento faltando ou sobrando.
+  `reward_coins`, `reward_items` (lista de ids de `shop_items`, normalmente
+  exclusivos, até 20) e `active`. Um hook recusa missão que não paga nada, item
+  que não está no catálogo e evento faltando ou sobrando.
 
-Para criar um evento: um registro em `events`, as missões com `track = event`
-apontando para ele e, se pagarem item novo, o item em `shop_items` com
-`exclusive = true` (o desenho precisa já existir no app).
+- `POST /api/cascapp/admin/events`, só do superusuário: grava um evento e as
+  missões dele numa transação, `{id?, name, starts, ends, notice, published,
+  missions: [{id?, kind, game, target, title, reward_coins, reward_items}]}`, com
+  os horários em milissegundos. Missão que não vem no pedido sai.
+
+Item novo precisa estar em `shop_items` com `exclusive = true`, e o desenho já tem
+de existir no app. A loja só mostra trancado o exclusivo que alguma missão paga
+agora: o de um evento some quando ele acaba.
 
 - `GET /api/cascapp/missions`: as missões valendo para quem pede, com
   `progress` e `claimed`, e os eventos no ar.
@@ -156,7 +166,8 @@ apontando para ele e, se pagarem item novo, o item em `shop_items` com
 - O progresso anda no `/reward`, que devolve `missions_done`. O estado mora em
   `users.missions_state`, que o app não escreve.
 
-Teste: `node --test pocketbase/missoes.test.js` e `tests/missions_probe.tscn`.
+Teste: `node --test pocketbase/missoes.test.js pocketbase/eventos.test.js` e
+`tests/missions_probe.tscn`.
 
 ### Jogos no ar
 

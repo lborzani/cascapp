@@ -92,12 +92,12 @@ func _admin_events() -> void:
 	var now := int(Time.get_unix_time_from_system())
 	var key := "probe_%d" % Time.get_ticks_usec()
 	var event: Dictionary = (await _admin.call_api(HTTPClient.METHOD_POST, "/api/collections/events/records", {
-		"key": key, "name": "Evento de teste", "starts": _date(now - 3600), "ends": _date(now + 3600),
+		"key": key, "name": "Evento de teste", "starts": _date(now - 3600), "ends": _date(now + 3600), "published": true,
 	}))["data"]
 	_check(event.has("id"), "o admin cria o evento")
 	var missions_url := "/api/collections/missions/records"
 	var base := {"key": key + "_m", "track": "event", "event": event.get("id", ""), "kind": "play", "target": 1, "reward_coins": 5, "active": true}
-	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"reward_item": "title_nada"}, true)))["code"], 400, "item do prêmio que não existe: 400")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"reward_items": ["title_nada"]}, true)))["code"], 400, "item do prêmio que não existe: 400")
 	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"event": ""}, true)))["code"], 400, "missão de evento sem evento: 400")
 	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"reward_coins": 0}, true)))["code"], 400, "missão que não paga nada: 400")
 	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base))["code"], 200, "e cria a missão do evento")
@@ -113,6 +113,83 @@ func _admin_events() -> void:
 	_check(_find(await _missions(), key + "_m").is_empty(), "fechada a janela, a missão some")
 	_equals((await _claim(key + "_m"))["code"], 404, "e não se resgata")
 	await _admin.call_api(HTTPClient.METHOD_DELETE, "/api/collections/events/records/" + str(event.get("id", "")), {})
+	await _panel_events()
+
+
+## O evento pela rota do painel (`pb_hooks/eventos.pb.js`): rascunho, publicação,
+## aviso, item na loja e o resgate depois do fim.
+func _panel_events() -> void:
+	print("eventos pelo painel")
+	const ROUTE := "/api/cascapp/admin/events"
+	var now := int(Time.get_unix_time_from_system())
+	var mission := {"kind": "play", "game": "uno", "target": 1, "reward_coins": 5, "reward_items": ["hat_santa", "frame_lights"]}
+	var later := {"kind": "play", "game": "uno", "target": 9, "reward_coins": 5}
+	var body := {
+		"name": "Evento do painel", "starts": (now - 3600) * 1000, "ends": (now + 3600) * 1000,
+		"notice": "Começou!", "published": false, "missions": [mission, later],
+	}
+	_check((await _post(ROUTE, body))["code"] in [401, 403], "conta comum não cria evento")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body.merged({"ends": 1}, true)))["code"], 400, "fim antes do início: 400")
+	var before := await _rows("events")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body.merged({"missions": [mission, mission.merged({"reward_items": ["hat_santa", "item_nada"]}, true)]}, true)))["code"], 400, "uma missão errada: 400")
+	_equals((await _rows("events")).size(), before.size(), "e o evento não fica pela metade")
+
+	var made: Dictionary = await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body)
+	_equals(made["code"], 200, "rascunho salvo")
+	var id := str((made["data"] as Dictionary).get("id", "")) if made["data"] is Dictionary else ""
+	var missions := (await _rows("missions")).filter(func(m: Dictionary) -> bool: return m["event"] == id)
+	_equals(missions.size(), 2, "com as duas missões")
+	if missions.size() != 2:
+		return
+	missions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["target"] < b["target"])
+	var key := str(missions[0]["key"])
+	_check(_find(await _missions(), key).is_empty(), "ninguém vê o rascunho")
+	await Account.fetch_prices()
+	_check(not "hat_santa" in Account.exclusive, "nem o item na loja")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, "/api/crons/eventos", {}))["code"], 204, "a tarefa do aviso roda")
+	await get_tree().create_timer(0.5).timeout
+	_equals((await _row("events", id)).get("notified"), "", "e rascunho não avisa")
+
+	mission["id"] = missions[0]["id"]
+	body.merge({"id": id, "published": true, "missions": [mission]}, true)
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body))["code"], 200, "publicado, sem a segunda missão")
+	_equals((await _rows("missions")).filter(func(m: Dictionary) -> bool: return m["event"] == id).map(func(m: Dictionary) -> String: return m["key"]), [key], "que saiu, e a primeira guarda a chave")
+	_check(not _find(await _missions(), key).is_empty(), "a missão entra no ar")
+	await Account.fetch_prices()
+	_check("hat_santa" in Account.exclusive, "e o item aparece na loja")
+	_check(not Account.owns("hat_santa"), "trancado")
+	await _admin.call_api(HTTPClient.METHOD_POST, "/api/crons/eventos", {})
+	await get_tree().create_timer(0.5).timeout
+	var notified := str((await _row("events", id)).get("notified", ""))
+	_check(not notified.is_empty(), "o aviso sai")
+	await _admin.call_api(HTTPClient.METHOD_POST, "/api/crons/eventos", {})
+	await get_tree().create_timer(0.5).timeout
+	_equals((await _row("events", id)).get("notified"), notified, "uma vez só")
+
+	await _post("/api/cascapp/reward", {"game": "uno", "result": "loss"})
+	body.merge({"ends": (now - 60) * 1000}, true)
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body))["code"], 200, "encerrado")
+	await Account.fetch_prices()
+	_check(not "hat_santa" in Account.exclusive, "o item sai da loja")
+	_check(not Account.owns("hat_santa"), "e continua trancado para quem não tem")
+	var claim := await _claim(key)
+	_equals(claim["code"], 200, "quem completou ainda resgata")
+	_equals(claim["data"].get("items"), ["hat_santa", "frame_lights"], "o conjunto todo")
+	_check(["hat_santa", "frame_lights"].all(func(item: String) -> bool: return item in claim["data"].get("owned", [])), "que entra nos itens dela")
+	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"look": {"hat": "hat_santa"}}))["code"], 200, "e equipa o item")
+	_equals((await _claim(key))["code"], 404, "e só uma vez")
+	await _admin.call_api(HTTPClient.METHOD_DELETE, "/api/collections/events/records/" + id, {})
+	_check((await _rows("missions")).all(func(m: Dictionary) -> bool: return m["event"] != id), "apagar o evento leva as missões")
+
+
+func _rows(collection: String) -> Array:
+	var reply: Dictionary = await _admin.call_api(HTTPClient.METHOD_GET, "/api/collections/%s/records?perPage=500" % collection, {})
+	return reply["data"].get("items", []) if reply["data"] is Dictionary else []
+
+
+func _row(collection: String, id: String) -> Dictionary:
+	var reply: Dictionary = await _admin.call_api(HTTPClient.METHOD_GET, "/api/collections/%s/records/%s" % [collection, id], {})
+	return reply["data"] if reply["data"] is Dictionary else {}
 
 
 ## O lado do app: `Account` e o `MissionsPanel`, com outra conta nova.

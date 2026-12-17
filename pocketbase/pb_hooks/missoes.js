@@ -3,6 +3,10 @@
 // os eventos e o estado já lidos, e `pocketbase/missoes.test.js` as testa no Node.
 
 const DAILY_COUNT = 3
+// Quanto tempo, depois do fim do evento, a missão completa ainda se resgata.
+const CLAIM_MS = 7 * 24 * 60 * 60 * 1000
+// Os jogos do app: o teto de uma missão de jogos diferentes.
+const GAME_COUNT = 8
 
 // FNV-1a de 32 bits: o sorteio diário sai daqui, sem guardar nada.
 function hash(text) {
@@ -29,6 +33,9 @@ function dailyPick(pool, userId, day) {
 // Missão de um jogo desligado (`paused`) sai, e no lugar de uma diária entra a
 // próxima do sorteio; as outras não mudam. A que a conta já completou (`state`)
 // fica: o prêmio é dela.
+//
+// Evento em rascunho não vale. O que acabou deixa, por `CLAIM_MS`, só as missões
+// completas que faltam resgatar.
 function liveMissions(all, events, userId, day, nowMs, state) {
   const eventKey = (m) => (events.find((e) => e.id === m.event) || {}).key
   const periodOf = (m) => (m.track === "daily" ? "d:" + day : m.track === "event" ? "e:" + eventKey(m) : "perm")
@@ -43,11 +50,14 @@ function liveMissions(all, events, userId, day, nowMs, state) {
       live.push(Object.assign({}, m, { period: "perm" }))
     }
   }
-  const open = events.filter((e) => e.starts <= nowMs && nowMs < e.ends)
+  const open = events.filter((e) => e.published !== false && e.starts <= nowMs && nowMs < e.ends + CLAIM_MS)
   for (const m of missions) {
     const event = open.find((e) => e.id === m.event)
     if (m.active && m.track === "event" && event) {
-      live.push(Object.assign({}, m, { period: "e:" + event.key, eventKey: event.key }))
+      const mission = Object.assign({}, m, { period: "e:" + event.key, eventKey: event.key })
+      if (nowMs < event.ends || (progressOf(state, mission) >= m.target && !claimedOf(state, mission))) {
+        live.push(mission)
+      }
     }
   }
   return live
@@ -97,11 +107,19 @@ function advance(state, live, game, result) {
   return done
 }
 
-// Tira do estado os períodos que não valem mais (dia passado, evento acabado).
+// Os itens que alguma missão paga agora: são os exclusivos que a loja mostra
+// trancados. O de um evento só aparece enquanto ele está no ar.
+function onOffer(missions, events, nowMs) {
+  const onAir = events.filter((e) => e.published !== false && e.starts <= nowMs && nowMs < e.ends).map((e) => e.id)
+  return missions.filter((m) => m.active && (m.track !== "event" || onAir.includes(m.event))).flatMap((m) => m.reward_items)
+}
+
+// Tira do estado os períodos que não valem mais (dia passado, evento acabado e
+// sem mais resgate).
 // Pelo calendário e não pelas missões no ar: com o jogo de um evento desligado o
 // evento fica sem missão nenhuma, e o progresso tem de estar lá quando ele voltar.
 function prune(state, events, day, nowMs) {
-  const open = events.filter((e) => e.starts <= nowMs && nowMs < e.ends).map((e) => "e:" + e.key)
+  const open = events.filter((e) => e.starts <= nowMs && nowMs < e.ends + CLAIM_MS).map((e) => "e:" + e.key)
   const keep = {}
   for (const period of ["perm", "d:" + day].concat(open)) {
     if (state[period]) {
@@ -122,7 +140,9 @@ function view(state, live) {
     target: m.target,
     title: m.title,
     reward_coins: m.reward_coins,
-    reward_item: m.reward_item,
+    reward_items: m.reward_items,
+    // O app até a 1.99.1 só conhece um item.
+    reward_item: m.reward_items[0] || "",
     progress: progressOf(state, m),
     claimed: claimedOf(state, m),
   }))
@@ -131,6 +151,7 @@ function view(state, live) {
 // Missões e eventos lidos do banco, no formato das funções de cima.
 function load(app) {
   const off = require(`${__hooks}/jogos.js`).off(app)
+  const presentes = require(`${__hooks}/presentes.js`)
   const missions = app.findAllRecords("missions").map((r) => ({
     key: r.getString("key"),
     track: r.getString("track"),
@@ -140,7 +161,7 @@ function load(app) {
     target: r.getInt("target"),
     title: r.getString("title"),
     reward_coins: r.getInt("reward_coins"),
-    reward_item: r.getString("reward_item"),
+    reward_items: presentes.kitItems(presentes.parseItems(r.getString("reward_items"))),
     active: r.getBool("active"),
     paused: r.getString("game") in off,
   }))
@@ -148,24 +169,26 @@ function load(app) {
     id: r.id,
     key: r.getString("key"),
     name: r.getString("name"),
+    published: r.getBool("published"),
     starts: r.getDateTime("starts").unix() * 1000,
     ends: r.getDateTime("ends").unix() * 1000,
   }))
   return { missions, events }
 }
 
-// O problema de uma missão salva pelo admin, ou "" se ela está certa.
-function missionProblem(m, shopItems) {
+// O problema de uma missão salva pelo admin, ou "" se ela está certa. Os ids do
+// prêmio são conferidos à parte, com `presentes.kitProblem`.
+function missionProblem(m) {
   if ((m.track === "event") !== (m.event !== "")) {
     return "Missão de evento precisa de evento, e só ela."
   }
-  if (m.reward_item !== "" && !shopItems.includes(m.reward_item)) {
-    return "reward_item não está em shop_items: " + m.reward_item
+  if (m.kind === "variety" && (m.game !== "" || m.target > GAME_COUNT)) {
+    return "Missão de jogos diferentes não tem jogo, e vai até " + GAME_COUNT + "."
   }
-  if (m.reward_coins === 0 && m.reward_item === "") {
+  if (m.reward_coins === 0 && m.reward_items.length === 0) {
     return "A missão precisa pagar moedas ou um item."
   }
   return ""
 }
 
-module.exports = { DAILY_COUNT, hash, dailyPick, liveMissions, advance, prune, view, progressOf, claimedOf, slot, load, missionProblem }
+module.exports = { DAILY_COUNT, CLAIM_MS, hash, dailyPick, liveMissions, onOffer, advance, prune, view, progressOf, claimedOf, slot, load, missionProblem }

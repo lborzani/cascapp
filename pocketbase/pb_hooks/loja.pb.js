@@ -57,11 +57,14 @@ onRecordUpdateRequest((e) => {
 // só saem por missão.
 routerAdd("GET", "/api/cascapp/shop", (e) => {
   const loja = require(`${__hooks}/loja.js`)
+  const missoes = require(`${__hooks}/missoes.js`)
   const catalog = loja.loadCatalog(e.app)
+  const data = missoes.load(e.app)
+  const onOffer = missoes.onOffer(data.missions, data.events, Date.now())
   return e.json(200, {
     items: catalog.prices,
     paid: catalog.paid,
-    exclusive: catalog.exclusive,
+    exclusive: catalog.exclusive.filter((item) => onOffer.includes(item)),
     daily: loja.DAILY,
     rewards: loja.REWARDS,
     reward_cap: loja.REWARD_CAP,
