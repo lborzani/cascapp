@@ -29,6 +29,9 @@ var _best := ""
 var _best_san := ""
 ## Vitória esperada de quem joga na posição; a régua do "ache um lance melhor".
 var _before := 50.0
+## A nota depois do melhor lance, vista pelo motor que confere; -1 até a primeira
+## conferência que precisar dela. Só a thread mexe, e `start` zera.
+var _best_after := -1.0
 ## Mate perdido pede o mate de volta; erro pede só um lance que segure.
 var _mate := false
 var _pick := Board.NO_SQUARE
@@ -79,6 +82,7 @@ func start(state: MatchState, best: String, best_san: String, before: float, mat
 	_best = best
 	_best_san = best_san
 	_before = before
+	_best_after = -1.0
 	_mate = mate
 	_misses = 0
 	_solved = false
@@ -130,7 +134,9 @@ func _move_to(square: int) -> Move:
 	for move in _moves_from(_pick):
 		if move.to_square() != square:
 			continue
-		# ponytail: promoção vira dama; sub-promoção que dá mate fica de fora.
+		if ChessRules.new().uci(move) == _best:
+			return move
+		# ponytail: promoção vira dama, ou a peça do melhor lance quando é ele (acima).
 		if found == null or move.promotion == Board.Kind.QUEEN:
 			found = move
 	return found
@@ -171,20 +177,42 @@ func _try(move: Move) -> void:
 	_checker.start(_judge.bind(after, ChessRules.new().uci(move)))
 
 
-## Na thread. Sem motor, só o lance que ele tinha apontado vale.
+## Na thread. O lance que a análise apontou vale sempre, sem nova busca: quem
+## confere pode ser outro motor, ou buscar mais raso, e recusaria o próprio lance
+## da dica. Sem motor, só ele vale.
 func _judge(after: MatchState, played: String) -> bool:
+	if played == _best:
+		return true
 	if _engine == null:
 		_engine = ServerSearch.new()
 		if not _engine.start():
 			_engine = null
 	if _engine == null:
-		return played == _best
+		return false
 	var seen := GameReview.look(_engine, ChessRules.new(), after)
 	if seen.is_empty():
-		return played == _best
+		return false
 	if _mate:
 		return GameReview.keeps_mate(seen["mate"], seen["mated"])
-	return GameReview.holds(_before, 100.0 - float(seen["score"]))
+	var score := 100.0 - float(seen["score"])
+	return GameReview.holds(_before, score) or GameReview.holds(_reference(), score)
+
+
+## A nota do melhor lance pela régua de quem confere. `_before` veio da análise:
+## se este motor acha a posição pior do que ela, nenhum lance seguraria aquela nota.
+func _reference() -> float:
+	if _best_after < 0.0:
+		var rules := ChessRules.new()
+		var after := _state.clone()
+		var best := rules.move_from_uci(after, _best)
+		if best == null:
+			return _before
+		rules.apply_move(after, best)
+		var seen := GameReview.look(_engine, rules, after)
+		if seen.is_empty():
+			return _before
+		_best_after = 100.0 - float(seen["score"])
+	return _best_after
 
 
 func _judged(solved: bool) -> void:

@@ -35,6 +35,7 @@ func _ready() -> void:
 	await _test_review()
 	await _test_review_side()
 	await _test_puzzle()
+	_check(await _test_puzzle_disagreement() == true, "desafio com motor discordando rodou até o fim")
 	await _test_match_history()
 	await _test_training_collect()
 	await _test_training_panel()
@@ -995,6 +996,52 @@ func _test_puzzle() -> void:
 	_check(not is_instance_valid(panel), "fechar no meio de tudo não trava")
 	scene.queue_free()
 	await get_tree().process_frame
+
+
+## Motor que vê sempre a mesma nota para quem tem a vez, sem mate.
+class FixedEngine extends Stockfish:
+	var wdl := [0, 1000, 0]
+
+	func search(_fen: String, _ms: int, _moves := PackedStringArray(), _nodes := 0) -> Dictionary:
+		return {"best": "(none)", "cp": 0, "mate": 0, "wdl": wdl}
+
+
+## Quem confere o desafio discorda da análise que escolheu o melhor lance: o
+## lance da dica continua valendo, e a subpromoção dele dá para jogar.
+func _test_puzzle_disagreement() -> bool:
+	print("desafio: motor que confere discorda da análise")
+	var challenge := ChallengeView.new()
+	add_child(challenge)
+	var engine := FixedEngine.new()
+	challenge._engine = engine
+	var start := ChessRules.new().initial_state()
+	for mate in [false, true]:
+		# Para o motor, qualquer lance deixa 50%; a análise dizia 90%.
+		challenge.start(start, "e2e4", "e4", 90.0, mate)
+		challenge._on_tap(_square("e2"))
+		challenge._on_tap(_square("e4"))
+		await _settle(challenge, "_checker")
+		_check(challenge._solved, "o melhor lance resolve (mate: %s)" % mate)
+
+	challenge.start(start, "e2e4", "e4", 90.0, false)
+	challenge._on_tap(_square("d2"))
+	challenge._on_tap(_square("d4"))
+	await _settle(challenge, "_checker")
+	_check(challenge._solved, "lance tão bom quanto o melhor também resolve")
+
+	var state := ChessRules.new().initial_state()
+	state.squares.fill(0)
+	state.set_piece(_square("a1"), Board.piece(Board.Side.WHITE, Board.Kind.KING))
+	state.set_piece(_square("h3"), Board.piece(Board.Side.BLACK, Board.Kind.KING))
+	state.set_piece(_square("b7"), Board.piece(Board.Side.WHITE, Board.Kind.PAWN))
+	state.meta["castle"] = 0
+	for pair in [["b7b8n", Board.Kind.KNIGHT], ["a1a2", Board.Kind.QUEEN]]:
+		challenge.start(state, pair[0], "", 50.0, false)
+		challenge._on_tap(_square("b7"))
+		_equals(challenge._move_to(_square("b8")).promotion, pair[1], "promoção com %s de melhor lance" % pair[0])
+	challenge.queue_free()
+	await get_tree().process_frame
+	return true
 
 
 ## A partida que termina vai para o histórico uma vez só, e o histórico abre a
