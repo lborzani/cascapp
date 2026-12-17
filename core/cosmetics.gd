@@ -200,6 +200,8 @@ const ITEMS := {
 	"pieces_staunton": {"slot": PIECES, "name": "Clássico", "dir": "res://assets/pieces/sets/staunton"},
 	"pieces_minimal": {"slot": PIECES, "name": "Minimalista", "dir": "res://assets/pieces/sets/minimal"},
 	"pieces_medieval": {"slot": PIECES, "name": "Medieval", "dir": "res://assets/pieces/sets/medieval"},
+	"pieces_animals": {"slot": PIECES, "name": "Bichos", "dir": "res://assets/pieces/sets/animals"},
+	"pieces_bar": {"slot": PIECES, "name": "Boteco", "dir": "res://assets/pieces/sets/bar"},
 	"finish_wood": {
 		"slot": FINISH, "name": "Madeira",
 		"white": {"body": ["#f5dcae", "#e3c28c", "#f2d6a2", "#d9b47a", "#efd09a", "#e0bd84"], "line": "#5a3a1e"},

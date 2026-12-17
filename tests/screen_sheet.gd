@@ -325,6 +325,7 @@ func _next() -> void:
 			Account.coins = 350
 			Account.prices = {
 				"pieces_staunton": 400, "pieces_minimal": 400, "pieces_medieval": 400,
+				"pieces_animals": 500, "pieces_bar": 500,
 				"finish_wood": 200, "finish_marble": 250, "finish_metal": 350,
 				"finish_neon": 300, "finish_gems": 350,
 			}
