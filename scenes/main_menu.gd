@@ -390,6 +390,7 @@ func _open_friend(id: String) -> void:
 ## A barra de abas foi para a esquerda ou voltou: a coluna da direita entra na
 ## mesma linha (`AppTabs.docked`), à direita do conteúdo, ou sai com ela.
 func _dock_aside(side: bool) -> void:
+	%AppBar.show_shortcuts(not side)
 	if not side:
 		if _aside != null:
 			_aside.queue_free()

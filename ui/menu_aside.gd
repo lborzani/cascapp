@@ -32,6 +32,8 @@ var _friends: VBoxContainer = null
 var _online: Label = null
 var _missions: VBoxContainer = null
 var _ready_count: Label = null
+## "Ver todos" dos amigos, que diz quantos pedidos de amizade esperam na gaveta.
+var _all_friends: Button = null
 ## Um resgate por vez: o botão fica apagado até o servidor responder.
 var _busy := false
 
@@ -61,6 +63,7 @@ func _ready() -> void:
 	var friends := _section("Amigos", "Ver todos", friends_pressed)
 	_online = friends[1]
 	_friends = friends[2]
+	_all_friends = friends[3]
 	column.add_child(friends[0])
 	var missions := _section("Missões de hoje", "Ver todas", missions_pressed)
 	_ready_count = missions[1]
@@ -85,7 +88,7 @@ func _on_signed_in(_now: bool) -> void:
 
 
 ## Título, um número pequeno à direita, a lista, e o botão que abre o resto.
-## Devolve `[seção, número, lista]`.
+## Devolve `[seção, número, lista, botão]`.
 func _section(title: String, more: String, more_signal: Signal) -> Array:
 	var section := VBoxContainer.new()
 	section.add_theme_constant_override("separation", AppTheme.SPACE_M)
@@ -114,7 +117,7 @@ func _section(title: String, more: String, more_signal: Signal) -> Array:
 	button.mouse_default_cursor_shape = CURSOR_POINTING_HAND
 	button.pressed.connect(func() -> void: more_signal.emit())
 	section.add_child(button)
-	return [section, count, rows]
+	return [section, count, rows, button]
 
 
 # --- amigos -------------------------------------------------------------------
@@ -122,6 +125,14 @@ func _section(title: String, more: String, more_signal: Signal) -> Array:
 
 func fill_friends() -> void:
 	_clear(_friends)
+	# Os pedidos de amizade recebidos só aparecem na gaveta. No celular a pílula
+	# "Amigos" de cima avisa com uma bolinha; aqui ela está escondida, e o aviso
+	# passa para o botão que abre a gaveta.
+	var asked := (Friends.requests.get("incoming", []) as Array).size()
+	_all_friends.text = "Ver todos"
+	if asked > 0:
+		_all_friends.text += " · %d %s" % [asked, "pedido" if asked == 1 else "pedidos"]
+	_all_friends.theme_type_variation = &"AccentButton" if asked > 0 else &"GhostButton"
 	var online := Friends.online.size()
 	_online.visible = online > 0
 	_online.text = "%d online" % online

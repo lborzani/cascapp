@@ -281,6 +281,12 @@ func _probe_game_picker() -> void:
 	_equals(menu._columns, 2, "a janela do teste é de celular, e a grade montou com duas")
 
 	_probe_aside()
+	menu._dock_aside(true)
+	_check(not menu.find_child("FriendsButton", true, false).visible, "tela larga: sem a pílula de amigos em cima")
+	_check(not menu.find_child("MissionsButton", true, false).visible, "nem o alvo das missões")
+	_check(menu.find_child("CoinsButton", true, false).visible, "as moedas ficam")
+	menu._dock_aside(false)
+	_check(menu.find_child("FriendsButton", true, false).visible, "de volta ao celular, a pílula volta")
 
 	# A estrela é um segundo alvo dentro do bloco: guarda o jogo sem abrir a folha e
 	# sem refazer a grade debaixo do dedo que acabou de tocar.
@@ -922,6 +928,12 @@ func _probe_aside() -> void:
 	_check(cards[0].find_child("Claim", true, false) != null, "a completa tem o botão de resgatar")
 	_check(cards[1].find_child("Claim", true, false) == null, "a em andamento não")
 	_equals(aside._ready_count.text, "1 pronta", "e o título conta as prontas")
+	_equals(aside._all_friends.text, "Ver todos", "sem pedido, só \"Ver todos\"")
+	var saved_requests := Friends.requests
+	Friends.requests = {"incoming": [{"id": "r1"}, {"id": "r2"}], "outgoing": []}
+	aside.fill_friends()
+	_equals(aside._all_friends.text, "Ver todos · 2 pedidos", "os pedidos recebidos vão para o botão da gaveta")
+	Friends.requests = saved_requests
 
 	Account.token = saved_token
 	Friends.list = saved_list
