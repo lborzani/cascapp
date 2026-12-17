@@ -136,6 +136,8 @@ func _players_text() -> String:
 	var seats := Game.players_of(game_id)
 	if game_id == Game.LUDO:
 		return "até %d" % seats
+	if seats == 1:
+		return "1 jogador"
 	return "%d jogadores" % seats
 
 

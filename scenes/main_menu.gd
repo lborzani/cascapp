@@ -159,11 +159,8 @@ func _fill_games() -> void:
 		_add_hint("Nenhum jogo disponível neste aparelho.")
 		return
 
-	# A sobra da divisão pelas colunas vai para uma linha de destaque em cima, com
-	# blocos maiores: a grade fecha sem buraco, e os jogos mais queridos ganham os
-	# blocos maiores. Com duas colunas e a conta ímpar, é um bloco só na largura toda.
 	_columns = grid_columns(get_viewport_rect().size)
-	var lead := ids.size() % _columns
+	var lead := featured_count(ids.size(), _columns)
 	if lead > 0:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", AppTheme.SPACE_M)
@@ -185,6 +182,19 @@ func _fill_games() -> void:
 	%GameList.add_child(grid)
 	for id in ids:
 		grid.add_child(_tile(id))
+
+
+## Quantos blocos vão para a linha de destaque em cima da grade.
+##
+## No celular, com a conta ímpar, o primeiro ocupa a largura toda: a grade de duas
+## colunas fecha sem buraco, e o jogo mais querido ganha o bloco maior.
+##
+## Na tela larga, nenhum. Um bloco só na largura toda virava uma faixa de 800 px
+## por 116, e com duas ou três sobras a linha de cima tinha blocos de três
+## larguras diferentes das de baixo. Numa grade de computador a última linha pela
+## metade é o normal, e é o que fica.
+static func featured_count(games: int, columns: int) -> int:
+	return games % columns if columns <= COLUMNS else 0
 
 
 ## Duas colunas no celular, quatro na tela larga.

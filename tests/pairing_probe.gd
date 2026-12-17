@@ -279,6 +279,9 @@ func _probe_game_picker() -> void:
 	_equals(menu.grid_columns(Vector2(600, 900)), 2, "tablet em pé: duas colunas")
 	_equals(menu.grid_columns(Vector2(1229, 768)), 4, "computador: quatro colunas")
 	_equals(menu._columns, 2, "a janela do teste é de celular, e a grade montou com duas")
+	_equals(menu.featured_count(9, 2), 1, "celular com conta ímpar: um destaque")
+	_equals(menu.featured_count(8, 2), 0, "celular com conta par: nenhum")
+	_equals(menu.featured_count(9, 4), 0, "tela larga: nenhum destaque, a última linha fica pela metade")
 
 	_probe_aside()
 	menu._dock_aside(true)
