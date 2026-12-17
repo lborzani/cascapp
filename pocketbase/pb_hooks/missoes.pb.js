@@ -29,8 +29,8 @@ routerAdd("GET", "/api/cascapp/missions", (e) => {
   const day = loja.brDay(now)
   const user = e.app.findRecordById("users", e.auth.id)
   const data = missoes.load(e.app)
-  const live = missoes.liveMissions(data.missions, data.events, user.id, day, now)
   const state = loja.jsonOf(user, "missions_state", {})
+  const live = missoes.liveMissions(data.missions, data.events, user.id, day, now, state)
   const open = data.events.filter((ev) => live.some((m) => m.eventKey === ev.key))
   return e.json(200, {
     day: day,
@@ -53,14 +53,14 @@ routerAdd("POST", "/api/cascapp/missions/claim", (e) => {
   e.app.runInTransaction((tx) => {
     const user = tx.findRecordById("users", e.auth.id)
     const data = missoes.load(tx)
-    const live = missoes.liveMissions(data.missions, data.events, user.id, day, now)
+    const state = loja.jsonOf(user, "missions_state", {})
+    const live = missoes.liveMissions(data.missions, data.events, user.id, day, now, state)
     const mission = live.find((m) => m.key === key)
     if (!mission) {
       status = 404
       reply = { message: "Missão fora do ar." }
       return
     }
-    const state = loja.jsonOf(user, "missions_state", {})
     if (missoes.claimedOf(state, mission)) {
       status = 409
       reply = { message: "Missão já resgatada." }
@@ -72,7 +72,7 @@ routerAdd("POST", "/api/cascapp/missions/claim", (e) => {
       return
     }
     missoes.slot(state, mission.period).c.push(key)
-    user.set("missions_state", missoes.prune(state, live))
+    user.set("missions_state", missoes.prune(state, data.events, day, now))
     user.set("coins", user.getInt("coins") + mission.reward_coins)
     const owned = loja.jsonOf(user, "owned", [])
     if (mission.reward_item !== "" && !owned.includes(mission.reward_item)) {

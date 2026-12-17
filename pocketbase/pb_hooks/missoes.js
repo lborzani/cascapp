@@ -25,7 +25,14 @@ function dailyPick(pool, userId, day) {
 
 // As missões valendo agora para a conta, cada uma com o período em que conta
 // (`d:<dia>`, `perm` ou `e:<evento>`) e, se for de evento, o evento.
-function liveMissions(missions, events, userId, day, nowMs) {
+//
+// Missão de um jogo desligado (`paused`) sai, e no lugar de uma diária entra a
+// próxima do sorteio; as outras não mudam. A que a conta já completou (`state`)
+// fica: o prêmio é dela.
+function liveMissions(all, events, userId, day, nowMs, state) {
+  const eventKey = (m) => (events.find((e) => e.id === m.event) || {}).key
+  const periodOf = (m) => (m.track === "daily" ? "d:" + day : m.track === "event" ? "e:" + eventKey(m) : "perm")
+  const missions = all.filter((m) => !m.paused || progressOf(state, { key: m.key, period: periodOf(m) }) >= m.target)
   const live = []
   const daily = missions.filter((m) => m.active && m.track === "daily")
   for (const m of dailyPick(daily, userId, day)) {
@@ -91,15 +98,15 @@ function advance(state, live, game, result) {
 }
 
 // Tira do estado os períodos que não valem mais (dia passado, evento acabado).
-function prune(state, live) {
+// Pelo calendário e não pelas missões no ar: com o jogo de um evento desligado o
+// evento fica sem missão nenhuma, e o progresso tem de estar lá quando ele voltar.
+function prune(state, events, day, nowMs) {
+  const open = events.filter((e) => e.starts <= nowMs && nowMs < e.ends).map((e) => "e:" + e.key)
   const keep = {}
-  for (const m of live) {
-    if (state[m.period]) {
-      keep[m.period] = state[m.period]
+  for (const period of ["perm", "d:" + day].concat(open)) {
+    if (state[period]) {
+      keep[period] = state[period]
     }
-  }
-  if (state.perm) {
-    keep.perm = state.perm
   }
   return keep
 }
@@ -123,6 +130,7 @@ function view(state, live) {
 
 // Missões e eventos lidos do banco, no formato das funções de cima.
 function load(app) {
+  const off = require(`${__hooks}/jogos.js`).off(app)
   const missions = app.findAllRecords("missions").map((r) => ({
     key: r.getString("key"),
     track: r.getString("track"),
@@ -134,6 +142,7 @@ function load(app) {
     reward_coins: r.getInt("reward_coins"),
     reward_item: r.getString("reward_item"),
     active: r.getBool("active"),
+    paused: r.getString("game") in off,
   }))
   const events = app.findAllRecords("events").map((r) => ({
     id: r.id,

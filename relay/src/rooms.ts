@@ -69,6 +69,11 @@ export interface Room<S extends OpenState> {
   readonly queue: QueueEntry<S>[];
   /** Última troca pela fila, ou 0. Ver `SWAP_COOLDOWN_MS`. */
   swappedAt: number;
+  /**
+   * A partida começou: a mesa encheu, ou quem abriu mandou o `welcome` para
+   * jogar com bots nas cadeiras vazias. Ver `waitingForOff`.
+   */
+  started: boolean;
   readonly createdAt: number;
   /**
    * Momento em que a sala ficou sem ninguém. `null` enquanto houver alguém.
@@ -90,7 +95,8 @@ export type SeatOutcome<S extends OpenState> =
   | {
       ok: false;
       reason: 'room_taken' | 'room_not_found' | 'room_full' | 'bad_seats' | 'too_many_rooms';
-    };
+    }
+  | { ok: false; reason: 'game_off'; game: string };
 
 export type WatchOutcome<S extends OpenState> =
   | { ok: true; room: Room<S> }
@@ -150,7 +156,9 @@ export class RoomRegistry<S extends OpenState> {
      */
     private readonly roomLimit: number,
     private readonly now: () => number = Date.now,
-    private readonly newKey: () => string = () => randomUUID().slice(0, 8)
+    private readonly newKey: () => string = () => randomUUID().slice(0, 8),
+    /** O jogo está desligado no painel. Ver `games.ts`. */
+    private readonly gameOff: (game: string) => boolean = () => false
   ) {}
 
   get size(): number {
@@ -201,6 +209,9 @@ export class RoomRegistry<S extends OpenState> {
     if (this.rooms.size >= this.roomLimit) {
       return { ok: false, reason: 'too_many_rooms' };
     }
+    if (this.gameOff(game)) {
+      return { ok: false, reason: 'game_off', game };
+    }
     const room: Room<S> = {
       code,
       game,
@@ -213,6 +224,7 @@ export class RoomRegistry<S extends OpenState> {
       watchers: new Set<S>(),
       queue: [],
       swappedAt: 0,
+      started: false,
       createdAt: this.now(),
       emptySince: null,
     };
@@ -233,6 +245,7 @@ export class RoomRegistry<S extends OpenState> {
     const open: Room<S>[] = [];
     for (const room of this.rooms.values()) {
       if (!room.listed) continue;
+      if (!room.started && this.gameOff(room.game)) continue;
       const taken = occupied(room);
       if (taken === 0 || taken >= room.capacity) continue;
       open.push(room);
@@ -357,6 +370,10 @@ export class RoomRegistry<S extends OpenState> {
         return this.take(room, seat, socket);
       }
     }
+    // A partida que já começou segue até o fim, inclusive com quem volta sem a chave.
+    if (!room.started && this.gameOff(room.game)) {
+      return { ok: false, reason: 'game_off', game: room.game };
+    }
     // O assento 0 por último. Livre, ele quase sempre é de quem abriu e está
     // voltando de uma queda; sentado nele, quem chega ficava sozinho na sala, e a
     // volta de quem abriu dava `room_taken`.
@@ -381,6 +398,7 @@ export class RoomRegistry<S extends OpenState> {
     const previous = room.seats[seat] ?? null;
     room.seats[seat] = socket;
     room.emptySince = null;
+    if (occupied(room) >= room.capacity) room.started = true;
     return {
       ok: true,
       room,
@@ -399,6 +417,14 @@ export class RoomRegistry<S extends OpenState> {
       room.emptySince = this.now();
     }
     return peersOf(room, seat);
+  }
+
+  /**
+   * Salas que ainda esperam jogador num jogo que foi desligado: ninguém mais
+   * entra nelas, e quem abriu ficaria olhando para um código que não serve.
+   */
+  waitingForOff(): Room<S>[] {
+    return [...this.rooms.values()].filter((room) => !room.started && this.gameOff(room.game));
   }
 
   /** Salas vencidas, já removidas do registro. O chamador fecha os sockets. */

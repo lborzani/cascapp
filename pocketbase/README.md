@@ -159,6 +159,20 @@ apontando para ele e, se pagarem item novo, o item em `shop_items` com
 
 Teste: `node --test pocketbase/missoes.test.js` e `tests/missions_probe.tscn`.
 
+### Jogos no ar
+
+A coleção `games` (`pb_migrations/1765700000_jogos_no_ar.js`) liga e desliga cada
+jogo sem publicar versão: `key`, `enabled`, `message` (o recado, até 140) e
+`since`, que o hook grava ao mudar de estado. Jogo sem registro está no ar.
+
+- `GET /api/cascapp/games`, aberta: `{off: {<jogo>: <recado>}}`, só os desligados.
+- O relay lê a rota a cada 30 s (`relay/src/games.ts`). Recusa sala nova e quem
+  chega numa que ainda esperava jogador, com o erro `game_off`, e desfaz essas
+  salas. Partida que já começou segue até o fim, com reconexão. Sem resposta do
+  PocketBase, vale a última lista.
+- Missão do jogo desligado sai da lista, menos a já completada. No lugar de uma
+  diária entra a próxima do sorteio; as outras não mudam.
+
 ### Presentes
 
 Só entre amigos (`pb_migrations/1764200000_presentes.js`, rotas em
