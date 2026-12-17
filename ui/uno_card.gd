@@ -72,7 +72,8 @@ const SHADOW := Color(0, 0, 0, 0.45)
 ## monte saem nele. Vazio é o de sempre. As quatro cores de jogo nunca mudam: o
 ## baralho troca a moldura (`paper`), o verso (`back`, `spot`, `back_pattern`) e
 ## um desenho discreto na face (`face`), nada que pese na leitura da carta. Com
-## `accent`, os desenhos saem nessa cor (o ouro dos testadores).
+## `accent`, os desenhos saem nessa cor (o ouro dos testadores). Com `emblem`, o
+## verso troca a mancha por um desenho (o pinheiro do Natal).
 static var deck := {}
 ## O baralho de sempre, dito às claras: `skin` vazio cai no `deck` de quem olha,
 ## e a mão de quem não tem baralho da loja tem de sair no padrão, não no meu.
@@ -212,7 +213,10 @@ static func draw_back(
 	_pattern(canvas, str(chosen.get("back_pattern", "")), height, _fade(accent, opacity), 0)
 	# Escuro com a mancha coral no meio: nenhuma carta de frente é assim, então
 	# a mão de um adversário não parece uma mão de cartas vermelhas.
-	_disc(canvas, OVAL_TEX, Vector2(height * ASPECT * 0.30, height * 0.27), _fade(spot, opacity))
+	if chosen.get("emblem", "") == "tree":
+		_tree(canvas, height, _fade(spot, opacity), opacity)
+	else:
+		_disc(canvas, OVAL_TEX, Vector2(height * ASPECT * 0.30, height * 0.27), _fade(spot, opacity))
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -280,11 +284,48 @@ static func _pattern(canvas: CanvasItem, kind: String, height: float, ink: Color
 				if from < to:
 					canvas.draw_line(Vector2(from, from - d), Vector2(to, to - d), ink, maxf(1.0, height * 0.02), true)
 				d += gap
+		"snow":
+			# Pelas beiradas: o meio é do número (ou do pinheiro, no verso).
+			for spot: Vector3 in [
+				Vector3(0.62, -0.72, 0.062), Vector3(-0.62, 0.72, 0.068), Vector3(0.74, 0.02, 0.04),
+				Vector3(-0.76, -0.1, 0.04), Vector3(-0.05, 0.86, 0.036), Vector3(0.02, -0.86, 0.036),
+			]:
+				_flake(canvas, Vector2(spot.x, spot.y) * half, height * spot.z, ink, maxf(1.0, height * 0.009))
 		"rays":
 			for i in 12:
 				var angle := TAU * i / 12.0
 				var reach := minf(half.x / maxf(absf(cos(angle)), 0.01), half.y / maxf(absf(sin(angle)), 0.01))
 				canvas.draw_line(Vector2.ZERO, Vector2(cos(angle), sin(angle)) * reach, ink, maxf(1.0, height * 0.018), true)
+
+
+## O pinheiro do baralho de Natal, no lugar da mancha do verso.
+static func _tree(canvas: CanvasItem, height: float, ink: Color, opacity: float) -> void:
+	var unit := height * 0.0078
+	fill(canvas, PackedVector2Array([Vector2(-5, 33) * unit, Vector2(5, 33) * unit, Vector2(5, 43) * unit, Vector2(-5, 43) * unit]), Color("8a5630", opacity))
+	var points := PackedVector2Array()
+	for at: Vector2 in [
+		Vector2(0, -30), Vector2(17, -8), Vector2(9, -8), Vector2(23, 12), Vector2(11, 12), Vector2(28, 34),
+		Vector2(-28, 34), Vector2(-11, 12), Vector2(-23, 12), Vector2(-9, -8), Vector2(-17, -8),
+	]:
+		points.append(at * unit)
+	fill(canvas, points, ink)
+	for ball: Array in [[Vector2(-7, 6), "ff5c6e"], [Vector2(8, 20), "ffc83d"], [Vector2(-11, 26), "6fd0ff"]]:
+		canvas.draw_circle(ball[0] * unit, 3.2 * unit, Color(ball[1], opacity), true, -1.0, true)
+	var star := PackedVector2Array()
+	for i in 10:
+		star.append(Vector2(0, -31) * unit + Vector2.from_angle(-PI / 2 + i * PI / 5) * unit * (9.0 if i % 2 == 0 else 4.2))
+	fill(canvas, star, Color("ffc83d", opacity))
+
+
+## Um floco de neve de seis braços, num desenho só.
+static func _flake(canvas: CanvasItem, at: Vector2, reach: float, ink: Color, width: float) -> void:
+	var points := PackedVector2Array()
+	for i in 6:
+		var arm := Vector2.from_angle(i * PI / 3 + PI / 6) * reach
+		points.append_array([at, at + arm])
+		for side: float in [-0.5, 0.5]:
+			points.append_array([at + arm * 0.6, at + arm * 0.6 + arm.rotated(side) * 0.36])
+	canvas.draw_multiline(points, ink, width, true)
 
 
 static func _body_color(card_code: int) -> Color:

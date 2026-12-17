@@ -10,10 +10,11 @@ extends Control
 ## (`rounded`), e o recorte do `StyleBoxFlat` sai suavizado. O degradê é feito de
 ## cores por vértice e os desenhos com `antialiased`, para nada sair serrilhado.
 ##
-## Quatro se mexem: as estrelas da noite piscam, as ondas andam, a aurora ondula e
-## o céu dos pioneiros tem nebulosas, constelações com pulsos e estrelas cadentes.
+## Cinco se mexem: as estrelas da noite piscam, as ondas andam, a aurora ondula e
+## o céu dos pioneiros tem nebulosas, constelações com pulsos e estrelas cadentes;
+## na vila nevada do Natal a neve cai e o trenó passa pela lua.
 
-const ANIMATED := ["stars", "waves", "aurora", "pioneer"]
+const ANIMATED := ["stars", "waves", "aurora", "pioneer", "village"]
 ## Quantos segundos cada constelação fica na capa deitada do céu dos pioneiros.
 const CYCLE := 6.0
 
@@ -89,6 +90,7 @@ const CARD_SHADE := 0.38
 
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
+	clip_contents = true  # o trenó e os pinheiros da vila passam da borda
 	set_process(animated(Cosmetics.item_of(look, Cosmetics.BANNER)))
 
 
@@ -241,6 +243,8 @@ static func _pattern(canvas: CanvasItem, rect: Rect2, pattern: String, time: flo
 				canvas.draw_polyline(points, Color(colour, 0.35), sky * 0.03, true)
 		"pioneer":
 			_pioneer(canvas, rect, rng, time)
+		"village":
+			_village(canvas, rect, rng, time)
 
 
 ## O degradê redondo das nebulosas: branco no meio, transparente na borda.
@@ -353,3 +357,103 @@ static func _constellation(
 		var halo := radius * 2.6 * glow
 		canvas.draw_texture_rect(_glow(), Rect2(stars[i] - Vector2.ONE * halo, Vector2.ONE * halo * 2.0), false, Color(ProfileStyle.pioneer_color(float(i) / stars.size()), 0.3 * alpha))
 		canvas.draw_circle(stars[i], radius * (0.8 + 0.2 * glow), Color(core, alpha), true, -1.0, true)
+
+
+## A vila nevada do Natal: a lua com o trenó passando na frente, dois morros com
+## pinheiros, uma casa de janelas acesas e a neve caindo. Em pé o chão fica na
+## base da tela e a lua no alto; deitada (cartão, loja), tudo na altura dela.
+static func _village(canvas: CanvasItem, rect: Rect2, rng: RandomNumberGenerator, time: float) -> void:
+	var w := rect.size.x
+	var h := rect.size.y
+	var tall := h > w * 1.1
+	var unit := w / 336.0 if tall else h / 190.0
+	var ground := rect.position.y + h * (0.8 if tall else 0.88)
+	var x0 := rect.position.x
+	for i in clampi(int(rect.get_area() / 2600.0), 12, 60):
+		var star := rect.position + Vector2(rng.randf() * w, rng.randf() * h * 0.55)
+		canvas.draw_circle(star, rng.randf_range(0.5, 1.4) * maxf(unit, 0.6), Color(1, 1, 1, 0.65))
+
+	var moon := rect.position + (Vector2(w * 0.72, h * 0.17) if tall else Vector2(w * 0.76, h * 0.36))
+	var moon_radius := w * 0.15 if tall else h * 0.2
+	canvas.draw_circle(moon, moon_radius * 1.5, Color("fff3c9", 0.12), true, -1.0, true)
+	canvas.draw_circle(moon, moon_radius, Color("fff3c9"), true, -1.0, true)
+	# O trenó cruza o céu inteiro em 18 s; no instante zero ele está na lua, que é
+	# o que a amostra parada mostra.
+	var moon_at := ((moon.x - x0) / w + 0.3) / 1.6
+	var along := fposmod(time / 18.0 + moon_at, 1.0)
+	var arc := (along - moon_at) * 1.6
+	_sleigh(canvas, Transform2D(-0.16 + arc * 0.3, Vector2.ONE * unit * 0.82, 0.0, Vector2(x0 + w * (along * 1.6 - 0.3), moon.y + arc * arc * h * 0.12)))
+
+	_hill(canvas, rect, ground - 22.0 * unit, 15.0 * unit, 0.6, Color("a9c1ee"))
+	for pine: Vector2 in [Vector2(0.06, 50), Vector2(0.2, 40), Vector2(0.38, 46), Vector2(0.8, 38), Vector2(0.9, 54), Vector2(0.98, 42)]:
+		_pine(canvas, Vector2(x0 + w * pine.x, ground + 2.0 * unit), pine.y * unit, Color("1f5a58"))
+	_hill(canvas, rect, ground + 1.0 * unit, 8.0 * unit, 2.6, Color("e6effc"))
+	_house(canvas, Vector2(x0 + w * (0.64 if tall else 0.56), ground + 8.0 * unit), unit)
+	var front := rect.position.y + h * (0.93 if tall else 0.97)
+	for pine: Vector2 in [Vector2(0.1, 96), Vector2(0.28, 62), Vector2(0.95, 104)]:
+		_pine(canvas, Vector2(x0 + w * pine.x, front), pine.y * unit, Color("176049"))
+
+	for i in clampi(int(rect.get_area() / 2200.0), 18, 90):
+		var fall := rng.randf_range(16.0, 34.0) * maxf(unit, 0.5)
+		var sway := sin(time * rng.randf_range(0.5, 1.1) + i) * 7.0 * unit
+		var spot := Vector2(fposmod(rng.randf() * w + sway, w), fposmod(rng.randf() * h + time * fall, h))
+		canvas.draw_circle(rect.position + spot, rng.randf_range(1.2, 2.6) * maxf(unit, 0.55), Color(1, 1, 1, rng.randf_range(0.5, 0.95)), true, -1.0, true)
+
+
+## Um morro de neve: da linha ondulada em `top` até a base da capa.
+static func _hill(canvas: CanvasItem, rect: Rect2, top: float, swell: float, phase: float, color: Color) -> void:
+	var points := PackedVector2Array()
+	for step in 25:
+		points.append(Vector2(rect.position.x + rect.size.x * step / 24.0, top + sin(step / 24.0 * TAU * 0.9 + phase) * swell))
+	canvas.draw_polyline(points, color, 1.5, true)
+	points.append_array([rect.end, Vector2(rect.position.x, rect.end.y)])
+	canvas.draw_colored_polygon(points, color)
+
+
+## Um pinheiro de três andares com neve no alto de cada um; `foot` é a base.
+static func _pine(canvas: CanvasItem, foot: Vector2, height: float, color: Color) -> void:
+	var half := height * 0.36
+	for tier: Vector3 in [Vector3(0.46, 1.0, 1.0), Vector3(0.22, 0.7, 0.8), Vector3(0.0, 0.42, 0.6)]:
+		var tip := foot + Vector2(0, height * (tier.x - 1.0))
+		var drop := height * (tier.y - tier.x)
+		var side := half * tier.z
+		UnoCardArt.fill(canvas, PackedVector2Array([tip, tip + Vector2(side, drop), tip + Vector2(0, drop * 1.12), tip + Vector2(-side, drop)]), color)
+		UnoCardArt.fill(canvas, PackedVector2Array([
+			tip, tip + Vector2(side, drop) * 0.46, tip + Vector2(side * 0.14, drop * 0.36), tip + Vector2(0, drop * 0.5),
+			tip + Vector2(-side * 0.16, drop * 0.36), tip + Vector2(-side, drop) * 0.46,
+		]), Color("eaf4ff"))
+
+
+static func _house(canvas: CanvasItem, foot: Vector2, unit: float) -> void:
+	var wall := Color("5a2a33")
+	canvas.draw_circle(foot + Vector2(-2, -14) * unit, 26.0 * unit, Color("ffd977", 0.14), true, -1.0, true)
+	canvas.draw_rect(Rect2(foot + Vector2(8, -50) * unit, Vector2(9, 22) * unit), wall)
+	canvas.draw_rect(Rect2(foot + Vector2(-22, -27) * unit, Vector2(44, 27) * unit), wall)
+	UnoCardArt.fill(canvas, PackedVector2Array([foot + Vector2(-30, -24) * unit, foot + Vector2(0, -50) * unit, foot + Vector2(30, -24) * unit]), Color("eaf4ff"))
+	canvas.draw_rect(Rect2(foot + Vector2(-15, -19) * unit, Vector2(10, 10) * unit), Color("ffd977"))
+	canvas.draw_rect(Rect2(foot + Vector2(5, -19) * unit, Vector2(10, 19) * unit), Color("ffb94a"))
+
+
+## O trenó com três renas, em silhueta, no espaço de `at` (o meio dele na origem).
+static func _sleigh(canvas: CanvasItem, at: Transform2D) -> void:
+	var ink := Color("0d1233")
+	var width := maxf(1.0, at.get_scale().x * 2.0)
+	var shapes := [
+		[Vector2(-58, -10), Vector2(-54, 1), Vector2(-44, 6), Vector2(-22, 6), Vector2(-15, 1), Vector2(-14, -8), Vector2(-20, -5), Vector2(-34, -3), Vector2(-46, -5), Vector2(-50, -14)],
+		[Vector2(-40, -2), Vector2(-39, -10), Vector2(-32, -12), Vector2(-26, -9), Vector2(-25, -2)],
+		[Vector2(-38, -15), Vector2(-30, -25), Vector2(-26, -15)],
+	]
+	var lines := [Vector2(-62, 11), Vector2(-18, 11), Vector2(-18, 11), Vector2(-10, 5), Vector2(-16, -4), Vector2(70, -3)]
+	for x: float in [8.0, 36.0, 64.0]:
+		var deer := []
+		for point: Vector2 in [
+			Vector2(-9, 0), Vector2(0, -3), Vector2(8, -1), Vector2(13, -9), Vector2(17, -8), Vector2(13, 1), Vector2(9, 4),
+			Vector2(12, 12), Vector2(9, 12), Vector2(5, 5), Vector2(-5, 5), Vector2(-10, 12), Vector2(-13, 12), Vector2(-9, 4),
+		]:
+			deer.append(point + Vector2(x, 0))
+		shapes.append(deer)
+		lines.append_array([Vector2(x + 13, -9), Vector2(x + 11, -16), Vector2(x + 13, -9), Vector2(x + 17, -15)])
+	for shape: Array in shapes:
+		UnoCardArt.fill(canvas, at * PackedVector2Array(shape), ink)
+	canvas.draw_circle(at * Vector2(-32, -13), 5.5 * at.get_scale().x, ink, true, -1.0, true)
+	canvas.draw_multiline(at * PackedVector2Array(lines), ink, width, true)

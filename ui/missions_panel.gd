@@ -19,6 +19,14 @@ var _sheet: BottomSheet = null
 const DAILY := "daily"
 const PERM := "perm"
 const EVENT := "event"
+## Quanto tempo a missão completa de um evento ainda se resgata depois do fim
+## (`CLAIM_MS` em `pocketbase/pb_hooks/missoes.js`).
+const CLAIM_SECONDS := 7 * 86400
+## O lado da amostra de cada item do prêmio.
+const PRIZE := 72.0
+
+## A chave do evento cuja aba abre primeiro; vazia, Hoje.
+var first_event := ""
 
 var _note: Label = null
 var _rows: VBoxContainer = null
@@ -154,13 +162,21 @@ static func describe(mission: Dictionary) -> String:
 			return ("Termine 1 partida%s" % where) if target == 1 else ("Termine %d partidas%s" % [target, where])
 
 
-## O prêmio em palavras: "+30 moedas", "Título Veterano" ou os dois.
+## Os itens que a missão paga. O servidor de antes da 1.99.2 mandava um só.
+static func rewards(mission: Dictionary) -> Array[String]:
+	var items: Array[String] = []
+	for item: Variant in mission.get("reward_items", [mission.get("reward_item", "")]):
+		if not str(item).is_empty():
+			items.append(str(item))
+	return items
+
+
+## O prêmio em palavras: "+30 moedas", "Título Veterano" ou tudo junto.
 static func prize_text(mission: Dictionary) -> String:
 	var parts := PackedStringArray()
-	var item := str(mission.get("reward_item", ""))
-	if not item.is_empty():
-		var kind := "Título" if Cosmetics.ITEMS.get(item, {}).get("slot", "") == Cosmetics.TITLE else "Item"
-		parts.append("%s %s" % [kind, Cosmetics.name_of(item)])
+	for item in rewards(mission):
+		# O evento pode pagar item de uma versão mais nova que esta.
+		parts.append(Cosmetics.label_of(item) if Cosmetics.ITEMS.has(item) else "Item da versão nova do app")
 	var coins := int(mission.get("reward_coins", 0))
 	if coins > 0:
 		parts.append("+%d moedas" % coins)
@@ -172,6 +188,10 @@ func _fill() -> void:
 	if tabs != _shown_tabs:
 		_shown_tabs = tabs
 		_tab = mini(_tab, tabs.size() - 1)
+		for i in tabs.size():
+			if tabs[i][0] == EVENT and tabs[i][1] == first_event:
+				_tab = i
+				first_event = ""  # só na primeira vez: depois, vale a aba que a pessoa escolheu
 		var labels := PackedStringArray()
 		for tab: Array in tabs:
 			labels.append(tab[2])
@@ -189,7 +209,7 @@ func _fill() -> void:
 	elif tab[0] == PERM:
 		_note.text = "Não zeram nunca, e pagam itens que não se compram na loja."
 	else:
-		_note.text = "Só até %s." % _ends_text(tab[1])
+		_note.text = _event_note(tab[1])
 	for child in _rows.get_children():
 		_rows.remove_child(child)
 		child.queue_free()
@@ -200,12 +220,20 @@ func _fill() -> void:
 		_rows.add_child(_card(mission))
 
 
-func _ends_text(event_key: String) -> String:
+func _event_note(event_key: String) -> String:
 	for event: Dictionary in Account.events:
 		if event.get("key") == event_key:
-			var ends := Time.get_datetime_dict_from_unix_time(int(event.get("ends", 0)) - 3 * 3600)
-			return "%02d/%02d, %02d:%02d" % [ends["day"], ends["month"], ends["hour"], ends["minute"]]
-	return "o fim do evento"
+			var ends := int(event.get("ends", 0))
+			if Time.get_unix_time_from_system() >= ends:
+				return "O evento acabou. Resgate os seus prêmios até %s." % when(ends + CLAIM_SECONDS)
+			return "Só até %s." % when(ends)
+	return ""
+
+
+## Dia e hora de Brasília: "03/01, 23:59".
+static func when(unix: int) -> String:
+	var at := Time.get_datetime_dict_from_unix_time(unix - 3 * 3600)
+	return "%02d/%02d, %02d:%02d" % [at["day"], at["month"], at["hour"], at["minute"]]
 
 
 ## Uma missão: o texto, a barra, o prêmio e o botão.
@@ -235,6 +263,15 @@ func _card(mission: Dictionary) -> Control:
 	var complete := progress >= target
 	column.add_child(_bar(float(progress) / target, complete))
 
+	var art := HFlowContainer.new()
+	art.add_theme_constant_override("h_separation", 8)
+	art.add_theme_constant_override("v_separation", 8)
+	for item in rewards(mission):
+		if Cosmetics.ITEMS.has(item):
+			art.add_child(ShopPanel.swatch(Cosmetics.ITEMS[item]["slot"], item, PRIZE))
+	if art.get_child_count() > 0:
+		column.add_child(art)
+
 	var bottom := HBoxContainer.new()
 	bottom.add_theme_constant_override("separation", 10)
 	column.add_child(bottom)
@@ -243,11 +280,12 @@ func _card(mission: Dictionary) -> Control:
 	words.add_theme_constant_override("separation", 0)
 	bottom.add_child(words)
 	var count := Label.new()
-	count.text = "%d de %d" % [progress, target]
+	count.text = "Resgatada" if claimed else "%d de %d" % [progress, target]
 	count.theme_type_variation = &"Hint"
 	words.add_child(count)
 	var prize := Label.new()
 	prize.text = prize_text(mission)
+	prize.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	prize.add_theme_color_override("font_color", AppTheme.ACCENT)
 	prize.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
 	words.add_child(prize)
@@ -256,8 +294,13 @@ func _card(mission: Dictionary) -> Control:
 	action.custom_minimum_size = Vector2(120, 44)
 	action.focus_mode = FOCUS_NONE
 	action.size_flags_vertical = SIZE_SHRINK_CENTER
-	if claimed:
-		action.text = "Resgatada"
+	# Resgatada com item que ainda não está em uso: o botão veste, como no presente.
+	var changes := GiftsPanel.wearable({"items": rewards(mission)}) if claimed and not rewards(mission).is_empty() else {}
+	if not changes.is_empty():
+		action.text = "Usar tudo" if changes.size() > 1 else "Usar"
+		action.theme_type_variation = &"GhostButton"
+	elif claimed:
+		action.text = "Em uso" if not rewards(mission).is_empty() else "Resgatada"
 		action.disabled = true
 		action.theme_type_variation = &"GhostButton"
 	elif complete:
@@ -268,7 +311,7 @@ func _card(mission: Dictionary) -> Control:
 		action.disabled = true
 		action.theme_type_variation = &"GhostButton"
 	action.disabled = action.disabled or _busy
-	action.pressed.connect(_claim.bind(mission))
+	action.pressed.connect(_use.bind(changes) if not changes.is_empty() else _claim.bind(mission))
 	bottom.add_child(action)
 	return card
 
@@ -304,4 +347,17 @@ func _claim(mission: Dictionary) -> void:
 			_toast.show_message("Essa missão não está pronta para resgatar.", Banner.Kind.ALERT)
 		_:
 			_toast.show_message("Não deu para resgatar agora. Tente de novo.", Banner.Kind.DANGER)
+	_fill()
+
+
+func _use(changes: Dictionary) -> void:
+	Sound.play(Sound.Cue.TAP)
+	_busy = true
+	_fill()
+	var ok := await Account.equip_all(changes)
+	_busy = false
+	if not is_inside_tree():
+		return
+	if not ok:
+		_toast.show_message("Não deu para trocar agora. Tente de novo.", Banner.Kind.DANGER)
 	_fill()

@@ -363,7 +363,7 @@ func _next() -> void:
 			# Uma de cada estado: em andamento, pronta, resgatada; e um evento no ar.
 			Account.token = "print"
 			Account.coins = 350
-			Account.events = [{"key": "natal", "name": "Natal no Boteco", "ends": 1798772400}]
+			Account.events = [{"key": "natal", "name": "Natal no Rolê", "ends": 1799031540}]
 			Account.missions = [
 				{"key": "d_win2", "track": "daily", "event": "", "kind": "win", "game": "", "target": 2, "title": "", "reward_coins": 40, "reward_item": "", "progress": 1, "claimed": false},
 				{"key": "d_pool", "track": "daily", "event": "", "kind": "play", "game": "pool", "target": 2, "title": "", "reward_coins": 30, "reward_item": "", "progress": 2, "claimed": false},
@@ -372,6 +372,8 @@ func _next() -> void:
 				{"key": "p_champion", "track": "perm", "event": "", "kind": "win", "game": "", "target": 50, "title": "", "reward_coins": 0, "reward_item": "title_champion", "progress": 50, "claimed": false},
 				{"key": "p_explorer", "track": "perm", "event": "", "kind": "variety", "game": "", "target": 8, "title": "", "reward_coins": 0, "reward_item": "title_explorer", "progress": 8, "claimed": true},
 				{"key": "e_natal_uno", "track": "event", "event": "natal", "kind": "win", "game": "uno", "target": 5, "title": "Ganhe 5 de Uno na ceia", "reward_coins": 100, "reward_item": "", "progress": 3, "claimed": false},
+				{"key": "e_natal_kit", "track": "event", "event": "natal", "kind": "variety", "game": "", "target": 6, "title": "", "reward_coins": 200, "reward_items": ["hat_santa", "banner_village", "name_frost"], "progress": 6, "claimed": false},
+				{"key": "e_natal_chess", "track": "event", "event": "natal", "kind": "play", "game": "chess", "target": 5, "title": "", "reward_coins": 50, "reward_items": ["pieces_christmas"], "progress": 5, "claimed": true},
 			]
 		"18l_presentes", "18m_presentes_aberto", "18n_presentear", "18r_loja_item", "18s_loja_item_faltam":
 			Account.token = "print"

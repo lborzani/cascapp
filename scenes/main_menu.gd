@@ -63,9 +63,13 @@ func _ready() -> void:
 	%AppBar.action_pressed.connect(_open_settings)
 	%AppBar.friends_pressed.connect(_open_friends)
 	%AppBar.coins_pressed.connect(_open_shop)
-	%AppBar.missions_pressed.connect(_open_missions)
+	%AppBar.missions_pressed.connect(_open_missions.bind(""))
 	%AppBar.set_missions_ready(Account.missions_ready())
 	Account.missions_changed.connect(func() -> void: %AppBar.set_missions_ready(Account.missions_ready()))
+	Account.missions_changed.connect(_show_events)
+	_show_events()
+	# Quem volta de uma partida andou nas missões, e o evento pode ter começado.
+	Account.fetch_missions()
 	%AppBar.set_coins(Account.coins)
 	Account.wallet_changed.connect(func() -> void: %AppBar.set_coins(Account.coins))
 	# Foto trocada na aba Você, ou baixada da conta depois de reinstalar.
@@ -324,11 +328,27 @@ func open_chat(friend: String) -> void:
 		drawer.open_chat(friend)
 
 
-## As missões da aba Você, aqui numa folha que sobe por cima desta tela.
-func _open_missions() -> void:
+## Um cartão por evento, acima dos jogos e abaixo da partida guardada.
+func _show_events() -> void:
+	for child in %Content.get_children():
+		if child is EventCard:
+			%Content.remove_child(child)
+			child.queue_free()
+	for event: Dictionary in Account.events:
+		var card := EventCard.new()
+		card.event = event
+		card.pressed.connect(_open_missions.bind(str(event.get("key", ""))))
+		%Content.add_child(card)
+		%Content.move_child(card, %CatalogTitle.get_parent().get_index())
+
+
+## As missões da aba Você, aqui numa folha que sobe por cima desta tela. Com
+## `event_key`, já na aba daquele evento.
+func _open_missions(event_key := "") -> void:
 	Sound.play(Sound.Cue.TAP)
 	_missions = MissionsPanel.new()
 	_missions.sheet = true
+	_missions.first_event = event_key
 	add_child(_missions)
 
 

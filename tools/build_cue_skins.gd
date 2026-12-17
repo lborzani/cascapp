@@ -30,7 +30,7 @@ const METAL := 0.15
 
 func _init() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT))
-	for name: String in ["default", "ebony", "carbon", "flames", "neon", "gold", "pioneer"]:
+	for name: String in ["default", "ebony", "carbon", "flames", "neon", "gold", "pioneer", "candy"]:
 		var image := Image.create_empty(WIDTH, HEIGHT, false, Image.FORMAT_RGBA8)
 		var paint: Callable = Callable(self, "_" + name)
 		for y in HEIGHT:
@@ -208,6 +208,26 @@ func _pioneer(u: float, v: float) -> Color:
 		if (at - star).length() < 0.06:
 			return Color("fff1c4")
 	return gold if _star(u * 140.0, v * 14.0) else night
+
+
+## Bengala doce: listras vermelhas e verdes em espiral no creme, com as virolas
+## de ouro e o cabo de linho verde-pinheiro.
+func _candy(u: float, v: float) -> Color:
+	var gold := Color("ffc83d")
+	if u >= JOINT and u < FOREARM:
+		return Color(gold, METAL)
+	if u >= GRIP and u < BUTT:
+		if _rings(u, GRIP, BUTT, 0.006):
+			return Color(gold, METAL)
+		var wrap := fposmod(u * 260.0 + v * 3.0, 1.0)
+		return Color("17593f") if wrap < 0.5 else Color("0f4431")
+	if u > 0.985:
+		return Color(gold, METAL)
+	# Três listras por volta da espiral: duas vermelhas e uma verde.
+	var turn := fposmod(u * 11.0 + v, 1.0) * 3.0
+	if fposmod(turn, 1.0) < 0.52:
+		return Color("1f8a5b") if turn < 1.0 else Color("d3203a")
+	return Color("fff7ee")
 
 
 ## As cores do conjunto dos testadores em ciclo (menta, violeta, ouro).

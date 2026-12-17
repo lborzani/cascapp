@@ -185,6 +185,40 @@ def checker(d, rng):
     return rgba(over(rgb, (0.90, 0.68, 0.24), step(0.012 - np.abs(np.abs(lat) - 2 * cell - 0.10), 0, 0.01)))
 
 
+def ornament(d, rng):
+    """Enfeite de Natal: vermelho com flocos de neve e uma faixa de ouro com
+    estrelas em volta do meio."""
+    z, lon = d[..., 2], lon_of(d)
+    rgb = ramp(waves(d, rng, 4, 1.6), [(0, (0.60, 0.04, 0.10)), (1, (0.84, 0.11, 0.19))])
+    snow = (1.0, 0.95, 0.89)
+    # Três coroas de flocos de cada lado da faixa, desencontradas.
+    for lat, count, reach in ((0.50, 7, 0.22), (0.95, 5, 0.17), (1.40, 1, 0.20)):
+        for side in (1, -1):
+            for k in range(count):
+                a = 2 * math.pi * (k + (0.5 if side < 0 else 0)) / count + lat
+                centre = np.array([math.cos(lat) * math.cos(a), math.cos(lat) * math.sin(a), side * math.sin(lat)])
+                east = kit.unit(np.cross((0, 0, 1), centre))
+                x, y = d @ east, d @ np.cross(centre, east)
+                r = np.hypot(x, y) / (reach * (1.0 if k % 2 == 0 else 0.72))
+                fold = np.abs(np.mod(np.arctan2(y, x) + math.pi / 6, math.pi / 3) - math.pi / 6)
+                px, py = r * np.cos(fold), r * np.sin(fold)
+                arm = np.hypot(px - np.clip(px, 0, 1), py)
+                t = np.clip(((px - 0.55) * 0.27 + py * 0.27) / (2 * 0.27 ** 2), 0, 1)
+                barb = np.hypot(px - 0.55 - 0.27 * t, py - 0.27 * t)
+                mask = step(0.075 - np.minimum(arm, barb), 0, 0.05) * (d @ centre > 0.5)
+                rgb = over(rgb, snow, mask)
+    rgb = over(rgb, (0.66, 0.40, 0.04), step(0.165 - np.abs(z), 0, 0.01))
+    rgb = over(rgb, (1.0, 0.77, 0.22), step(0.140 - np.abs(z), 0, 0.01))
+    # Estrelas de cinco pontas na faixa: o raio da borda em função do ângulo.
+    count = 12
+    u = (np.mod(lon * count / (2 * math.pi), 1) - 0.5) * 2 * math.pi / count
+    around = np.abs(np.mod(np.arctan2(u, z) + math.pi / 5, 2 * math.pi / 5) - math.pi / 5)
+    outer, inner = 0.095, 0.042
+    edge = outer * inner * math.sin(math.pi / 5) / (
+        inner * np.sin(math.pi / 5 - around) + outer * np.sin(around))
+    return rgba(over(rgb, (0.66, 0.06, 0.15), step(edge - np.hypot(u, z), 0, 0.008)))
+
+
 SKINS = [
     ("ball_galaxy", galaxy),
     ("ball_flames", flames),
@@ -192,6 +226,7 @@ SKINS = [
     ("ball_melon", melon),
     ("ball_wood", wood),
     ("ball_checker", checker),
+    ("ball_ornament", ornament),
 ]
 
 

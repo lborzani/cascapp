@@ -48,8 +48,8 @@ var frame := "":
 		set_process(is_inside_tree() and animated(value))
 		queue_redraw()
 ## As molduras que se mexem: o neon pulsa, as chamas tremulam, o arco-íris gira
-## e a do pioneiro gira com cometas em órbita.
-const ANIMATED_FRAMES := ["neon", "flames", "rainbow", "pioneer"]
+## e a do pioneiro gira com cometas em órbita; o pisca-pisca do Natal pisca.
+const ANIMATED_FRAMES := ["neon", "flames", "rainbow", "pioneer", "lights"]
 ## De quanto em quanto tempo uma moldura ou capa animada se redesenha: 30 vezes
 ## por segundo, e não a cada quadro (ver `ProfileCover._process`).
 const REDRAW_STEP := 1.0 / 30.0
@@ -222,6 +222,19 @@ func _draw_frame(center: Vector2, radius: float, band: float) -> void:
 				if twinkle > 0.05:
 					var spot := center + Vector2.from_angle(TAU * i / 6.0 + 0.3) * (radius - band * 0.2)
 					_sparkle(spot, band * 0.75 * twinkle, Color(1.0, 0.95, 0.75, twinkle))
+		"lights":
+			# O pisca-pisca: o fio verde e dezesseis lâmpadas em quatro cores. As pares
+			# e as ímpares se revezam, e a apagada ainda mostra a cor.
+			draw_arc(center, radius - band * 0.72, 0.0, TAU, 64, Color("1f6b4a"), band * 0.5, true)
+			var beat := sin(frame_time * TAU * 0.55)
+			for i in 16:
+				var out := Vector2.from_angle(TAU * i / 16.0)
+				var spot := center + out * (radius - band * 0.42)
+				var lit := smoothstep(-0.35, 0.35, beat if i % 2 == 0 else -beat)
+				var colour: Color = [Color("ff5c6e"), Color("ffc83d"), Color("4be08a"), Color("58c4ff")][i % 4]
+				draw_circle(spot, band * 0.78, Color(colour, 0.34 * lit), true, -1.0, true)
+				draw_circle(spot, band * 0.42, colour.darkened(0.5 * (1.0 - lit)), true, -1.0, true)
+				draw_circle(spot + out * band * 0.1, band * 0.17, Color(1, 1, 1, 0.75 * lit), true, -1.0, true)
 		"laurel":
 			var green := Color("a8d46f")
 			var dark := Color("3d6b25")

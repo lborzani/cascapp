@@ -64,10 +64,11 @@ PALETTE = {
     "cream": ("efe3c8", 0.8, 0.0), "brown": ("7a5233", 0.7, 0.0), "yellow": ("f2b230", 0.8, 0.0),
     "gold": ("ffd25a", 0.35, 0.6), "lens": ("1a1d24", 0.1, 0.2), "mirror": ("5fd3ff", 0.15, 0.5),
     "mint": ("3dffd0", 0.6, 0.0), "violet": ("a66bff", 0.7, 0.0), "night": ("070a1f", 0.7, 0.0),
+    "santa": ("cf1f38", 0.8, 0.0),
 }
 MATS = list(PALETTE)
 SKIN, HAIR, TOP, BOTTOM, EYE, MOUTH, WHITE, BLACK, RED, CREAM, BROWN, YELLOW, GOLD, LENS, MIRROR, MINT, VIOLET, \
-    NIGHT = range(len(MATS))
+    NIGHT, SANTA = range(len(MATS))
 
 # As regiões do corpo, para o peso (`weights`). O lado sai do x do vértice.
 # HANG é o cabelo que desce da cabeça para as costas.
@@ -937,6 +938,34 @@ def hat_crown(m, ctx):
     return bm
 
 
+def hat_santa(m, ctx):
+    """Gorro de Papai Noel: a barra branca fofa, o cone vermelho que tomba para o
+    lado e o pompom na ponta."""
+    hh, n = m["hh"], 24
+    rings = [hat_ring(m, BEANIE_LINE, 0.0, FLAT + 0.008)]
+    rings += [hat_ring(m, BEANIE_LINE, s, off) for s, off in
+              ((0.0, 0.09), (0.06, 0.12), (0.22, 0.12), (0.28, 0.095), (0.29, 0.055), (0.5, 0.058), (0.72, 0.06))]
+    # O cone: anéis em volta de uma linha que sobe e cai para o lado direito dele.
+    spine = [(V((-0.02, -0.05, 1.07)), 0.265), (V((-0.09, -0.05, 1.18)), 0.205), (V((-0.21, -0.05, 1.25)), 0.155),
+             (V((-0.35, -0.04, 1.23)), 0.115), (V((-0.46, -0.03, 1.12)), 0.080), (V((-0.51, -0.02, 0.98)), 0.050)]
+    ahead = V((0, 1, 0))
+    for i, (c, radius) in enumerate(spine):
+        along = (spine[min(i + 1, len(spine) - 1)][0] - spine[max(i - 1, 0)][0]).normalized()
+        side = ahead.cross(along).normalized()
+        front = along.cross(side)
+        ring = []
+        for k in range(n):
+            t = math.pi / 2 + 2 * math.pi * k / n
+            ring.append((c + (side * math.cos(t) + front * math.sin(t)) * radius) * hh)
+        rings.append(ring)
+    bm = bmesh.new()
+    faces = loft(bm, rings, start=HEAD_CENTRE * hh, mat=SANTA, region=HEAD)
+    for f in faces[:5 * n]:
+        f.material_index = WHITE
+    ball(bm, V((-0.525, -0.015, 0.9)) * hh, 0.115 * hh, WHITE, HEAD)
+    return bm
+
+
 # --- óculos -------------------------------------------------------------------
 
 def eye_front(ctx, hh, u, v=EYE_V):
@@ -1242,6 +1271,7 @@ ITEMS = {
     "hat_beanie": ("hat", "Gorro", hat_beanie, {"head": True}),
     "hat_bucket": ("hat", "Chapéu de pescador", hat_bucket, {"head": True}),
     "hat_crown": ("hat", "Coroa", hat_crown, {"head": True}),
+    "hat_santa": ("hat", "Gorro de Papai Noel", hat_santa, {"head": True}),
     "face_glasses": ("face", "Óculos de grau", face_glasses, {"head": True}),
     "face_shades": ("face", "Óculos escuros", face_shades, {"head": True}),
     "face_visor": ("face", "Óculos esportivo", face_visor, {"head": True}),
@@ -1549,7 +1579,7 @@ class Sheet:
     def __init__(self, scene):
         self.scene = scene
         self.ink = kit.material("ink", kit.hex_rgb("3a3550"), roughness=0.9)
-        self.font = bpy.data.fonts.load("C:/Windows/Fonts/segoeui.ttf")
+        self.font = bpy.data.fonts.load(os.path.join(ROOT, "assets", "fonts", "Nunito-Variable.ttf"))
 
     def label(self, text, location, size):
         return label(self.scene, text, location, size, self.ink, self.font)
@@ -1659,7 +1689,8 @@ BUSTS = [("Curto", {}), ("Raspado", {"hair": "hair_buzz"}), ("Comprido", {"hair"
          ("Coque", {"hair": "hair_bun"}), ("Cacheado", {"hair": "hair_curly"}), ("Espetado", {"hair": "hair_spiky"}),
          ("Boné", {"hat": "hat_cap"}), ("Gorro", {"hair": "hair_curly", "hat": "hat_beanie"}),
          ("Chapéu de pescador", {"hair": "hair_long", "hat": "hat_bucket"}),
-         ("Coroa", {"hair": "hair_spiky", "hat": "hat_crown"}), ("Óculos de grau", {"face": "face_glasses"}),
+         ("Coroa", {"hair": "hair_spiky", "hat": "hat_crown"}),
+         ("Gorro de Papai Noel", {"hair": "hair_long", "hat": "hat_santa"}), ("Óculos de grau", {"face": "face_glasses"}),
          ("Óculos escuros", {"hair": "hair_buzz", "face": "face_shades"}),
          ("Óculos esportivo", {"hair": "hair_bun", "face": "face_visor"})]
 

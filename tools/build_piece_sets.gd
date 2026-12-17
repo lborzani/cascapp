@@ -25,7 +25,7 @@ const STROKE := 3.6
 func _init() -> void:
 	var sets := {
 		"staunton": _staunton(), "minimal": _minimal(), "medieval": _medieval(),
-		"animals": _animals(), "bar": _bar(),
+		"animals": _animals(), "bar": _bar(), "christmas": _christmas(),
 	}
 	for name: String in sets:
 		var dir := "%s/%s" % [OUT, name]
@@ -328,5 +328,68 @@ static func _bar() -> Dictionary:
 			_cross(3) + _body("M19 65V45C19 36 29 34 30 25V19H42V25C43 34 53 36 53 45V65Z") + _rect(19, 44, 34, 14, 0)
 			+ _fill("M28 55L27 47.5L32 50.5L36 46.5L40 50.5L45 47.5L44 55Z") + _body("M27 22L28 14H44L45 22Z")
 			+ _line("M33 18V19M39 18V19", 2)
+		),
+	}
+
+
+# --- Natal ---------------------------------------------------------------------
+#
+# Papai Noel, Mamãe Noel, árvore, rena, chaminé com neve e boneco de neve. A
+# insígnia fica em cima, como nos outros: a cruz do rei, a coroa da dama, a
+# estrela do bispo.
+
+
+## Uma galhada: o contorno grosso e o miolo por cima, para ter corpo.
+static func _antler(d: String) -> String:
+	var stroke := '<path d="%s" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>\n'
+	return stroke % [d, "{L}", 8.6] + stroke % [d, "{B}", 3]
+
+
+static func _star(x: float, y: float, reach: float) -> String:
+	var points := PackedStringArray()
+	for i in 10:
+		var at := Vector2(x, y) + Vector2.from_angle(-PI / 2 + i * PI / 5) * (reach if i % 2 == 0 else reach * 0.48)
+		points.append("%.1f %.1f" % [at.x, at.y])
+	return _body("M" + "L".join(points) + "Z")
+
+
+static func _christmas() -> Dictionary:
+	return {
+		"pawn": _moved("translate(-5.4 -9.75) scale(1.15)",
+			_disc(36, 51, 14.5) + _disc(36, 30, 11) + _body("M25 23H47V18H42V8H30V18H25Z") + _fill("M31 15H41V18H31Z")
+			+ _dot(32, 28.5, 1.9) + _dot(40, 28.5, 1.9) + _fill("M35 32L45 34.5L35 36.5Z") + _dot(36, 47, 2)
+			+ _dot(36, 54, 2) + _dot(36, 60.5, 1.6)
+		),
+		"rook": (
+			_body("M19 65V28H53V65Z")
+			+ _line("M19 40H53M19 52.5H53M36 40V52.5M28 29V40M44 29V40M28 53V64M44 53V64", 2.4)
+			+ _body("M14 30C10 30 9 21 15 20C15 12 25 10 28 15C32 8 44 9 45 16C51 11 59 15 57 21C63 22 62 30 57 30C55 30 54 36 50 36C46 36 46 30 42 30C38 30 38 33 34 33C30 33 30 30 14 30Z")
+		),
+		"bishop": (
+			_body("M31 56H41V65H31Z") + _body("M36 12L58 57H14Z") + _body("M36 10L50 38C44 41 28 41 22 38Z")
+			+ _line("M20 50Q36 56 52 48", 2.6) + _dot(31, 31, 2.2) + _dot(41, 34, 2.2) + _dot(28, 46, 2.2)
+			+ _dot(40, 46, 2.2) + _star(36, 10, 8.5)
+		),
+		"knight": (
+			_antler("M43 24C50 20 53 13 52 6M50 16C56 16 60 12 61 8") + _antler("M31 24C25 19 22 13 23 6M25 15C19 15 15 12 14 8")
+			+ _body("M24 30C14 25 10 30 12 34C15 39 21 38 24 37Z") + _body("M48 30C58 25 62 30 60 34C57 39 51 38 48 37Z")
+			+ _body("M20 65C20 56 24 52 28 50H44C48 52 52 56 52 65Z")
+			+ _body("M36 21C47 21 50 29 48 38C47 45 46 56 36 56C26 56 25 45 24 38C22 29 25 21 36 21Z")
+			+ _dot(30, 35, 2.5) + _dot(42, 35, 2.5) + _dot(36, 48, 5.6) + '<circle cx="34.2" cy="46.2" r="1.5" fill="{B}"/>\n'
+		),
+		"queen": (
+			_body("M17 65C17 54 24 50 30 49H42C48 50 55 54 55 65Z") + _disc(36, 17, 8.5)
+			+ _body("M18 41C14 24 24 18 36 18C48 18 58 24 54 41C53 48 47 51 36 51C25 51 19 48 18 41Z")
+			+ _body("M23 42C22 32 30 33 36 27C42 33 50 32 49 42C48 50 42 52 36 52C30 52 24 50 23 42Z")
+			+ _line("M34.2 40A4.2 4.2 0 1 0 25.8 40A4.2 4.2 0 1 0 34.2 40M46.2 40A4.2 4.2 0 1 0 37.8 40A4.2 4.2 0 1 0 46.2 40M34.2 40H37.8", 2)
+			+ _line("M32.5 47Q36 49.5 39.5 47", 2.2) + _body("M25 19L22 5L30 10.5L36 2.5L42 10.5L50 5L47 19Q36 14 25 19Z")
+			+ _line("M29 58H43", 2.4) + _dot(36, 62, 1.8)
+		),
+		"king": _body("M35.5 18V11H30.5V4.5H35.5V1H42.5V4.5H47.5V11H42.5V18Z") + _moved("translate(3.6 8.5) scale(.9 .87)",
+			_body("M13 65C13 54 19 48 28 46H44C53 48 59 54 59 65Z") + _body("M19 33C13 48 22 62 36 63C50 62 59 48 53 33Z")
+			+ _body("M25 28H47V36C47 41 41 43 36 43C31 43 25 41 25 36Z") + _dot(31, 34, 2.1) + _dot(41, 34, 2.1)
+			+ _body("M36 42C31 38 25 41 23 46C28 48 33 48 36 45C39 48 44 48 49 46C47 41 41 38 36 42Z")
+			+ _body("M21 25C22 12 32 6 42 9C50 11 55 17 57 25L51 27Z")
+			+ _body("M19 24H52Q55 24 55 27.5Q55 31 52 31H19Q16 31 16 27.5Q16 24 19 24Z") + _disc(58, 28, 5.5)
 		),
 	}

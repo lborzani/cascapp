@@ -29,6 +29,7 @@ func _init() -> void:
 	_save("tile", _tile, FINE)
 	_save("cloth", _cloth, FINE)
 	_save("slate", _slate, FINE)
+	_save("snow", _snow, FINE)
 	quit()
 
 
@@ -214,3 +215,32 @@ func _slate(u: float, v: float) -> float:
 	var dust := _dust.get_noise_2d(u * 70.0, v * 70.0)
 	var value := 0.78 + 0.16 * chip + 0.05 * dust
 	return clampf(lerpf(0.62, value, smoothstep(0.0, 0.02, _edge(_in_square(u, v)))), 0.0, 1.0)
+
+
+## Neve e pinheiro: um floco por casa, perto do canto para a peça não o cobrir.
+## Na casa clara ele é sombra; na escura (o pinheiro) é neve, mais claro que o
+## resto. Por isso a cor escura da skin é mais viva que a da casa pronta.
+func _snow(u: float, v: float) -> float:
+	var cell := Vector2i(int(u * 8.0), int(v * 8.0))
+	var dark := (cell.x + cell.y) % 2 == 1
+	var corner := Vector2(0.27 if (cell.y * 3 + cell.x) % 2 == 0 else 0.73, 0.27 if cell.x % 3 != 0 else 0.73)
+	var flake := _flake(_in_square(u, v) - corner, 0.17)
+	var powder := 0.02 * _cloud.get_noise_2d(u * 9.0, v * 9.0)
+	return clampf((0.76 + 0.24 * flake if dark else 0.98 - 0.17 * flake) + powder, 0.0, 1.0)
+
+
+## Um floco de neve de seis braços, cada um com um par de farpas: 0 fora, 1 no
+## traço. `at` é o ponto a partir do meio dele.
+static func _flake(at: Vector2, reach: float) -> float:
+	if at.length() > reach * 1.2:
+		return 0.0
+	# Dobrado num braço só: o ângulo até o braço mais perto, sem sinal.
+	var angle := absf(fposmod(at.angle() + PI / 6, PI / 3) - PI / 6)
+	var arm := Vector2(cos(angle), sin(angle)) * at.length() / reach
+	var line := _to_segment(arm, Vector2.ZERO, Vector2.RIGHT)
+	line = minf(line, _to_segment(arm, Vector2(0.55, 0.0), Vector2(0.82, 0.27)))
+	return 1.0 - smoothstep(0.05, 0.10, line)
+
+
+static func _to_segment(at: Vector2, from: Vector2, to: Vector2) -> float:
+	return at.distance_to(Geometry2D.get_closest_point_to_segment(at, from, to))

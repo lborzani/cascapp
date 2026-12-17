@@ -224,6 +224,8 @@ func _app_side() -> void:
 	_equals(MissionsPanel.describe({"kind": "variety", "target": 4}), "Jogue 4 jogos diferentes", "variados")
 	_equals(MissionsPanel.prize_text({"reward_item": "title_veteran", "reward_coins": 0}), "Título Veterano", "prêmio item")
 	_equals(MissionsPanel.prize_text({"reward_item": "", "reward_coins": 30}), "+30 moedas", "prêmio moedas")
+	_equals(MissionsPanel.prize_text({"reward_items": ["hat_santa", "frame_lights"], "reward_coins": 50}), "Gorro de Papai Noel · Moldura Pisca-pisca · +50 moedas", "prêmio com vários itens")
+	_equals(MissionsPanel.prize_text({"reward_items": ["item_de_2030"]}), "Item da versão nova do app", "item que este app não conhece")
 	_equals(MissionsPanel.tabs_for([{"key": "natal", "name": "Natal"}]).size(), 3, "uma aba por evento no ar")
 
 	print("painel")
@@ -233,7 +235,32 @@ func _app_side() -> void:
 	_equals(panel._rows.get_child_count(), 3, "Hoje mostra as três do dia")
 	panel._tabs.selected.emit(1)
 	_equals(panel._rows.get_child_count(), 3, "Conquistas mostra as três")
+	panel._tabs.selected.emit(0)
 	panel.close()
+
+	print("evento")
+	var day := 86400
+	var now := int(Time.get_unix_time_from_system())
+	var kit := {"key": "e_kit", "track": "event", "event": "natal", "kind": "play", "target": 2, "progress": 2, "claimed": false, "reward_coins": 50, "reward_items": ["hat_santa", "banner_village"]}
+	var half := kit.merged({"key": "e_half", "progress": 1, "reward_items": []}, true)
+	_equals(EventCard.detail([kit, half], now + day, now), "1 prêmio para resgatar · até %s" % MissionsPanel.when(now + day), "o prêmio à espera vem primeiro")
+	_equals(EventCard.detail([kit.merged({"claimed": true}, true), half], now + day, now), "1 de 2 missões · até %s" % MissionsPanel.when(now + day), "sem prêmio, o progresso")
+	_equals(EventCard.detail([kit], now - day, now), "1 prêmio para resgatar · até %s" % MissionsPanel.when(now + 6 * day), "depois do fim, o prazo do resgate")
+	_equals(EventCard.cover_of([half, kit]), "banner_village", "o cartão usa a capa que o evento paga")
+	_equals(EventCard.cover_of([half]), EventCard.FALLBACK, "ou a aurora")
+	var before := [Account.missions, Account.events]
+	Account.missions = [kit.merged({"claimed": true}, true)]
+	Account.events = [{"key": "natal", "name": "Natal", "ends": now - day}]
+	var event_panel := MissionsPanel.new()
+	event_panel.first_event = "natal"
+	add_child(event_panel)
+	_equals(event_panel._tab, 2, "abre na aba do evento")
+	_check(event_panel._note.text.begins_with("O evento acabou."), "evento encerrado diz o prazo")
+	var use: Button = event_panel._rows.find_children("*", "Button", true, false)[0]
+	_equals(use.text, "Usar tudo", "resgatada com itens: veste tudo")
+	event_panel.close()
+	Account.missions = before[0]
+	Account.events = before[1]
 
 	print("folha da tela inicial")
 	var sheet := MissionsPanel.new()
