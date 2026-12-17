@@ -12,9 +12,8 @@ das partidas roda no mesmo compose e sai pelo túnel do Cloudflare
 |---|---|---|
 | API | `https://api.cascapp.com.br/api/` | internet (túnel do Cloudflare, só `^/api/`) |
 | Busca (`/search`) | `https://api.cascapp.com.br/search` | internet, só com token de conta (`worker/search.mjs`) |
-| Painel admin | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
-| Painel de crashes | `https://homeserver.tailb8b7e1.ts.net:8092/crashes/` | só a tailnet; entra com o superusuário (`pb_public/crashes/`) |
-| Painel de relatos | `https://homeserver.tailb8b7e1.ts.net:8092/reports/` | só a tailnet; entra com o superusuário (`pb_public/reports/`) |
+| Painel do Cascapp (jogos, relatos e crashes) | `https://homeserver.tailb8b7e1.ts.net:8092/admin/` | só a tailnet; entra com o superusuário (`pb_public/admin/`) |
+| Admin do PocketBase | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
 | Container | `127.0.0.1:8092` no `homeserver` | só o próprio servidor |
 
 O app usa `https://api.cascapp.com.br` como endereço base. O túnel do Cloudflare
@@ -164,6 +163,7 @@ Teste: `node --test pocketbase/missoes.test.js` e `tests/missions_probe.tscn`.
 A coleção `games` (`pb_migrations/1765700000_jogos_no_ar.js`) liga e desliga cada
 jogo sem publicar versão: `key`, `enabled`, `message` (o recado, até 140) e
 `since`, que o hook grava ao mudar de estado. Jogo sem registro está no ar.
+Quem muda é a aba Jogos do painel (`pb_public/admin/`), que pede confirmação.
 
 - `GET /api/cascapp/games`, aberta: `{off: {<jogo>: <recado>}}`, só os desligados.
 - O relay lê a rota a cada 30 s (`relay/src/games.ts`). Recusa sala nova e quem
@@ -246,8 +246,8 @@ responde 200 e o app a marca como tratada. Cada conta manda no máximo 5 relatos
 em 24 h (429 depois disso). Teste: `node --test pocketbase/crash.test.js` e
 `tests/crash_probe.tscn`.
 
-O painel `pb_public/crashes/index.html` (servido pelo próprio PocketBase com
-`--publicDir`) mostra os relatos: crashes por dia e por motivo, agrupados por
+A aba Crashes do painel (`pb_public/admin/index.html`, servido pelo próprio
+PocketBase com `--publicDir`) mostra os relatos: crashes por dia e por motivo, agrupados por
 motivo, versão e última tela, e o detalhe de cada um com o log e o tombstone já
 lido. Como o túnel só repassa `/api/`, ele só abre pela tailnet.
 
@@ -264,7 +264,7 @@ O mesmo relato (`user` + `key`) não duplica: a rota responde 200. Cada conta ma
 no máximo 10 em 24 h (429), com até 24 MB cada (413). Os vídeos são protegidos: o
 endereço só abre com o token de arquivo do superusuário.
 
-O painel `pb_public/reports/index.html` mostra cada relato com o texto, os vídeos em
+A aba Relatos do painel (`pb_public/admin/index.html`) mostra cada relato com o texto, os vídeos em
 sequência e o log, por jogo e por versão. O app é testado por
 `tests/report_probe.tscn`.
 
