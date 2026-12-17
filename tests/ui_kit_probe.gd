@@ -30,6 +30,7 @@ func _run() -> void:
 	_probe_segments()
 	_probe_scene_palette()
 	_probe_tabs()
+	await _probe_tabs_wide()
 	_probe_seats()
 	_probe_code_input()
 	_probe_player_tag()
@@ -418,6 +419,76 @@ func _probe_tabs() -> void:
 	_equals(String(theme.get_type_variation_base("Hint")), "Label", "Hint é variação de rótulo")
 	_equals(theme.get_font_size("font_size", "Hint"), AppTheme.SIZE_BODY_S, "a dica em 14, legível")
 	_equals(theme.get_color("font_color", "Hint"), AppTheme.TEXT_DIM, "e na cor de apoio")
+
+
+## Na tela larga a barra embrulha o `VBox` da tela e vai para a esquerda dele;
+## ao estreitar, volta para o fim do `VBox`. Num `SubViewport` porque é o tamanho
+## do viewport que decide, e a janela do teste é a de celular.
+func _probe_tabs_wide() -> void:
+	print("abas na tela larga")
+	var stage := SubViewport.new()
+	stage.size = Vector2i(1280, 800)
+	root.add_child(stage)
+	var screen := Control.new()
+	screen.size = Vector2(stage.size)
+	stage.add_child(screen)
+	var safe := MarginContainer.new()
+	safe.name = "Safe"
+	safe.size = screen.size
+	screen.add_child(safe)
+	var column := VBoxContainer.new()
+	column.name = "VBox"
+	safe.add_child(column)
+	var body := Control.new()
+	body.name = "Body"
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	column.add_child(body)
+	var tabs := AppTabs.new()
+	tabs.unique_name_in_owner = true
+	tabs.name = "Tabs"
+	column.add_child(tabs)
+	for node: Node in [safe, column, body, tabs]:
+		node.owner = screen
+	await process_frame
+
+	_check(tabs.side, "1280 de largura: a barra vai para a esquerda")
+	var row := tabs.get_parent()
+	_equals(row.name, &"Wide", "numa linha nova")
+	_equals(row.get_parent(), safe, "no lugar do VBox")
+	_equals(row.get_child(0), tabs, "a barra primeiro")
+	_equals(row.get_child(1), column, "o VBox depois, com o conteúdo")
+	_equals(screen.get_node(^"%Tabs"), tabs, "o %Tabs da tela continua achando a barra")
+	_equals(tabs.custom_minimum_size, Vector2(AppTabs.SIDE_WIDTH, 0.0), "a coluna tem largura e não altura")
+	tabs.size = Vector2(AppTabs.SIDE_WIDTH, 800)
+	var first := tabs._side_row(0).get_center()
+	var last := tabs._side_row(3).get_center()
+	_equals(tabs.route_at(first), AppTabs.GAMES, "a primeira linha é Jogos")
+	_equals(tabs.route_at(last), AppTabs.YOU, "a última é Você")
+	_equals(tabs.route_at(Vector2(40, 20)), &"", "o logo não é aba")
+	var heard: Array[StringName] = []
+	tabs.picked.connect(func(route: StringName) -> void: heard.append(route))
+	# O clique chega como toque (`emulate_touch_from_mouse`, ver `Tap`).
+	tabs._gui_input(_touch(last, true))
+	tabs._gui_input(_touch(last, false))
+	_equals(heard, [AppTabs.YOU] as Array[StringName], "clicar na linha navega")
+	var motion := InputEventMouseMotion.new()
+	motion.position = last
+	tabs._gui_input(motion)
+	_equals(tabs.mouse_default_cursor_shape, Control.CURSOR_POINTING_HAND, "por cima de uma aba, a mão")
+	motion.position = first
+	tabs._gui_input(motion)
+	_equals(tabs.mouse_default_cursor_shape, Control.CURSOR_ARROW, "por cima da aba em que se está, a seta")
+
+	stage.size = Vector2i(432, 768)
+	await process_frame
+	_check(not tabs.side, "432 de largura: a barra volta para baixo")
+	_equals(tabs.get_parent(), column, "de volta ao VBox")
+	_equals(column.get_child(column.get_child_count() - 1), tabs, "no fim dele")
+	_equals(column.get_parent(), safe, "e o VBox de volta ao lugar")
+	_equals(tabs.custom_minimum_size, Vector2(0.0, AppTabs.HEIGHT), "com a altura da faixa")
+	await process_frame
+	_equals(safe.get_child_count(), 1, "a linha some")
+	stage.queue_free()
 
 
 func _probe_seats() -> void:
