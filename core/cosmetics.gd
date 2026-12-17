@@ -179,7 +179,7 @@ const ITEMS := {
 	"banner_aurora": {"slot": BANNER, "name": "Aurora", "colors": [Color("0a1d33"), Color("120f38")], "pattern": "aurora"},
 	"banner_village": {
 		"slot": BANNER, "name": "Vila nevada", "colors": [Color("0c1440"), Color("2b3f8f"), Color("7f9be0")],
-		"pattern": "village", "event": true,
+		"pattern": "village", "light_ground": true, "event": true,
 	},
 	"banner_pioneer": {
 		"slot": BANNER, "name": "Céu dos Pioneiros", "colors": [Color("070a1f"), Color("1b1046"), Color("2a0d3b")],

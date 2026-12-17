@@ -83,6 +83,12 @@ var shade := 0.0:
 	set(value):
 		shade = value
 		queue_redraw()
+## Há texto em cima da parte de baixo: a capa de chão claro (`light_ground` no
+## catálogo) escurece só ali, senão a linha menor do cartão some na neve.
+var text_below := false:
+	set(value):
+		text_below = value
+		queue_redraw()
 ## O quanto a capa escurece atrás dos cartões (lista de amigos, etiqueta da
 ## partida, aba Você).
 const CARD_SHADE := 0.38
@@ -109,8 +115,14 @@ func _draw() -> void:
 	paint(self, rect, Cosmetics.item_of(look, Cosmetics.BANNER), time)
 	if shade > 0.0:
 		draw_rect(rect, Color(AppTheme.BACKGROUND, shade))
+	var clear := Color(AppTheme.BACKGROUND, 0.0)
+	if text_below and Cosmetics.item_of(look, Cosmetics.BANNER).get("light_ground", false):
+		var ground := Color(AppTheme.BACKGROUND, 0.65)
+		var top := rect.size.y * 0.4
+		var middle := rect.size.y * 0.7
+		_vertical(self, Rect2(0.0, top, rect.size.x, middle - top), clear, ground)
+		draw_rect(Rect2(0.0, middle, rect.size.x, rect.size.y - middle), ground)
 	if fade:
-		var clear := Color(AppTheme.BACKGROUND, 0.0)
 		var dim := Color(AppTheme.BACKGROUND, 0.62)
 		_vertical(self, Rect2(rect.position + Vector2(0, rect.size.y * 0.18), rect.size * Vector2(1, 0.82)), clear, dim)
 
@@ -128,6 +140,7 @@ static func rounded(look_value: Dictionary, radius: int, shade_value := 0.0) -> 
 	var cover := ProfileCover.new()
 	cover.look = look_value
 	cover.shade = shade_value
+	cover.text_below = shade_value > 0.0
 	cover.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	panel.add_child(cover)
 	return panel

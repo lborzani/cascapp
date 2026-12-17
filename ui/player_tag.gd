@@ -296,6 +296,7 @@ func _sync_cover() -> void:
 	if Cosmetics.item_of(look, Cosmetics.BANNER).is_empty():
 		return
 	_cover = ProfileCover.rounded(look, AppTheme.RADIUS_LARGE)
+	(_cover.get_child(0) as ProfileCover).text_below = true
 	_cover.show_behind_parent = true
 	_cover.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_cover)
