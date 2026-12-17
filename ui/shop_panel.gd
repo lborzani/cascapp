@@ -26,7 +26,7 @@ const TABS := [
 ## Uma por vez na tela: com todas empilhadas e só um título entre elas, Formato e
 ## Acabamento pareciam a mesma lista.
 const SECTIONS := {
-	Cosmetics.PIECES: ["Formato", "O desenho das peças no xadrez e nas damas."],
+	Cosmetics.PIECES: ["Formato", "O desenho das peças no xadrez."],
 	Cosmetics.FINISH: ["Acabamento", "A cor e o brilho das peças, com qualquer formato."],
 	Cosmetics.TOKEN: ["Metrópole", "A sua peça no tabuleiro do Metrópole."],
 	Cosmetics.FRAME: ["Moldura", "O aro em volta da sua foto."],
@@ -561,6 +561,11 @@ func _swatch(slot: String, id: String, side := SWATCH) -> Control:
 		# As peças aparecem no tabuleiro de quem compra, e o tabuleiro com as peças
 		# de quem compra: a amostra mostra o item como ele vai aparecer na partida.
 		sample.look = Account.look.merged(look, true)
+		# O formato se vende pelas peças que mais mudam de um conjunto para outro: o
+		# cavalo de todos é um cavalo.
+		if slot == Cosmetics.PIECES:
+			sample.black = Board.Kind.KING
+			sample.white = Board.Kind.QUEEN
 		sample.custom_minimum_size = Vector2(side, side)
 		sample.size_flags_horizontal = SIZE_SHRINK_CENTER
 		return sample
@@ -710,8 +715,6 @@ func _equip(slot: String, id: String) -> void:
 	_fill()
 
 
-## A amostra de um tabuleiro: o miolo dele (d4, e4, d5, e5) na moldura, com a casa
-## do último lance acesa e um cavalo de cada cor, para ver o contraste das peças.
 ## A amostra de um baralho do Uno: o verso e um 7 vermelho, um sobre o outro.
 class CardSample:
 	extends Control
@@ -762,11 +765,16 @@ class TokenSample:
 		viewport.add_child(fill)
 
 
+## A amostra de um tabuleiro: o miolo dele (d4, e4, d5, e5) na moldura, com a casa
+## do último lance acesa e uma peça de cada cor, para ver o contraste das peças.
 class BoardSample:
 	extends Control
 
 	## O visual que a amostra mostra: o tabuleiro e as peças dele.
 	var look := {}
+	## A peça de cada cor.
+	var black := Board.Kind.KNIGHT
+	var white := Board.Kind.KNIGHT
 
 	func _draw() -> void:
 		var skin := Cosmetics.board_skin(look)
@@ -784,11 +792,11 @@ class BoardSample:
 					color = skin["last_dark"] if dark else skin["last"]
 				BoardView.paint_square(self, skin, Rect2(inner.position + Vector2(col, row) * cell, Vector2.ONE * cell), square, color)
 		PieceRenderer.draw_piece(
-			self, Board.piece(Board.Side.BLACK, Board.Kind.KNIGHT), inner.position + Vector2(0.5, 0.5) * cell, cell,
+			self, Board.piece(Board.Side.BLACK, black), inner.position + Vector2(0.5, 0.5) * cell, cell,
 			1.0, 1.0, false, Color.WHITE, 0.0, look
 		)
 		PieceRenderer.draw_piece(
-			self, Board.piece(Board.Side.WHITE, Board.Kind.KNIGHT), inner.position + Vector2(1.5, 1.5) * cell, cell,
+			self, Board.piece(Board.Side.WHITE, white), inner.position + Vector2(1.5, 1.5) * cell, cell,
 			1.0, 1.0, false, Color.WHITE, 0.0, look
 		)
 
