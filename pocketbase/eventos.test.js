@@ -22,7 +22,8 @@ test("a chave sai do nome e do mês", () => {
 test("pedido do painel: o que falta vira recusa", () => {
   assert.strictEqual(eventos.problem(event()), "")
   assert.strictEqual(eventos.problem(event({ published: false, missions: [] })), "", "rascunho pode estar vazio")
-  for (const bad of [{ name: "  " }, { starts: "ontem" }, { ends: START }, { missions: [] }, { missions: "x" }, { missions: Array(31).fill({}) }]) {
+  for (const bad of [{ name: "  " }, { starts: "ontem" }, { ends: START }, { missions: [] }, { missions: "x" }, { missions: Array(31).fill({}) },
+    { missions: [{ kind: "voar", target: 1, reward_coins: 5 }] }, { missions: [{ kind: "play", target: 0, reward_coins: 5 }] }, { missions: [{ kind: "play", target: 1 }] }]) {
     assert.notStrictEqual(eventos.problem(event(bad)), "", JSON.stringify(bad).slice(0, 40))
   }
   assert.strictEqual(event({ published: "sim" }).published, false, "publicar é só com true")

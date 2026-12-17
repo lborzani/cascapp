@@ -88,21 +88,11 @@ func close() -> void:
 static func contents_text(gift: Dictionary) -> String:
 	var kit: Array = gift.get("items", [])
 	if not kit.is_empty():
-		return "Kit com %d itens" % kit.size() if kit.size() > 1 else item_text(str(kit[0]))
+		return "Kit com %d itens" % kit.size() if kit.size() > 1 else Cosmetics.label_of(str(kit[0]))
 	var item := str(gift.get("item", ""))
 	if item.is_empty():
 		return "%d moedas" % int(gift.get("coins", 0))
-	return item_text(item)
-
-
-## Um item em palavras, com o tipo na frente: "Moldura Pioneiro".
-static func item_text(item: String) -> String:
-	var slot := str(Cosmetics.ITEMS.get(item, {}).get("slot", ""))
-	var kinds := {
-		Cosmetics.BALL: "Bola", Cosmetics.CUE: "Taco", Cosmetics.PIECES: "Peças", Cosmetics.FINISH: "Acabamento",
-		Cosmetics.FRAME: "Moldura", Cosmetics.BANNER: "Capa", Cosmetics.TITLE: "Título", Cosmetics.NAME_COLOR: "Cor do nome",
-	}
-	return ("%s %s" % [kinds[slot], Cosmetics.name_of(item)]) if kinds.has(slot) else Cosmetics.name_of(item)
+	return Cosmetics.label_of(item)
 
 
 ## O que um presente aberto dá para usar e ainda não está em uso: `{encaixe: item}`.
@@ -198,7 +188,7 @@ func _card(gift: Dictionary, open: bool) -> Control:
 		if kit.size() > 1:
 			for item: Variant in kit:
 				var line := Label.new()
-				line.text = "· " + item_text(str(item))
+				line.text = "· " + Cosmetics.label_of(str(item))
 				line.theme_type_variation = &"Hint"
 				words.add_child(line)
 		var changes := wearable(gift)

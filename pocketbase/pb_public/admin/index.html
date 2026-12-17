@@ -6,14 +6,15 @@
 <title>Cascapp · painel</title>
 <link rel="icon" href="logo.png">
 <!--
-  O painel de administração: o que está no ar (`games`), os relatos que o jogador
-  manda da partida (`match_reports`) e os crashes (`crash_reports`). Ver
-  `pocketbase/README.md`.
+  O painel de administração: o que está no ar (`games`), os eventos com missões
+  (`events`, `missions`), os relatos que o jogador manda da partida
+  (`match_reports`) e os crashes (`crash_reports`). Ver `pocketbase/README.md`.
 
   Servido pelo próprio PocketBase (`pb_public/`), então só existe onde a porta dele
   chega: a tailnet, em https://homeserver.tailb8b7e1.ts.net:8092/admin/. O túnel do
   Cloudflare só repassa `/api/`. Entra com o superusuário, e fala direto com a API
-  de registros: nenhuma rota é só daqui. O token fica na aba (sessionStorage). Sem
+  de registros; só o evento é gravado por uma rota própria, para ir junto com as
+  missões (`pb_hooks/eventos.pb.js`). O token fica na aba (sessionStorage). Sem
   dependência; as cores e as fontes são as de `ui/app_theme.gd`.
 -->
 <style>
@@ -101,6 +102,25 @@ video { display: block; width: 100%; max-height: 70vh; background: var(--well); 
 .tabs button { padding: 7px 14px; border-radius: 16px; color: var(--dim); font-weight: 700; font-size: 14px; }
 .tabs button[aria-pressed="true"] { background: var(--high); color: var(--text); }
 
+.ev { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.ev .item { grid-template-columns: minmax(0, 1fr); }
+.state.on { color: var(--accent); }
+.when { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
+select.field { appearance: none; padding-right: 34px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b4aedb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") right 13px center / 11px no-repeat; }
+.mission { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 14px 0; display: grid; grid-template-columns: 40px 1.2fr 1.2fr 90px 100px 40px; gap: 10px; align-items: end; }
+.mission .badge { width: 40px; height: 40px; border-radius: 10px; box-shadow: none; align-self: end; margin-bottom: 3px; }
+.mission .wide { grid-column: 2 / -2; }
+.mission .remove { font-size: 24px; line-height: 1; height: 46px; color: var(--dim); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { background: var(--high); border-radius: 16px; padding: 6px 8px 6px 14px; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
+.chip button { color: var(--dim); font-size: 18px; line-height: 1; width: 26px; height: 26px; }
+.chips select { width: auto; max-width: 100%; padding-top: 7px; padding-bottom: 7px; font-size: 14px; }
+.preview { display: flex; gap: 12px; align-items: center; background: var(--bg); border-radius: 14px; padding: 12px 14px; margin-top: 8px; }
+.preview img { width: 34px; }
+.preview div { min-width: 0; overflow-wrap: anywhere; }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 18px; }
+.foot p { margin-right: auto; }
+
 .numbers { display: flex; gap: 12px 44px; flex-wrap: wrap; margin-bottom: 18px; }
 .numbers .display { font-size: 30px; line-height: 1.1; }
 .legend { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; color: var(--dim); margin: 6px 0 8px; }
@@ -125,6 +145,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 
 /* A lista é comprida: o detalhe acompanha a rolagem. */
 @media (min-width: 901px) { .two > .box { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; } }
+@media (max-width: 900px) { .ev { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 760px) {
   header { padding: 14px 16px; flex-wrap: wrap; }
@@ -135,6 +156,14 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   h1 { font-size: 25px; }
   .games { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   .box { padding: 16px; }
+  nav a { font-size: 14px; }
+  .when { grid-template-columns: minmax(0, 1fr); }
+  .mission { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) 40px; }
+  .mission .kind { grid-column: 2 / 4; }
+  .mission .remove { grid-column: 4; grid-row: 1; }
+  .mission .which, .mission .wide { grid-column: 1 / -1; }
+  .mission .target { grid-column: 1 / 3; }
+  .mission .coins { grid-column: 3 / -1; }
 }
 </style>
 </head>
@@ -154,7 +183,7 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
 <div id="app" hidden>
   <header>
     <img src="logo.png" alt=""><span class="display">Painel</span>
-    <nav aria-label="Seções"><a href="#jogos">Jogos</a><a href="#relatos">Relatos</a><a href="#crashes">Crashes</a></nav>
+    <nav aria-label="Seções"><a href="#jogos">Jogos</a><a href="#eventos">Eventos</a><a href="#relatos">Relatos</a><a href="#crashes">Crashes</a></nav>
     <button id="logout" type="button">Sair</button>
   </header>
   <main>
@@ -165,6 +194,17 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
       </div>
       <div class="games" id="games"></div>
       <p class="dim small" style="margin-top:16px">O app confere ao abrir, ao voltar para a frente e ao tocar num jogo. Salas online novas param em até 30 segundos.</p>
+    </section>
+
+    <section id="eventos" hidden>
+      <div class="head">
+        <div><h1>Eventos</h1><p class="dim" id="events-status" aria-live="polite"></p></div>
+        <div class="filters">
+          <button class="pill" data-reload type="button">Atualizar</button>
+          <button class="pill main" id="new-event" type="button">Novo evento</button>
+        </div>
+      </div>
+      <div class="ev"><div id="event-list"></div><div class="box" id="event"></div></div>
     </section>
 
     <section id="relatos" hidden>
@@ -216,6 +256,14 @@ dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top
   </form>
 </dialog>
 
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p class="dim" id="confirm-text"></p>
+    <div class="actions"><button class="pill" type="button" id="confirm-cancel">Cancelar</button><button class="pill" id="confirm-yes"></button></div>
+  </form>
+</dialog>
+
 <script>
 "use strict"
 const TOKEN_KEY = "cascapp-crash-token"
@@ -237,7 +285,11 @@ async function request(path, options = {}) {
     headers: { "Content-Type": "application/json", Authorization: sessionStorage.getItem(TOKEN_KEY) || "" },
   }).catch(() => { throw new Error("o servidor não respondeu") })
   if (reply.status === 401 || reply.status === 403) { logout("A sessão expirou. Entre de novo."); throw new Error("a sessão expirou") }
-  if (!reply.ok) throw new Error(`o servidor respondeu ${reply.status}`)
+  if (!reply.ok) {
+    // O 400 das nossas regras diz o que está errado; o resto, só o número.
+    const said = reply.status === 400 ? (await reply.json().catch(() => ({}))).message : ""
+    throw new Error(said ? said.replace(/\.$/, "") : `o servidor respondeu ${reply.status}`)
+  }
   return reply
 }
 const api = async (path, options) => (await request(path, options)).json()
@@ -256,6 +308,7 @@ function logout(message = "") {
   closeReport()
   closeCrash()
   $("turn-off").close()
+  $("confirm").close()
   $("login-error").textContent = message
   $("app").hidden = true
   $("login").hidden = false
@@ -276,11 +329,24 @@ $("login").addEventListener("submit", async (event) => {
   $("password").value = ""
   start()
 })
-$("logout").addEventListener("click", () => logout())
+$("logout").addEventListener("click", () => leaveEvent(() => { closeEvent(); logout() }))
+
+// Uma pergunta com um botão que faz. O Cancelar e o Esc fecham e nada acontece.
+let confirmed = null
+function ask(title, text, yes, danger, then) {
+  confirmed = then
+  $("confirm-title").textContent = title
+  $("confirm-text").textContent = text
+  $("confirm-yes").textContent = yes
+  $("confirm-yes").className = "pill " + (danger ? "danger" : "main")
+  $("confirm").showModal()
+}
+$("confirm-cancel").addEventListener("click", () => $("confirm").close())
+$("confirm").addEventListener("submit", () => confirmed())
 
 // --- abas ---------------------------------------------------------------------
 
-const TABS = { jogos: loadGames, relatos: loadReports, crashes: loadCrashes }
+const TABS = { jogos: loadGames, eventos: loadEvents, relatos: loadReports, crashes: loadCrashes }
 const tab = () => (Object.hasOwn(TABS, location.hash.slice(1)) ? location.hash.slice(1) : "jogos")
 
 function showTab() {
@@ -334,7 +400,8 @@ const GAMES = {
 }
 const gameName = (id) => (GAMES[id] ? GAMES[id][0] : id)
 const badge = (id) => {
-  const [, color, art] = GAMES[id] || ["", "#8f89b8", () => ""]
+  // Sem jogo (missão de qualquer um), uma estrela.
+  const [, color, art] = GAMES[id] || ["", "#8f89b8", () => `<path d="M0-1 .29-.4.95-.31.48.15.59.81 0 .5-.59.81-.48.15-.95-.31-.29-.4z"/>`]
   return `<span class="badge" style="--c:${color}"><svg viewBox="-1.2 -1.2 2.4 2.4" fill="#15122b" aria-hidden="true">${art(color)}</svg></span>`
 }
 
@@ -415,6 +482,267 @@ function askTurnOff(game, then) {
 }
 $("turn-off-cancel").addEventListener("click", () => $("turn-off").close())
 $("turn-off").addEventListener("submit", () => turnOff($("turn-off-message").value.trim()))
+
+// --- eventos ------------------------------------------------------------------
+
+const KINDS = { play: "Terminar partidas", win: "Vencer partidas", variety: "Jogos diferentes" }
+// O kart é só da versão de teste.
+const PLAYABLE = Object.keys(GAMES).filter((id) => id !== "kart")
+// Quanto tempo a missão completa ainda se resgata (`CLAIM_MS` em `missoes.js`).
+const CLAIM_MS = 7 * 86400000
+const MAX_ITEMS = 20
+
+let events = [], missions = [], phones = 0
+// `itemNames` vem do app (`tools/build_panel_items.gd`); `shopItems`, do servidor.
+let itemNames = {}, shopItems = []
+// O evento no formulário (`id` vazio é novo), e se tem mudança por salvar.
+let editing = null, dirty = false
+
+// Os horários do painel são sempre os de Brasília, onde quer que ele esteja aberto.
+const toField = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16)
+const fromField = (value) => Date.parse(value + ":00-03:00")
+const brDate = (ms) => new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+const dateOf = (text) => (text ? Date.parse(text.replace(" ", "T")) : 0)
+const itemName = (id) => itemNames[id] || id
+
+function stateOf(event) {
+  const now = Date.now()
+  if (!event.published) return "draft"
+  if (now < event.starts) return "soon"
+  return now < event.ends ? "on" : "over"
+}
+const STATES = {
+  on: (e) => "No ar",
+  soon: (e) => "Agendado",
+  draft: (e) => "Rascunho",
+  over: (e) => (Date.now() < e.ends + CLAIM_MS ? `Encerrado, resgate até ${brDate(e.ends + CLAIM_MS)}` : "Encerrado"),
+}
+
+function loadEvents() {
+  return loading("events-status", async () => {
+    const [rows, all, shop, names, tokens] = await Promise.all([
+      records("events", "sort=-starts"),
+      records("missions", "filter=" + encodeURIComponent("track='event'")),
+      records("shop_items", "sort=item"),
+      fetch("items.json").then((reply) => (reply.ok ? reply.json() : {})).catch(() => ({})),
+      api("/api/collections/push_tokens/records?perPage=1&fields=id"),
+    ])
+    const order = Object.keys(STATES)
+    events = rows.map((e) => ({ ...e, starts: dateOf(e.starts), ends: dateOf(e.ends), notified: dateOf(e.notified) }))
+      .sort((a, b) => order.indexOf(stateOf(a)) - order.indexOf(stateOf(b)))
+    missions = all
+    shopItems = shop
+    itemNames = names
+    phones = tokens.totalItems
+    renderEvents()
+    if (!editing) closeEvent()
+    const count = (state) => events.filter((e) => stateOf(e) === state).length
+    return events.length ? `${count("on")} no ar, ${plural(count("soon"), "agendado", "agendados")}, ${plural(count("draft"), "rascunho", "rascunhos")}` : "Nenhum evento ainda"
+  })
+}
+
+function renderEvents() {
+  $("event-list").innerHTML = events.map((e) => {
+    const state = stateOf(e)
+    return `<button class="item" type="button" data-id="${esc(e.id)}"><strong>${esc(e.name)}</strong>
+      <span class="dim small">${brDate(e.starts)} a ${brDate(e.ends)}</span>
+      <span class="small">${plural(missions.filter((m) => m.event === e.id).length, "missão", "missões")} · <span class="state small${state === "on" ? " on" : ""}">${STATES[state](e)}</span></span></button>`
+  }).join("") || `<p class="empty">Crie o primeiro em "Novo evento".</p>`
+  $("event-list").querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => leaveEvent(() => openEvent(b.dataset.id))))
+  mark($("event-list"), editing ? editing.id : "")
+}
+
+// Antes de trocar de evento: pergunta se há mudança por salvar.
+function leaveEvent(then) {
+  if (dirty) ask("Descartar as mudanças?", "O que você mudou neste evento ainda não foi salvo.", "Descartar", true, then)
+  else then()
+}
+window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault() })
+
+function closeEvent() {
+  editing = null
+  dirty = false
+  $("event").innerHTML = `<p class="empty">Escolha um evento ou crie um novo.</p>`
+  mark($("event-list"), "")
+}
+
+function openEvent(id) {
+  const event = events.find((e) => e.id === id)
+  if (!event) return closeEvent()
+  editEvent({ ...event, missions: missions.filter((m) => m.event === id) })
+}
+
+$("new-event").addEventListener("click", () => leaveEvent(() => {
+  // Amanhã ao meio-dia, por uma semana.
+  const starts = fromField(toField(Date.now() + 86400000).slice(0, 10) + "T12:00")
+  editEvent({ id: "", name: "", notice: "", published: false, starts, ends: starts + 7 * 86400000, missions: [newMission()] })
+  $("e-name").focus()
+}))
+const newMission = () => ({ id: "", kind: "play", game: "", target: 3, title: "", reward_coins: 50, reward_items: [] })
+
+function editEvent(event) {
+  editing = event
+  dirty = false
+  const state = stateOf(event), box = $("event")
+  const actions = []
+  if (event.id) actions.push(`<button class="pill" type="button" data-do="copy">Duplicar</button>`)
+  if (event.id && (state === "draft" || state === "soon" || (state === "over" && Date.now() >= event.ends + CLAIM_MS))) actions.push(`<button class="pill" type="button" data-do="remove">Apagar</button>`)
+  if (state === "soon") actions.push(`<button class="pill" type="button" data-do="draft">Voltar a rascunho</button>`)
+  if (state === "on") actions.push(`<button class="pill" type="button" data-do="end">Encerrar agora</button>`)
+  actions.push(state === "draft" ? `<button class="pill" type="submit">Salvar rascunho</button><button class="pill main" type="button" data-do="publish">Publicar</button>` : `<button class="pill main" type="submit">Salvar</button>`)
+  const hints = {
+    draft: "Rascunho: os jogadores não veem nada até você publicar.",
+    soon: `Agendado: entra no ar sozinho em ${brDate(event.starts)}.`,
+    on: "No ar. Tirar uma missão tira o prêmio de quem ainda não resgatou.",
+    over: "Encerrado. Mudar o fim para uma data à frente põe o evento no ar de novo.",
+  }
+  box.innerHTML = `<form novalidate>
+    <div class="when">
+      <div><label class="label" for="e-name">Nome, como aparece no app</label><input class="field" id="e-name" maxlength="60" value="${esc(event.name)}"></div>
+      <div><label class="label" for="e-starts">Começa (Brasília)</label><input class="field" id="e-starts" type="datetime-local" value="${toField(event.starts)}"></div>
+      <div><label class="label" for="e-ends">Termina (Brasília)</label><input class="field" id="e-ends" type="datetime-local" value="${toField(event.ends)}"></div>
+    </div>
+    <h3>Missões</h3><div id="e-missions"></div>
+    <button class="pill" type="button" id="e-add">Adicionar missão</button>
+    <h3><label for="e-notice">Aviso no celular quando começar (opcional)</label></h3>
+    <input class="field" id="e-notice" maxlength="160" value="${esc(event.notice)}" placeholder="Sem texto, o evento começa sem avisar">
+    <div class="preview" id="e-preview"><img src="logo.png" alt=""><div><b id="p-name"></b><div class="dim small" id="p-notice"></div></div></div>
+    ${event.notified ? `<p class="dim small" style="margin-top:8px">O aviso já saiu em ${brDate(event.notified)} e não sai de novo.</p>` : ""}
+    <div class="foot"><p class="dim small">${hints[state]}</p>${actions.join("")}</div>
+    <p class="error" id="e-error" role="alert" hidden style="margin-top:10px"></p></form>`
+  $("e-missions").append(...event.missions.map(missionRow))
+  $("e-add").addEventListener("click", () => {
+    const row = missionRow(newMission())
+    $("e-missions").append(row)
+    touched()
+    row.querySelector("select").focus()
+  })
+  const preview = () => {
+    $("e-preview").hidden = $("e-notice").value.trim() === ""
+    $("p-name").textContent = $("e-name").value.trim() || "Nome do evento"
+    $("p-notice").textContent = $("e-notice").value.trim()
+  }
+  preview()
+  const form = box.querySelector("form")
+  form.addEventListener("input", () => { touched(); preview() })
+  form.addEventListener("submit", (e) => { e.preventDefault(); saveEvent(event.published) })
+  box.querySelectorAll("[data-do]").forEach((b) => b.addEventListener("click", () => ACTIONS[b.dataset.do]()))
+  mark($("event-list"), event.id)
+  reveal(box)
+}
+const touched = () => { dirty = true }
+
+// O texto que o app escreve quando a missão não tem um (`MissionsPanel.describe`).
+function describe(kind, game, target) {
+  const where = game ? ` de ${gameName(game)}` : ""
+  if (kind === "variety") return `Jogue ${target} jogos diferentes`
+  return `${kind === "win" ? "Vença" : "Termine"} ${target} ${target === 1 ? "partida" : "partidas"}${where}`
+}
+
+let rowCount = 0
+function missionRow(mission) {
+  const row = document.createElement("fieldset"), n = ++rowCount
+  row.className = "mission"
+  row.dataset.id = mission.id
+  row.setAttribute("aria-label", "Missão")
+  const option = (value, label, chosen) => `<option value="${esc(value)}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`
+  row.innerHTML = `<span></span>
+    <div class="kind"><label class="label" for="k${n}">O que fazer</label><select class="field" id="k${n}">${Object.entries(KINDS).map(([k, v]) => option(k, v, mission.kind)).join("")}</select></div>
+    <div class="which"><label class="label" for="g${n}">Jogo</label><select class="field" id="g${n}">${option("", "Qualquer jogo", mission.game)}${PLAYABLE.map((g) => option(g, gameName(g), mission.game)).join("")}</select></div>
+    <div class="target"><label class="label" for="t${n}">Quantas</label><input class="field" id="t${n}" type="number" min="1" max="999" value="${mission.target}"></div>
+    <div class="coins"><label class="label" for="c${n}">Moedas</label><input class="field" id="c${n}" type="number" min="0" max="9999" value="${mission.reward_coins}"></div>
+    <button class="remove" type="button" aria-label="Tirar a missão">×</button>
+    <div class="wide"><span class="label">Itens do prêmio</span><div class="chips"></div></div>
+    <div class="wide"><label class="label" for="x${n}">Texto da missão (opcional)</label><input class="field" id="x${n}" maxlength="80" value="${esc(mission.title)}"></div>`
+  const [kind, game, target, coins, title] = ["k", "g", "t", "c", "x"].map((p) => row.querySelector(`#${p}${n}`))
+  let items = [...(mission.reward_items || [])]
+  const refresh = () => {
+    const variety = kind.value === "variety"
+    if (variety) game.value = ""
+    game.disabled = variety
+    row.firstElementChild.outerHTML = badge(game.value)
+    title.placeholder = describe(kind.value, game.value, Number(target.value) || 1)
+  }
+  const chips = row.querySelector(".chips")
+  const renderItems = () => {
+    // Os de testador não têm nome no arquivo do app e não são prêmio de missão.
+    const free = shopItems.filter((i) => !items.includes(i.item) && !i.item.endsWith("_pioneer"))
+    const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map((i) => [i.item, itemName(i.item)]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR")).map(([id, name]) => option(id, name, "")).join("")}</optgroup>` : ""
+    chips.innerHTML = items.map((id) => `<span class="chip">${esc(itemName(id))}<button type="button" data-id="${esc(id)}" aria-label="Tirar ${esc(itemName(id))}">×</button></span>`).join("") +
+      (items.length < MAX_ITEMS ? `<select class="field" aria-label="Adicionar item ao prêmio"><option value="">Adicionar item</option>${group("Só por missão", free.filter((i) => i.exclusive))}${group("Da loja", free.filter((i) => !i.exclusive))}</select>` : "")
+    chips.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { items = items.filter((i) => i !== b.dataset.id); touched(); renderItems() }))
+    chips.querySelector("select")?.addEventListener("change", (e) => { items.push(e.target.value); touched(); renderItems(); chips.querySelector("select")?.focus() })
+  }
+  for (const input of [kind, game, target]) input.addEventListener("input", refresh)
+  row.querySelector(".remove").addEventListener("click", () => { row.remove(); touched() })
+  row.read = () => ({
+    id: mission.id, kind: kind.value, game: game.value, target: Number(target.value), title: title.value.trim(),
+    reward_coins: Number(coins.value), reward_items: items,
+  })
+  refresh()
+  renderItems()
+  return row
+}
+
+const readEvent = (published) => ({
+  id: editing.id, name: $("e-name").value.trim(), notice: $("e-notice").value.trim(), published,
+  starts: fromField($("e-starts").value) || 0, ends: fromField($("e-ends").value) || 0,
+  missions: [...$("e-missions").children].map((row) => row.read()),
+})
+
+function eventError(text) {
+  $("e-error").textContent = text
+  $("e-error").hidden = text === ""
+}
+
+// Grava o evento inteiro de uma vez (a rota é uma transação) e reabre o que ficou
+// no servidor. Na falha, o formulário fica como está, com o motivo embaixo.
+async function saveEvent(published, change = {}) {
+  eventError("")
+  const controls = $("event").querySelectorAll("button, input, select"), off = [...controls].filter((c) => c.disabled)
+  const body = JSON.stringify({ ...readEvent(published), ...change })
+  controls.forEach((c) => { c.disabled = true })
+  try {
+    const { id } = await api("/api/cascapp/admin/events", { method: "POST", body })
+    dirty = false
+    editing.id = id
+    await loadEvents()
+    openEvent(id)
+  } catch (error) {
+    controls.forEach((c) => { c.disabled = off.includes(c) })
+    eventError(`Não salvou: ${error.message}.`)
+  }
+}
+
+const ACTIONS = {
+  publish() {
+    const event = readEvent(true), now = Date.now()
+    if (!event.name || !event.missions.length) return eventError("Para publicar, o evento precisa de nome e de uma missão.")
+    if (event.ends <= now) return eventError("O fim do evento já passou.")
+    const when = event.starts <= now ? "Entra no ar agora" : `Entra no ar em ${brDate(event.starts)}`
+    const notice = event.notice ? `O aviso vai para ${plural(phones, "celular", "celulares")}.` : "Vai começar sem aviso no celular."
+    ask(`Publicar ${event.name}?`, `${when} e termina em ${brDate(event.ends)}, com ${plural(event.missions.length, "missão", "missões")}. ${notice}`, "Publicar", false, () => saveEvent(true))
+  },
+  draft() { saveEvent(false) },
+  end() {
+    ask(`Encerrar ${editing.name}?`, "As missões saem do ar agora. Quem já completou ainda resgata por 7 dias.", "Encerrar", true, () => saveEvent(true, { ends: Date.now() }))
+  },
+  copy() {
+    const copy = { ...readEvent(false), id: "", notified: 0 }
+    copy.name = `${copy.name} (cópia)`.slice(0, 60)
+    copy.missions = copy.missions.map((m) => ({ ...m, id: "" }))
+    leaveEvent(() => { editEvent(copy); touched(); $("e-name").focus() })
+  },
+  remove() {
+    ask(`Apagar ${editing.name}?`, "O evento e as missões dele saem de vez. Não dá para desfazer.", "Apagar", true, async () => {
+      try {
+        await request(`/api/collections/events/records/${editing.id}`, { method: "DELETE" })
+        closeEvent()
+        loadEvents()
+      } catch (error) { eventError(`Não apagou: ${error.message}.`) }
+    })
+  },
+}
 
 // --- relatos ------------------------------------------------------------------
 

@@ -37,6 +37,7 @@ func _run() -> void:
 	_probe_rules_docs()
 	_probe_table_rules()
 	await _probe_rules_page()
+	_probe_panel_items()
 	if _failures == 0:
 		print("OK — kit de interface consistente.")
 	else:
@@ -684,3 +685,11 @@ func _bounds_of(node: Node3D, here: Transform3D) -> AABB:
 				box = inner if first else box.merge(inner)
 				first = false
 	return box
+
+
+## O painel de administração mostra os nomes dos itens a partir de um arquivo.
+func _probe_panel_items() -> void:
+	print("itens no painel")
+	var tool := preload("res://tools/build_panel_items.gd")
+	_check(FileAccess.get_file_as_string(tool.OUT) == tool.text(), "items.json em dia (tools/build_panel_items.gd)")
+	_check(Cosmetics.label_of("board_wood") == "Tabuleiro Madeira" and Cosmetics.label_of("hat_cap") == "Boné", "o tipo vai na frente, menos no avatar")

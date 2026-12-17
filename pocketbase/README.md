@@ -12,7 +12,7 @@ das partidas roda no mesmo compose e sai pelo túnel do Cloudflare
 |---|---|---|
 | API | `https://api.cascapp.com.br/api/` | internet (túnel do Cloudflare, só `^/api/`) |
 | Busca (`/search`) | `https://api.cascapp.com.br/search` | internet, só com token de conta (`worker/search.mjs`) |
-| Painel do Cascapp (jogos, relatos e crashes) | `https://homeserver.tailb8b7e1.ts.net:8092/admin/` | só a tailnet; entra com o superusuário (`pb_public/admin/`) |
+| Painel do Cascapp (jogos, eventos, relatos e crashes) | `https://homeserver.tailb8b7e1.ts.net:8092/admin/` | só a tailnet; entra com o superusuário (`pb_public/admin/`) |
 | Admin do PocketBase | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
 | Container | `127.0.0.1:8092` no `homeserver` | só o próprio servidor |
 
@@ -135,7 +135,8 @@ rotas, no `tests/shop_probe.tscn` contra um PocketBase local.
 ### Missões e eventos
 
 Editados sem deploy (`pb_migrations/1764100000_missoes.js` e
-`1765800000_eventos.js`):
+`1765800000_eventos.js`): os eventos, na aba Eventos do painel; as diárias e as
+conquistas, no admin do PocketBase.
 
 - `events`: `key`, `name`, `starts`, `ends`, `published`, `notice` e `notified`.
   Sem `published` é rascunho, e ninguém vê. Acabada a janela, as missões somem,
@@ -157,7 +158,8 @@ Editados sem deploy (`pb_migrations/1764100000_missoes.js` e
 
 Item novo precisa estar em `shop_items` com `exclusive = true`, e o desenho já tem
 de existir no app. A loja só mostra trancado o exclusivo que alguma missão paga
-agora: o de um evento some quando ele acaba.
+agora: o de um evento some quando ele acaba. O painel mostra os nomes a partir de
+`pb_public/admin/items.json`, gerado por `tools/build_panel_items.gd`.
 
 - `GET /api/cascapp/missions`: as missões valendo para quem pede, com
   `progress` e `claimed`, e os eventos no ar.

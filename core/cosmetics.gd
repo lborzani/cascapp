@@ -46,6 +46,12 @@ const AVATAR_DEFAULTS := {HAIR: "hair_short", TOP: "top_tee", BOTTOM: "bottom_je
 ## do avatar e as quatro cores, com folga. O mesmo número do `LOOK_SLOTS` de
 ## `pocketbase/pb_hooks/loja.js`, que recusa o visual maior.
 const LOOK_SLOTS := 24
+## O tipo de cada encaixe, para dizer um item fora da loja ([method label_of]).
+const KINDS := {
+	BALL: "Bola", CUE: "Taco", BOARD: "Tabuleiro", PIECES: "Peças", FINISH: "Acabamento", TOKEN: "Peão",
+	DECK: "Baralho", FRAME: "Moldura", BANNER: "Capa", TITLE: "Título", NAME_COLOR: "Cor do nome",
+}
+
 ## O taco de sempre desenrolado, só para a amostra da loja.
 const DEFAULT_CUE := "res://assets/pool/cues/cue_default.png"
 ## A textura da bola padrão (o mármore que a cor do assento pinta), para a amostra.
@@ -314,6 +320,13 @@ static func of_slot(slot: String) -> Array[String]:
 
 static func name_of(id: String) -> String:
 	return str(ITEMS.get(id, {}).get("name", id))
+
+
+## Um item em palavras, com o tipo na frente: "Moldura Pioneiro". Os do avatar já
+## dizem o que são.
+static func label_of(id: String) -> String:
+	var kind := str(KINDS.get(ITEMS.get(id, {}).get("slot", ""), ""))
+	return name_of(id) if kind.is_empty() else "%s %s" % [kind, name_of(id)]
 
 
 ## A textura da bola de um visual, ou `null` para a bola padrão (o mármore na cor

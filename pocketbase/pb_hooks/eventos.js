@@ -5,6 +5,7 @@
 const NAME_MAX = 60
 const NOTICE_MAX = 160
 const MISSIONS_MAX = 30
+const KINDS = ["play", "win", "variety"]
 
 // "Natal no Rolê" em 20/12/2026 → "natal_no_role_202612". É a chave do progresso
 // de cada conta (`e:<chave>`), então nunca muda depois de criada.
@@ -47,6 +48,13 @@ function problem(event) {
   if (event.ends <= event.starts) return "O evento precisa terminar depois de começar."
   if (event.missions.length > MISSIONS_MAX) return "São no máximo " + MISSIONS_MAX + " missões."
   if (event.published && event.missions.length === 0) return "Para publicar, o evento precisa de uma missão."
+  for (let i = 0; i < event.missions.length; i++) {
+    const m = event.missions[i]
+    if (!KINDS.includes(m.kind)) return `Missão ${i + 1}: falta dizer o que fazer.`
+    if (m.target < 1) return `Missão ${i + 1}: a quantidade precisa ser 1 ou mais.`
+    if (m.reward_coins < 0) return `Missão ${i + 1}: as moedas não podem ser negativas.`
+    if (m.reward_coins === 0 && m.reward_items.length === 0) return `Missão ${i + 1}: escolha um item ou moedas para o prêmio.`
+  }
   return ""
 }
 
