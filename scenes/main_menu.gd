@@ -91,6 +91,7 @@ func _ready() -> void:
 	_sheet.closed.connect(func() -> void: Friends.pending_invite = "")
 
 	_fill_games()
+	Account.games_changed.connect(_fill_games)
 	_offer_rejoin()
 	_greet()
 	# O bônus do dia chega pela entrada na conta, antes ou depois do menu abrir.
@@ -180,7 +181,8 @@ func _tile(id: StringName) -> GameTile:
 	var tile := GameTile.new()
 	tile.game_id = id
 	tile.favorite = Prefs.is_favorite(id)
-	tile.unavailable = not Game.playable(id)
+	tile.maintenance = Game.is_off(id)
+	tile.unavailable = not tile.maintenance and not Game.playable(id)
 	tile.pressed.connect(_open_sheet.bind(id))
 	tile.favorite_toggled.connect(_toggle_favorite.bind(id, tile))
 	return tile
@@ -215,6 +217,9 @@ func _open_sheet(id: StringName) -> void:
 		return
 	Sound.play(Sound.Cue.TAP)
 	_sheet.open(id)
+	# O jogo pode ter saído do ar com o app aberto nesta tela. A folha não espera:
+	# se a resposta mudar alguma coisa, ela se refaz.
+	Account.fetch_games()
 
 
 func _launch(mode: int) -> void:

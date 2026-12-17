@@ -50,6 +50,13 @@ var unavailable := false:
 		unavailable = value
 		modulate.a = 0.4 if value else 1.0
 
+## O jogo foi desligado no painel (`Game.is_off`). Perde a cor e diz por quê; o
+## toque ainda abre a folha, que mostra o recado.
+var maintenance := false:
+	set(value):
+		maintenance = value
+		queue_redraw()
+
 var _star: Button = null
 
 
@@ -75,6 +82,8 @@ func _refresh() -> void:
 
 func _draw() -> void:
 	var color: Color = AppTheme.GAME_COLORS.get(String(game_id), AppTheme.SURFACE_HIGH)
+	if maintenance:
+		color = color.lerp(AppTheme.SURFACE_TOP, 0.75)
 	var edge := float(AppTheme.PLATE_EDGE)
 	# A placa: a borda de baixo é a mesma caixa, mais escura, um pouco abaixo.
 	# Apertado, o rosto desce até cobri-la — o bloco afunda.
@@ -86,19 +95,20 @@ func _draw() -> void:
 	_star.position = Vector2(0.0, sunk)
 	_star.size = Vector2(STAR_ZONE, STAR_ZONE)
 
-	var ink := AppTheme.ACCENT_INK
+	var ink := _ink()
 	var unit := face.size.y * 0.3
 	draw_art(
 		self, game_id, Vector2(size.x - unit - PAD * 1.6, face.position.y + unit + PAD),
 		unit, Color(ink, 0.24), color
 	)
-	if not tag.is_empty():
+	var label := "Em manutenção" if maintenance else tag
+	if not label.is_empty():
 		var tag_font := AppTheme.font(700)
-		var tag_width := tag_font.get_string_size(tag, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 20.0
+		var tag_width := tag_font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1.0, 12).x + 20.0
 		var pill := Rect2(STAR_ZONE, face.position.y + 11.0, tag_width, 24.0)
-		draw_style_box(AppTheme.box(ink, 12), pill)
+		draw_style_box(AppTheme.box(AppTheme.ACCENT_INK, 12), pill)
 		draw_string(
-			tag_font, Vector2(pill.position.x, pill.get_center().y + 4.5), tag,
+			tag_font, Vector2(pill.position.x, pill.get_center().y + 4.5), label,
 			HORIZONTAL_ALIGNMENT_CENTER, tag_width, 12, AppTheme.TEXT
 		)
 	var bottom := face.end.y - PAD
@@ -110,6 +120,11 @@ func _draw() -> void:
 		AppTheme.display(700), Vector2(PAD, bottom - COUNT_SIZE - 5.0), Game.game_title(game_id),
 		HORIZONTAL_ALIGNMENT_LEFT, size.x - PAD * 2.0, TITLE_SIZE, ink
 	)
+
+
+## A tinta do bloco: escura sobre a cor do jogo, clara sobre o cinza da manutenção.
+func _ink() -> Color:
+	return AppTheme.TEXT if maintenance else AppTheme.ACCENT_INK
 
 
 ## Quantos jogam, curto como no protótipo: "2 a 6" onde a mesa varia, "até 4"
@@ -135,10 +150,10 @@ func _draw_star() -> void:
 		var reach := radius if step % 2 == 0 else radius * 0.44
 		points.append(center + Vector2(cos(angle), sin(angle)) * reach)
 	if favorite:
-		_star.draw_colored_polygon(points, AppTheme.ACCENT_INK)
+		_star.draw_colored_polygon(points, _ink())
 		return
 	points.append(points[0])
-	_star.draw_polyline(points, Color(AppTheme.ACCENT_INK, 0.55), 2.0, true)
+	_star.draw_polyline(points, Color(_ink(), 0.55), 2.0, true)
 
 
 ## O ícone de um jogo em torno de `center`, cabendo num raio `unit`.

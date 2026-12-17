@@ -19,6 +19,8 @@ const SHOTS := [
 	["res://scenes/main_menu.tscn", "01d_como_jogar"],
 	["res://scenes/main_menu.tscn", "01e_favoritos"],
 	["res://scenes/main_menu.tscn", "01f_bonus_diario"],
+	["res://scenes/main_menu.tscn", "01j_manutencao"],
+	["res://scenes/main_menu.tscn", "01k_folha_manutencao"],
 	["res://scenes/match.tscn", "02b_regras_mesa"],
 	["res://scenes/match.tscn", "02_xadrez"],
 	["res://scenes/match.tscn", "03_damas"],
@@ -269,6 +271,10 @@ func _next() -> void:
 			Prefs.forget_welcome()
 		"01_jogos":
 			Prefs.set_welcomed()
+		"01j_manutencao", "01k_folha_manutencao":
+			Prefs.set_welcomed()
+			Game.game_id = Game.POOL
+			Account.games_off = {"pool": "A sinuca volta hoje à noite, de mesa nova."}
 		"01f_bonus_diario":
 			# O aviso que a entrada na conta deixa para o menu.
 			Prefs.set_welcomed()
@@ -673,7 +679,7 @@ func _next() -> void:
 		# O histórico é o do aparelho de quem roda a folha: vazio numa máquina
 		# nova, cheio na de quem joga. Os dois estados valem ser vistos.
 		_scene._open_history()
-	elif shot == "01b_folha":
+	elif shot in ["01b_folha", "01k_folha_manutencao"]:
 		_scene._open_sheet(Game.game_id)
 	elif shot == "01d_como_jogar":
 		# A página por cima da folha, no formato de duas abas: é o caso que mostra

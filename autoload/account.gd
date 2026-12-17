@@ -24,6 +24,8 @@ signal avatar_changed
 signal remote_avatar_loaded
 ## O saldo ou os itens mudaram: entrada, bônus, prêmio ou compra.
 signal wallet_changed
+## Um jogo saiu do ar ou voltou ([member games_off]).
+signal games_changed
 ## A lista de missões mudou (chegou, avançou ou uma foi resgatada).
 signal missions_changed
 ## A caixa de presentes mudou (chegou, foi aberto ou mandei um presentinho).
@@ -66,6 +68,9 @@ var daily_notice := 0
 ## O visual equipado (`Cosmetics`). Começa pela cópia do aparelho; a conta
 ## confirma na entrada.
 var look: Dictionary = Prefs.look()
+## Os jogos desligados no painel: id → recado para o jogador, que pode ser vazio.
+## Quem pergunta é `Game.is_off`. Começa pela cópia do aparelho.
+var games_off := {}
 ## id → preço, da loja do servidor; vazio até [method fetch_prices] responder.
 var prices := {}
 ## Todo item que só se equipa tendo (à venda, fora de venda ou exclusivo), e os
@@ -114,6 +119,8 @@ func _ready() -> void:
 	_retry.timeout.connect(sign_in)
 	add_child(_retry)
 	if not base_url().is_empty():
+		games_off = Prefs.games_off()
+		fetch_games()
 		sign_in()
 
 
@@ -123,6 +130,7 @@ func _notification(what: int) -> void:
 	# Adiado: durante a notificação o Godot não deixa este nó ganhar filhos, e
 	# o `HTTPRequest` do pedido nascia fora da árvore ("Parent node is busy
 	# setting up children"). A entrada falhava e só voltava 60 s depois.
+	fetch_games.call_deferred()
 	if not signed_in():
 		sign_in.call_deferred()
 	else:
@@ -584,6 +592,22 @@ func push_rewards() -> int:
 		Prefs.drop_reward(str(entry["key"]))
 	_rewarding = false
 	return granted
+
+
+## O que está fora do ar (`pocketbase/pb_hooks/jogos.pb.js`). Não precisa de conta.
+## Sem resposta, fica o que já se sabia.
+func fetch_games() -> bool:
+	if base_url().is_empty():
+		return false
+	var reply := await _call(HTTPClient.METHOD_GET, "/api/cascapp/games", {})
+	if reply["code"] != 200 or not reply["data"] is Dictionary or not reply["data"].get("off") is Dictionary:
+		return false
+	var off: Dictionary = reply["data"]["off"]
+	if off != games_off:
+		games_off = off
+		Prefs.set_games_off(off)
+		games_changed.emit()
+	return true
 
 
 ## Os preços da loja. Falso sem resposta.

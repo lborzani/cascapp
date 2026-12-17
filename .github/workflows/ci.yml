@@ -138,6 +138,7 @@ jobs:
           CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/shop_probe.tscn
           CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/missions_probe.tscn
           CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/gifts_probe.tscn
+          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/games_probe.tscn
 
       # Tema e componentes base: fontes embarcadas com os acentos do português,
       # contraste dos pares de texto, as variações que as telas pedem, e a

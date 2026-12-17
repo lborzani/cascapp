@@ -95,6 +95,7 @@ func _row(line: Dictionary) -> Control:
 		button.size_flags_horizontal = SIZE_EXPAND_FILL
 		button.focus_mode = Control.FOCUS_NONE
 		button.pressed.connect(start.bind(line, spec[2]))
+		GameLock.guard(button, Game.CHESS)
 		buttons.add_child(button)
 	return card
 

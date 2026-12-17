@@ -204,6 +204,8 @@ func _ready() -> void:
 	%Bar.leave_confirmed.connect(_exit)
 	%Bar.leave.extras = _end_options
 	%RematchButton.pressed.connect(_request_rematch)
+	Account.games_changed.connect(_refresh_rematch)
+	Account.games_changed.connect(_refresh_next_up)
 	%RematchDeclineButton.pressed.connect(_decline_rematch)
 	%ResultExitButton.pressed.connect(_exit)
 	%ReviewButton.pressed.connect(_open_review)
@@ -1803,6 +1805,7 @@ func _refresh_rematch() -> void:
 		_:
 			%RematchButton.text = "Jogar de novo"
 			%RematchButton.disabled = false
+	GameLock.apply(%RematchButton, Game.game_id)
 
 
 # --- fila de quem joga a próxima ----------------------------------------------
@@ -1851,6 +1854,12 @@ func _refresh_next_up() -> void:
 	%QueueButton.visible = Net.is_spectator
 	%QueueButton.text = label
 
+	if Game.is_off():
+		# A próxima não começa, e a contagem para ceder o lugar para também.
+		_cancel_yield()
+		%NextUpLabel.visible = false
+		%NextUpButton.visible = false
+		return
 	var finished: bool = %ResultLayer.visible and _winner != NO_RESULT and not _abandoned
 	var playing := finished and not Net.is_spectator
 	var lost := playing and _winner >= 0 and _winner != Game.local_side

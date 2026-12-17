@@ -172,6 +172,11 @@ jogo sem publicar versão: `key`, `enabled`, `message` (o recado, até 140) e
   PocketBase, vale a última lista.
 - Missão do jogo desligado sai da lista, menos a já completada. No lugar de uma
   diária entra a próxima do sorteio; as outras não mudam.
+- O app pergunta ao abrir, ao voltar para a frente, ao abrir a folha de um jogo e
+  no fim da partida (`Account.fetch_games`), e guarda a resposta para quando
+  estiver sem rede. Quem decide nas telas é `Game.is_off`.
+
+Teste: `tests/games_probe.tscn` e, no relay, `src/games.test.ts`.
 
 ### Presentes
 

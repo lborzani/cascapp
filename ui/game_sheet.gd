@@ -91,6 +91,15 @@ func _init() -> void:
 	body.add_child(_build_body())
 
 
+func _ready() -> void:
+	super()
+	# O jogo saiu do ar, ou voltou, com a folha dele na tela.
+	Account.games_changed.connect(func() -> void:
+		if is_open():
+			open(game_id, mode)
+	)
+
+
 func _build_body() -> VBoxContainer:
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", AppTheme.SPACE_M)
@@ -171,7 +180,6 @@ func _build_body() -> VBoxContainer:
 	_unavailable = Label.new()
 	_unavailable.theme_type_variation = &"Hint"
 	_unavailable.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_unavailable.text = "Este jogo não tem nenhum modo disponível neste build."
 	_unavailable.visible = false
 	column.add_child(_unavailable)
 
@@ -234,6 +242,9 @@ func open(id: StringName, preferred_mode := -1) -> void:
 	# Um modo só não é escolha: o cartão sairia marcado e sozinho.
 	_mode_box.visible = _modes.size() > 1
 	_unavailable.visible = _modes.is_empty()
+	_unavailable.text = (
+		Game.off_notice(id) if Game.is_off(id) else "Este jogo não tem nenhum modo disponível neste build."
+	)
 	_start.disabled = _modes.is_empty()
 
 	_build_players()
@@ -277,6 +288,10 @@ func select_mode(chosen: int) -> void:
 	_section("side").visible = tunable
 	_section("visibility").visible = online
 	# O botão diz o que vai acontecer, com as palavras do cartão escolhido.
+	_start.visible = not Game.is_off(game_id)
+	if not _start.visible:
+		for section: Control in _sections.values():
+			section.visible = false
 	_start.text = "Criar sala" if online else ("Jogar contra o bot" if solo else ("Treinar" if training else "Jogar aqui"))
 
 
@@ -308,6 +323,8 @@ func _draw_icon() -> void:
 
 
 func _meta_text(id: StringName) -> String:
+	if Game.is_off(id):
+		return "Em manutenção"
 	var span := Game.players_range(id)
 	var players := (
 		"%d a %d jogadores" % [int(span[0]), int(span[1])] if not span.is_empty()

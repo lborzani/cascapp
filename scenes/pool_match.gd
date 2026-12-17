@@ -244,6 +244,7 @@ func _build_overlay() -> void:
 	_again.text = "Jogar de novo"
 	_again.theme_type_variation = &"PrimaryButton"
 	_again.pressed.connect(_restart)
+	GameLock.guard(_again, Game.POOL)
 	# Revanche é conversa de dois no mesmo aparelho. Em rede, quem quer jogar de
 	# novo abre outra sala — mesma decisão do Ludo e de Metrópole.
 	_again.visible = Game.mode != Game.Mode.ONLINE
