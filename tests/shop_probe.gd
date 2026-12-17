@@ -291,10 +291,13 @@ func _app_wallet() -> void:
 
 	print("tabuleiro e peças")
 	_equals(await Account.equip(Cosmetics.FINISH, "finish_gems"), false, "o acabamento não comprado não entra")
-	# Item sem preço no servidor é grátis: todo conjunto do app precisa do registro.
-	for id in Cosmetics.of_slot(Cosmetics.PIECES):
-		_check(int(Account.prices.get(id, 0)) > 0, "%s tem preço na loja" % id)
-		_equals(await Account.equip(Cosmetics.PIECES, id), false, "%s não entra sem comprar" % id)
+	# Item sem preço no servidor é grátis: todo conjunto e todo tabuleiro do app
+	# precisa do registro. Os dos testadores estão lá como exclusivos.
+	for slot: String in [Cosmetics.PIECES, Cosmetics.BOARD]:
+		for id in Cosmetics.of_slot(slot):
+			if not Cosmetics.ITEMS[id].get("testers", false):
+				_check(int(Account.prices.get(id, 0)) > 0, "%s tem preço na loja" % id)
+			_equals(await Account.equip(slot, id), false, "%s não entra sem comprar" % id)
 	_equals(await Account.equip(Cosmetics.CUE, "cue_gold"), false, "nem o taco")
 	_equals(await Account.equip(Cosmetics.TITLE, "title_unbeaten"), false, "nem o título")
 	_equals(await Account.equip(Cosmetics.BOARD, "board_tournament"), false, "o tabuleiro não comprado não entra")

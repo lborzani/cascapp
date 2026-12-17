@@ -5,7 +5,7 @@
 Saídas: assets/bowling/skins/<id>.png, no mesmo mapa equiretangular das outras
 (`build_skins.py`, cada texel pela direção 3D dele, sem costura). As seis bolas
 de antes não são refeitas. O que torna estas especiais é o material, e ele é da
-Godot: `metallic`, `glow` e `alpha` de cada item em `core/cosmetics.gd`, que
+Godot: `metallic`, `roughness` e `glow` de cada item em `core/cosmetics.gd`, que
 `BowlingLane.tint_ball` aplica. A conferência é a folha da Godot
 (`tests/ball_sheet.tscn`), com o material de verdade.
 """
@@ -24,37 +24,57 @@ kit = bs.kit
 
 
 def chrome(d, rng):
-    """Um reflexo de estúdio pintado: céu claro em cima, horizonte escuro e chão
-    morno embaixo, com duas janelas de luz. A pista não tem céu para o metal
-    refletir, então o reflexo vem na cor."""
-    z = d[..., 2]
-    sky = bs.ramp(z * 1.4, [(0, (0.22, 0.24, 0.28)), (0.25, (0.78, 0.82, 0.88)), (1, (0.97, 0.98, 1.0))])
-    floor = bs.ramp(-z * 2.0, [(0, (0.16, 0.16, 0.18)), (0.3, (0.42, 0.38, 0.34)), (1, (0.30, 0.28, 0.26))])
-    rgb = np.where((z >= 0)[..., None], sky, floor)
-    lon = np.arctan2(d[..., 1], d[..., 0])
-    for centre in (0.6, 2.7):
-        window = np.exp(-((np.angle(np.exp(1j * (lon - centre))) / 0.18) ** 2) - ((z - 0.35) / 0.25) ** 2)
-        rgb = rgb + window[..., None] * 0.6
-    return bs.rgba(rgb)
+    """Metal líquido: faixas de claro e escuro torcidas. A pista não tem céu para
+    o metal refletir, então o reflexo vem na cor, e torcido ele não denuncia que
+    gira junto com a bola."""
+    twist = np.stack([bs.waves(d, rng, 3, 1.6) for _ in range(3)], axis=-1) - 0.5
+    flow = bs.waves(d + 1.5 * twist, rng, 3, 1.5)
+    t = 0.5 + 0.5 * np.sin(flow * 2 * math.pi * 2.6)
+    return bs.rgba(bs.ramp(t, [
+        (0, (0.10, 0.12, 0.18)), (0.18, (0.28, 0.32, 0.42)), (0.45, (0.62, 0.68, 0.78)), (0.62, (0.80, 0.85, 0.92)),
+        (0.78, (1.0, 1.0, 1.0)), (1, (0.86, 0.90, 0.97)),
+    ]))
 
 
 def neon(d, rng):
-    """Três anéis de neon em volta da bola, cada um num plano, sobre o escuro."""
+    """Seis anéis de neon em volta da bola, cada um num plano, sobre o escuro:
+    com três, um lado inteiro da bola ficava apagado."""
     rgb = np.zeros(d.shape[:2] + (3,)) + np.array([0.04, 0.03, 0.10])
     colours = [(1.0, 0.31, 0.85), (0.22, 0.9, 1.0), (0.78, 1.0, 0.25)]
-    for colour in colours:
-        normal = kit.unit(rng.normal(size=3))
+    # Os planos são os das seis diagonais de um icosaedro: espalhados por igual.
+    gold = (1 + math.sqrt(5)) / 2
+    planes = [(0, 1, gold), (0, 1, -gold), (1, gold, 0), (1, -gold, 0), (gold, 0, 1), (-gold, 0, 1)]
+    for index, plane in enumerate(planes):
+        colour = colours[index % 3]
+        normal = kit.unit(plane)
         distance = np.abs(d @ normal)
         tube = np.exp(-(distance / 0.035) ** 2) + 0.35 * np.exp(-(distance / 0.11) ** 2)
         rgb = rgb + tube[..., None] * np.array(colour)
     return bs.rgba(rgb)
 
 
+def _cells(d, rng, count):
+    """Voronoi na esfera: a célula de cada texel e a folga até a vizinha."""
+    seeds = rng.normal(size=(count, 3))
+    seeds /= np.linalg.norm(seeds, axis=1, keepdims=True)
+    angles = np.arccos(np.clip(d @ seeds.T, -1, 1))
+    nearest = angles.argmin(axis=-1)
+    two = np.partition(angles, 1, axis=-1)
+    return seeds, nearest, two[..., 1] - two[..., 0]
+
+
 def crystal(d, rng):
-    """Vidro azulado com um redemoinho por dentro; a transparência é do material."""
-    swirl = bs.waves(d, rng, 4, 2.5)
-    rgb = bs.ramp(swirl, [(0, (0.62, 0.86, 0.95)), (0.5, (0.86, 0.97, 1.0)), (1, (0.55, 0.78, 0.98))])
-    return bs.rgba(rgb)
+    """Pedra lapidada: cada faceta com o seu tom de gelo e as arestas acesas."""
+    seeds, cell, gap = _cells(d, rng, 46)
+    tone = rng.random(46)[cell]
+    # Um degradê dentro da faceta, numa direção sorteada, como luz que atravessa.
+    lean = rng.normal(size=(46, 3))[cell]
+    slope = ((d - seeds[cell]) * lean).sum(axis=-1) * 0.9
+    rgb = bs.ramp(np.clip(tone + slope, 0, 1), [
+        (0, (0.16, 0.42, 0.78)), (0.35, (0.36, 0.72, 0.95)), (0.7, (0.72, 0.92, 1.0)), (1, (0.97, 0.99, 1.0)),
+    ])
+    edge = np.clip(1 - gap / 0.022, 0, 1)
+    return bs.rgba(rgb * (1 - edge[..., None]) + edge[..., None])
 
 
 def lava(d, rng):

@@ -60,15 +60,15 @@ const ITEMS := {
 	"ball_checker": {"slot": BALL, "name": "Xadrez", "art": "res://assets/bowling/skins/ball_checker.png"},
 	# As especiais (`art/bowling/build_special_balls.py`): o material também muda.
 	# `metallic` e `roughness` como no `StandardMaterial3D`; `glow` acende a própria
-	# textura (o escuro quase não brilha); `alpha` é vidro.
+	# textura (o escuro quase não brilha).
 	"ball_chrome": {
 		"slot": BALL, "name": "Cromada", "art": "res://assets/bowling/skins/ball_chrome.png",
-		"metallic": 0.55, "roughness": 0.08,
+		"metallic": 0.25, "roughness": 0.08,
 	},
 	"ball_neon": {"slot": BALL, "name": "Neon", "art": "res://assets/bowling/skins/ball_neon.png", "glow": 2.2},
 	"ball_crystal": {
 		"slot": BALL, "name": "Cristal", "art": "res://assets/bowling/skins/ball_crystal.png",
-		"alpha": 0.5, "roughness": 0.02,
+		"glow": 0.45, "roughness": 0.02,
 	},
 	"ball_lava": {"slot": BALL, "name": "Lava", "art": "res://assets/bowling/skins/ball_lava.png", "glow": 1.6},
 	"ball_pioneer": {
@@ -106,6 +106,31 @@ const ITEMS := {
 		"slot": BOARD, "name": "Doces", "light": Color("fff4e6"), "dark": Color("ff86b4"),
 		"frame": Color("8a3a5c"), "last": Color("fff08a"), "last_dark": Color("ffc95a"),
 		"texture": "res://assets/boards/candy.png",
+	},
+	"board_boardwalk": {
+		"slot": BOARD, "name": "Calçadão", "light": Color("f1ece0"), "dark": Color("6a6d76"),
+		"frame": Color("2b2d33"), "last": Color("ece57c"), "last_dark": Color("bfae45"),
+		"texture": "res://assets/boards/boardwalk.png",
+	},
+	"board_leather": {
+		"slot": BOARD, "name": "Couro", "light": Color("e6bb8a"), "dark": Color("9a5636"),
+		"frame": Color("3a1d12"), "last": Color("f8de7c"), "last_dark": Color("d9a53c"),
+		"texture": "res://assets/boards/leather.png",
+	},
+	"board_tile": {
+		"slot": BOARD, "name": "Azulejo", "light": Color("f6f8fb"), "dark": Color("5579cf"),
+		"frame": Color("1d2f63"), "last": Color("ffe98a"), "last_dark": Color("dcc04e"),
+		"texture": "res://assets/boards/tile.png",
+	},
+	"board_cloth": {
+		"slot": BOARD, "name": "Toalha de boteco", "light": Color("fff6ee"), "dark": Color("b02e33"),
+		"frame": Color("4f1216"), "last": Color("ffe680"), "last_dark": Color("f2b544"),
+		"texture": "res://assets/boards/cloth.png",
+	},
+	"board_slate": {
+		"slot": BOARD, "name": "Ardósia", "light": Color("c3ccd6"), "dark": Color("657283"),
+		"frame": Color("232a33"), "last": Color("e3e48e"), "last_dark": Color("b0b454"),
+		"texture": "res://assets/boards/slate.png",
 	},
 	# O dos testadores: pérola mentolada e violeta índigo sob um céu de nebulosa e
 	# estrelas, moldura da noite e último lance em ouro, como o resto do conjunto.
@@ -420,7 +445,7 @@ static func ball_params(skin: Texture2D) -> Dictionary:
 		var item: Dictionary = ITEMS[id]
 		if item["slot"] == BALL and item["art"] == skin.resource_path:
 			var params := {}
-			for key in ["metallic", "roughness", "glow", "alpha"]:
+			for key in ["metallic", "roughness", "glow"]:
 				if item.has(key):
 					params[key] = item[key]
 			return params

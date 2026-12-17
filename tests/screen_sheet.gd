@@ -310,6 +310,7 @@ func _next() -> void:
 			Account.prices = {
 				"board_wood": 200, "board_marble": 300, "board_tournament": 150,
 				"board_ocean": 200, "board_neon": 300, "board_candy": 250,
+				"board_boardwalk": 300, "board_leather": 300, "board_tile": 250, "board_cloth": 250, "board_slate": 200,
 			}
 			Account.owned = ["board_wood"]
 			Account.look = {"board": "board_wood"}

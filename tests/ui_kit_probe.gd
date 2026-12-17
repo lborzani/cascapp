@@ -114,6 +114,12 @@ func _probe_palette() -> void:
 		_check(squares >= 1.8, "%s: casas se distinguem (%.1f:1)" % [id, squares])
 		var gap := minf(_rgb_gap(skin["last"], skin["light"]), _rgb_gap(skin["last_dark"], skin["dark"]))
 		_check(gap >= 0.15, "%s: o último lance aparece nas duas casas (%.2f)" % [id, gap])
+		# O rei em xeque pulsa em `DANGER` sobre a casa (`BoardView._draw_check`): num
+		# tabuleiro vermelho ele sumiria. No pico são o fundo e o círculo somados.
+		var alarm := 1.0 - 0.5 * (1.0 - 0.16)
+		for square: Color in [skin["light"], skin["dark"]]:
+			var lit := _rgb_gap(square, square.lerp(AppTheme.DANGER, alarm))
+			_check(lit >= 0.15, "%s: o xeque aparece na casa (%.2f)" % [id, lit])
 		var frame: Color = skin["frame"]
 		var coordinates := AppTheme.contrast(frame.blend(Color(AppTheme.TEXT, 0.55)), frame)
 		_check(coordinates >= 3.0, "%s: coordenadas leem na moldura (%.1f:1)" % [id, coordinates])
