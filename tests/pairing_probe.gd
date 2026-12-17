@@ -274,6 +274,12 @@ func _probe_game_picker() -> void:
 			"com a conta par, a grade não tem destaque"
 		)
 
+	# Quatro colunas só na tela larga; o celular em pé e o tablet em pé ficam com duas.
+	_equals(menu.grid_columns(Vector2(432, 768)), 2, "celular: duas colunas")
+	_equals(menu.grid_columns(Vector2(600, 900)), 2, "tablet em pé: duas colunas")
+	_equals(menu.grid_columns(Vector2(1229, 768)), 4, "computador: quatro colunas")
+	_equals(menu._columns, 2, "a janela do teste é de celular, e a grade montou com duas")
+
 	# A estrela é um segundo alvo dentro do bloco: guarda o jogo sem abrir a folha e
 	# sem refazer a grade debaixo do dedo que acabou de tocar.
 	tiles[1].favorite_toggled.emit()

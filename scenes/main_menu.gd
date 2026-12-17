@@ -16,6 +16,10 @@ extends Control
 ## Duas colunas resolvem os dois: o nome cabe inteiro, e cada jogo tem cor e
 ## tamanho de coisa que se quer tocar (`GameTile`).
 ##
+## Na tela larga (computador, navegador, tablet deitado: `AppTabs.is_wide`) a
+## grade tem quatro colunas. Com duas, cada bloco teria 500 px de largura para 112
+## de altura: uma faixa de cor com o nome perdido num canto.
+##
 ## Os favoritos vêm na frente da grade, e a estrela mora no canto do bloco.
 ##
 ## ## Para onde esta tela leva
@@ -36,6 +40,9 @@ const CHAT_WAIT_SECONDS := 10.0
 ## três deles num celular de 432 px voltariam ao problema da grade.
 ## Altura do bloco de destaque, o primeiro da grade quando a conta é ímpar.
 const FEATURED_HEIGHT := 116.0
+## Colunas da grade no celular e na tela larga.
+const COLUMNS := 2
+const WIDE_COLUMNS := 4
 
 var _leaving := false
 var _sheet: GameSheet = null
@@ -43,6 +50,8 @@ var _sheet: GameSheet = null
 var _gate: UpdateGate = null
 ## Os presentes que o menu já avisou nesta sessão (ver `_show_gifts`).
 static var _gifts_seen: Array = []
+## Com quantas colunas a grade foi montada, para remontar só quando isso muda.
+var _columns := 0
 var _missions: MissionsPanel = null
 var _toast: Banner = null
 ## O convite para proteger a conta, e o `EmailPanel` que ele abre.
@@ -91,6 +100,11 @@ func _ready() -> void:
 	_sheet.closed.connect(func() -> void: Friends.pending_invite = "")
 
 	_fill_games()
+	# A janela do computador muda de largura com o app aberto: a grade acompanha.
+	get_viewport().size_changed.connect(func() -> void:
+		if is_inside_tree() and grid_columns(get_viewport_rect().size) != _columns:
+			_fill_games()
+	)
 	_offer_rejoin()
 	_greet()
 	# O bônus do dia chega pela entrada na conta, antes ou depois do menu abrir.
@@ -139,25 +153,37 @@ func _fill_games() -> void:
 		_add_hint("Nenhum jogo disponível neste aparelho.")
 		return
 
-	# Com a conta ímpar, o primeiro ocupa a largura toda: a grade de duas colunas
-	# fecha sem buraco, e o jogo mais querido ganha o bloco maior.
-	if ids.size() % 2 == 1:
-		var featured := _tile(ids.pop_front())
-		featured.custom_minimum_size.y = FEATURED_HEIGHT
-		# O destaque diz por que é destaque, e no xadrez o Elo de quem joga.
-		if featured.favorite:
-			featured.tag = "Seu favorito"
-			if featured.game_id == Game.CHESS and Account.elo > 0:
-				featured.tag += " · Elo %d" % Account.elo
-		%GameList.add_child(featured)
+	# A sobra da divisão pelas colunas vai para uma linha de destaque em cima, com
+	# blocos maiores: a grade fecha sem buraco, e os jogos mais queridos ganham os
+	# blocos maiores. Com duas colunas e a conta ímpar, é um bloco só na largura toda.
+	_columns = grid_columns(get_viewport_rect().size)
+	var lead := ids.size() % _columns
+	if lead > 0:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", AppTheme.SPACE_M)
+		%GameList.add_child(row)
+		for index in lead:
+			var featured := _tile(ids.pop_front())
+			featured.custom_minimum_size.y = FEATURED_HEIGHT
+			# O destaque diz por que é destaque, e no xadrez o Elo de quem joga.
+			if featured.favorite:
+				featured.tag = "Seu favorito"
+				if featured.game_id == Game.CHESS and Account.elo > 0:
+					featured.tag += " · Elo %d" % Account.elo
+			row.add_child(featured)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = _columns
 	grid.add_theme_constant_override("h_separation", AppTheme.SPACE_M)
 	grid.add_theme_constant_override("v_separation", AppTheme.SPACE_M)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	%GameList.add_child(grid)
 	for id in ids:
 		grid.add_child(_tile(id))
+
+
+## Duas colunas no celular, quatro na tela larga.
+static func grid_columns(viewport: Vector2) -> int:
+	return WIDE_COLUMNS if AppTabs.is_wide(viewport) else COLUMNS
 
 
 ## "7 na mesa", à direita do título, como no protótipo.
