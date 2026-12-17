@@ -555,11 +555,31 @@ func supports_mode(mode: int, id: StringName = game_id) -> bool:
 	return modes.has(mode)
 
 
+## Computador, e não celular ou tablet: o executável de PC, ou o navegador fora
+## do Android e do iOS. Num computador ninguém passa a máquina de mão em mão nem a
+## deita na mesa entre dois jogadores, então o modo "mesmo aparelho" não aparece.
+##
+## Sem tela (`headless`, os testes e o CI) conta como aparelho de mão, para os
+## testes de sempre verem todos os modos; os do computador ligam isto à mão.
+var desktop := _detect_desktop()
+
+
+static func _detect_desktop() -> bool:
+	if DisplayServer.get_name() == "headless":
+		return false
+	if OS.has_feature("web"):
+		return not OS.has_feature("web_android") and not OS.has_feature("web_ios")
+	return OS.has_feature("pc")
+
+
 ## Um modo que o jogo aceita **e** que este aparelho consegue executar. Sala
-## precisa de servidor configurado; os outros dois só precisam da tela.
+## precisa de servidor configurado; o mesmo aparelho, de um aparelho de mão
+## (`desktop`); o bot e o treino só precisam da tela.
 func mode_available(mode: int, id: StringName = game_id) -> bool:
 	if not supports_mode(mode, id):
 		return false
+	if mode == Mode.HOTSEAT:
+		return not desktop
 	return Net.relay_available() if mode == Mode.ONLINE else true
 
 

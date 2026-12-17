@@ -429,6 +429,18 @@ func _probe_game_sheet() -> void:
 	sheet.open(Game.CHECKERS)
 	_equals(sheet.mode, GameSheet.modes_for(Game.CHECKERS)[0], "e o outro jogo não herda a escolha")
 	sheet.close()
+
+	# No computador não há "mesmo aparelho": a folha não oferece, e quem jogou
+	# assim no celular reabre no primeiro modo.
+	Game.desktop = true
+	_check(Game.Mode.HOTSEAT not in GameSheet.modes_for(Game.CHESS), "no computador o xadrez não oferece o mesmo aparelho")
+	for entry: Dictionary in Game.GAMES:
+		if Game.Mode.HOTSEAT in entry.get("modes", []):
+			_check(Game.playable(entry["id"]), "e %s continua jogável" % entry["id"])
+	sheet.open(Game.CHESS)
+	_equals(sheet.mode, GameSheet.modes_for(Game.CHESS)[0], "e a folha reabre no primeiro modo")
+	sheet.close()
+	Game.desktop = false
 	Prefs.forget_modes()
 	sheet.open(Game.CHESS)
 	var rhythms := sheet._clock.find_children("*", "Button", true, false)
@@ -1028,4 +1040,20 @@ func _probe_match_wide() -> void:
 	game.set_process(false)
 	stage.queue_free()
 	await get_tree().process_frame
+
+	# Uma partida no mesmo aparelho que chegue ao computador (retomada) fica de pé.
+	Game.desktop = true
+	Game.start_hotseat(Game.CHECKERS)
+	stage = SubViewport.new()
+	stage.size = Vector2i(1280, 800)
+	add_child(stage)
+	game = load("res://scenes/match.tscn").instantiate()
+	stage.add_child(game)
+	await get_tree().process_frame
+	_check(not game._table_mode, "no computador não há modo mesa")
+	_check(not game.get_node("%TopTag").upside_down, "e o cartão de cima fica de pé")
+	game.set_process(false)
+	stage.queue_free()
+	await get_tree().process_frame
+	Game.desktop = false
 	Game.reset_to_menu()

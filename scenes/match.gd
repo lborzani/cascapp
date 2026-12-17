@@ -200,7 +200,9 @@ func _ready() -> void:
 	# Modo mesa é o jogo no mesmo aparelho: cada peça e o cartão de cima apontam
 	# para o dono, e o aparelho fica parado sobre a mesa. Em rede cada um vê a
 	# própria tela e nada disso faz sentido.
-	_table_mode = Game.mode == Game.Mode.HOTSEAT and not Game.training
+	# No computador nunca: lá não há mesa (`Game.desktop`), e o treino sozinho,
+	# que joga os dois lados no mesmo modo, fica de pé para quem está sentado.
+	_table_mode = Game.mode == Game.Mode.HOTSEAT and not Game.training and not Game.desktop
 	_board.table_mode = _table_mode
 	%TopTag.upside_down = _table_mode
 	_top_last_move.upside_down = _table_mode
