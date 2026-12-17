@@ -35,6 +35,10 @@ extends Control
 ## pode clicar.
 
 signal picked(route: StringName)
+## A barra foi para a esquerda (`true`) ou voltou para baixo. Com `true`, o pai da
+## barra é a linha `Wide`, onde a tela pode pôr uma coluna à direita do conteúdo;
+## com `false`, a linha ainda existe e some logo depois, levando o que estiver nela.
+signal docked(side: bool)
 
 const GAMES := &"games"
 const ONLINE := &"online"
@@ -153,6 +157,7 @@ func _dock_side() -> void:
 	side = true
 	custom_minimum_size = Vector2(SIDE_WIDTH, 0.0)
 	queue_redraw()
+	docked.emit(true)
 
 
 ## O contrário de `_dock_side`: a barra volta ao fim do `VBox`, e a linha some.
@@ -161,6 +166,7 @@ func _dock_bottom() -> void:
 	if _column == null or row == null or row.name != &"Wide":
 		return
 	var holder := row.get_parent()
+	docked.emit(false)
 	reparent(_column, false)
 	_column.move_child(self, -1)
 	_column.reparent(holder, false)

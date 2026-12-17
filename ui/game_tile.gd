@@ -26,6 +26,7 @@ signal favorite_toggled
 const HEIGHT := 112.0
 const PAD := 14.0
 const TITLE_SIZE := 22
+const TITLE_MIN := 16
 const COUNT_SIZE := 13
 const STAR_SIZE := 20.0
 const STAR_ZONE := 46.0
@@ -106,10 +107,24 @@ func _draw() -> void:
 		AppTheme.font(700), Vector2(PAD, bottom), _players_text(),
 		HORIZONTAL_ALIGNMENT_LEFT, size.x - PAD * 2.0, COUNT_SIZE, ink
 	)
+	var title := Game.game_title(game_id)
+	var title_font := AppTheme.display(700)
+	var title_size := title_size_for(title_font, title, size.x - PAD * 2.0)
 	draw_string(
-		AppTheme.display(700), Vector2(PAD, bottom - COUNT_SIZE - 5.0), Game.game_title(game_id),
-		HORIZONTAL_ALIGNMENT_LEFT, size.x - PAD * 2.0, TITLE_SIZE, ink
+		title_font, Vector2(PAD, bottom - COUNT_SIZE - 5.0), title,
+		HORIZONTAL_ALIGNMENT_LEFT, size.x - PAD * 2.0, title_size, ink
 	)
+
+
+## O maior tamanho até `TITLE_SIZE` em que o nome cabe inteiro na largura. Na
+## grade de quatro colunas com a coluna de amigos ao lado, o bloco tem ~160 de
+## largura, e "Batalha naval" em 22 saía cortado ("Batalha nav"). Não desce de
+## `TITLE_MIN`: menor que isso o nome deixa de ser o que se lê primeiro no bloco.
+static func title_size_for(face: Font, title: String, width: float) -> int:
+	var font_size := TITLE_SIZE
+	while font_size > TITLE_MIN and face.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > width:
+		font_size -= 1
+	return font_size
 
 
 ## Quantos jogam, curto como no protótipo: "2 a 6" onde a mesa varia, "até 4"

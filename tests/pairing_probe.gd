@@ -280,6 +280,8 @@ func _probe_game_picker() -> void:
 	_equals(menu.grid_columns(Vector2(1229, 768)), 4, "computador: quatro colunas")
 	_equals(menu._columns, 2, "a janela do teste é de celular, e a grade montou com duas")
 
+	_probe_aside()
+
 	# A estrela é um segundo alvo dentro do bloco: guarda o jogo sem abrir a folha e
 	# sem refazer a grade debaixo do dedo que acabou de tocar.
 	tiles[1].favorite_toggled.emit()
@@ -877,3 +879,52 @@ func _check(condition: bool, label: String) -> void:
 	else:
 		_failures += 1
 		printerr("  FAIL %s" % label)
+
+
+## A coluna da direita do menu na tela larga. Sem conta, um aviso em cada seção;
+## com conta, quem está online primeiro, até `MAX_FRIENDS`, e só as missões do dia.
+## O token é trocado e devolvido sem esperar quadro: nada chega a usá-lo na rede.
+func _probe_aside() -> void:
+	var saved_token := Account.token
+	var saved_list := Friends.list
+	var saved_online := Friends.online
+	var saved_missions := Account.missions
+	var aside := MenuAside.new()
+	add_child(aside)
+	Account.token = ""
+	aside.fill_friends()
+	aside.fill_missions()
+	_check(aside._friends.get_child(0) is Label, "sem conta, a coluna diz por que não há amigos")
+	_check(aside._missions.get_child(0) is Label, "e por que não há missões")
+
+	Account.token = "falso"
+	Friends.list = []
+	for index in 7:
+		Friends.list.append({"id": "f%d" % index, "name": "Amigo %d" % index, "look": {}})
+	Friends.online = {"f5": {}}
+	Account.missions = [
+		{"key": "d1", "track": "daily", "kind": "win", "target": 2, "progress": 2, "reward_coins": 40},
+		{"key": "d2", "track": "daily", "kind": "play", "target": 1, "progress": 0, "reward_coins": 25},
+		{"key": "p1", "track": "perm", "kind": "win", "target": 50, "progress": 3, "reward_coins": 100},
+	]
+	aside.fill_friends()
+	aside.fill_missions()
+	var rows := aside._friends.get_children()
+	_equals(rows.size(), MenuAside.MAX_FRIENDS, "no máximo cinco amigos")
+	_equals(rows[0].get_meta(&"friend_id"), "f5", "quem está online vem primeiro")
+	_equals(aside._online.text, "1 online", "e a conta de online no título")
+	var opened: Array[String] = []
+	aside.friend_pressed.connect(func(id: String) -> void: opened.append(id))
+	(rows[0] as Button).pressed.emit()
+	_equals(opened, ["f5"] as Array[String], "tocar no amigo pede a conversa com ele")
+	var cards := aside._missions.get_children()
+	_equals(cards.size(), 2, "só as missões do dia")
+	_check(cards[0].find_child("Claim", true, false) != null, "a completa tem o botão de resgatar")
+	_check(cards[1].find_child("Claim", true, false) == null, "a em andamento não")
+	_equals(aside._ready_count.text, "1 pronta", "e o título conta as prontas")
+
+	Account.token = saved_token
+	Friends.list = saved_list
+	Friends.online = saved_online
+	Account.missions = saved_missions
+	aside.free()

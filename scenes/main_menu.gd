@@ -22,6 +22,9 @@ extends Control
 ##
 ## Os favoritos vêm na frente da grade, e a estrela mora no canto do bloco.
 ##
+## Na tela larga, à direita do catálogo, ficam os amigos e as missões de hoje
+## (`MenuAside`): o que no celular são as gavetas da barra de cima.
+##
 ## ## Para onde esta tela leva
 ##
 ## Para a folha do jogo, para as outras duas abas, e para a partida guardada. Ela
@@ -52,6 +55,8 @@ var _gate: UpdateGate = null
 static var _gifts_seen: Array = []
 ## Com quantas colunas a grade foi montada, para remontar só quando isso muda.
 var _columns := 0
+## A coluna da direita, enquanto a tela está larga.
+var _aside: MenuAside = null
 var _missions: MissionsPanel = null
 var _toast: Banner = null
 ## O convite para proteger a conta, e o `EmailPanel` que ele abre.
@@ -93,6 +98,7 @@ func _ready() -> void:
 	if not Net.relay_available():
 		%Tabs.disabled = [AppTabs.ONLINE] as Array[StringName]
 	%Tabs.picked.connect(_go_tab)
+	%Tabs.docked.connect(_dock_aside)
 
 	_sheet = GameSheet.new()
 	add_child(_sheet)
@@ -362,14 +368,40 @@ func _open_shop() -> void:
 	get_tree().change_scene_to_file(SHOP_SCENE)
 
 
-func _open_friends() -> void:
+func _open_friends() -> FriendsDrawer:
 	if _leaving or _drawer() != null:
-		return
+		return null
 	Sound.play(Sound.Cue.TAP)
 	var drawer := FriendsDrawer.new()
 	drawer.watch_requested.connect(_watch_friend)
 	drawer.invite_requested.connect(_invite_friend)
 	add_child(drawer)
+	return drawer
+
+
+## Um amigo da coluna da direita: a gaveta abre já na conversa com ele, como
+## tocar nele dentro da gaveta.
+func _open_friend(id: String) -> void:
+	var drawer := _open_friends()
+	if drawer != null:
+		drawer.open_chat(id)
+
+
+## A barra de abas foi para a esquerda ou voltou: a coluna da direita entra na
+## mesma linha (`AppTabs.docked`), à direita do conteúdo, ou sai com ela.
+func _dock_aside(side: bool) -> void:
+	if not side:
+		if _aside != null:
+			_aside.queue_free()
+			_aside = null
+		return
+	if _aside != null:
+		return
+	_aside = MenuAside.new()
+	_aside.friend_pressed.connect(_open_friend)
+	_aside.friends_pressed.connect(_open_friends)
+	_aside.missions_pressed.connect(_open_missions)
+	%Tabs.get_parent().add_child(_aside)
 
 
 ## Pela tela de entrar, como a partida guardada: é ela que sabe esperar a sala

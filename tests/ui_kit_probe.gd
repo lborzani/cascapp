@@ -449,7 +449,10 @@ func _probe_tabs_wide() -> void:
 	column.add_child(tabs)
 	for node: Node in [safe, column, body, tabs]:
 		node.owner = screen
+	var docked: Array[bool] = []
+	tabs.docked.connect(func(side: bool) -> void: docked.append(side))
 	await process_frame
+	_equals(docked, [true] as Array[bool], "avisa que foi para a esquerda")
 
 	_check(tabs.side, "1280 de largura: a barra vai para a esquerda")
 	var row := tabs.get_parent()
@@ -482,6 +485,7 @@ func _probe_tabs_wide() -> void:
 	stage.size = Vector2i(432, 768)
 	await process_frame
 	_check(not tabs.side, "432 de largura: a barra volta para baixo")
+	_equals(docked, [true, false] as Array[bool], "e avisa que voltou")
 	_equals(tabs.get_parent(), column, "de volta ao VBox")
 	_equals(column.get_child(column.get_child_count() - 1), tabs, "no fim dele")
 	_equals(column.get_parent(), safe, "e o VBox de volta ao lugar")
