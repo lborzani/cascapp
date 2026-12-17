@@ -217,6 +217,18 @@ func _app_side() -> void:
 	_check(Account.owns("title_explorer"), "o título entra na carteira do app")
 	_check(_find(Account.missions, "p_explorer").get("claimed", false), "e a lista marca resgatada")
 	_equals(await Account.claim_mission("p_explorer"), 409, "de novo: 409")
+	# O toque em "Usar" do painel, da missão resgatada até o visual gravado na conta.
+	var claimed := MissionsPanel.new()
+	add_child(claimed)
+	claimed._tabs.selected.emit(1)
+	var wear := claimed._rows.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Usar")
+	_equals(wear.size(), 1, "a missão resgatada oferece Usar")
+	wear[0].pressed.emit()
+	await _until(func() -> bool: return not claimed._busy)
+	_equals(Account.look.get(Cosmetics.TITLE), "title_explorer", "e o título entra em uso")
+	var worn := claimed._rows.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Em uso")
+	_equals(worn.size(), 1, "e o botão passa a Em uso")
+	claimed.close()
 
 	print("texto das missões")
 	_equals(MissionsPanel.describe({"kind": "win", "target": 3, "game": "uno"}), "Vença 3 partidas de Uno", "vencer num jogo")
