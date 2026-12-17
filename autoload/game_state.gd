@@ -555,10 +555,24 @@ func supports_mode(mode: int, id: StringName = game_id) -> bool:
 	return modes.has(mode)
 
 
+## O jogo foi desligado no painel de administração. Vale para partida nova, em
+## qualquer modo: a que está em andamento termina, e quem caiu dela volta.
+func is_off(id: StringName = game_id) -> bool:
+	return Account.games_off.has(String(id))
+
+
+## O recado do painel para quem procura o jogo desligado.
+func off_notice(id: StringName = game_id) -> String:
+	var notice := str(Account.games_off.get(String(id), ""))
+	return notice if not notice.is_empty() else "Este jogo está em manutenção. Volte mais tarde."
+
+
 ## Um modo que o jogo aceita **e** que este aparelho consegue executar. Sala
-## precisa de servidor configurado; os outros dois só precisam da tela.
+## precisa de servidor configurado; os outros dois só precisam da tela. Com o jogo
+## fora do ar não há modo nenhum, e é daqui que a tela inicial, a folha e o
+## convite de amigo ficam sabendo.
 func mode_available(mode: int, id: StringName = game_id) -> bool:
-	if not supports_mode(mode, id):
+	if is_off(id) or not supports_mode(mode, id):
 		return false
 	return Net.relay_available() if mode == Mode.ONLINE else true
 
@@ -811,6 +825,8 @@ func restart_match() -> void:
 ## xadrez). Quem assiste não grava: a partida não é dele. Devolve a linha, ou a
 ## que já estava lá quando o fim chega de novo.
 func record_result(mood: int, stats: Array = [], extra := {}) -> Dictionary:
+	# O "Jogar de novo" está na tela: o jogo pode ter saído do ar durante a partida.
+	Account.fetch_games()
 	if Net.is_spectator or match_started_at <= 0:
 		return {}
 	var games := Prefs.history()

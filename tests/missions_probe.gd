@@ -92,12 +92,12 @@ func _admin_events() -> void:
 	var now := int(Time.get_unix_time_from_system())
 	var key := "probe_%d" % Time.get_ticks_usec()
 	var event: Dictionary = (await _admin.call_api(HTTPClient.METHOD_POST, "/api/collections/events/records", {
-		"key": key, "name": "Evento de teste", "starts": _date(now - 3600), "ends": _date(now + 3600),
+		"key": key, "name": "Evento de teste", "starts": _date(now - 3600), "ends": _date(now + 3600), "published": true,
 	}))["data"]
 	_check(event.has("id"), "o admin cria o evento")
 	var missions_url := "/api/collections/missions/records"
 	var base := {"key": key + "_m", "track": "event", "event": event.get("id", ""), "kind": "play", "target": 1, "reward_coins": 5, "active": true}
-	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"reward_item": "title_nada"}, true)))["code"], 400, "item do prêmio que não existe: 400")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"reward_items": ["title_nada"]}, true)))["code"], 400, "item do prêmio que não existe: 400")
 	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"event": ""}, true)))["code"], 400, "missão de evento sem evento: 400")
 	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base.merged({"reward_coins": 0}, true)))["code"], 400, "missão que não paga nada: 400")
 	_equals((await _admin.call_api(HTTPClient.METHOD_POST, missions_url, base))["code"], 200, "e cria a missão do evento")
@@ -113,6 +113,83 @@ func _admin_events() -> void:
 	_check(_find(await _missions(), key + "_m").is_empty(), "fechada a janela, a missão some")
 	_equals((await _claim(key + "_m"))["code"], 404, "e não se resgata")
 	await _admin.call_api(HTTPClient.METHOD_DELETE, "/api/collections/events/records/" + str(event.get("id", "")), {})
+	await _panel_events()
+
+
+## O evento pela rota do painel (`pb_hooks/eventos.pb.js`): rascunho, publicação,
+## aviso, item na loja e o resgate depois do fim.
+func _panel_events() -> void:
+	print("eventos pelo painel")
+	const ROUTE := "/api/cascapp/admin/events"
+	var now := int(Time.get_unix_time_from_system())
+	var mission := {"kind": "play", "game": "uno", "target": 1, "reward_coins": 5, "reward_items": ["hat_santa", "frame_lights"]}
+	var later := {"kind": "play", "game": "uno", "target": 9, "reward_coins": 5}
+	var body := {
+		"name": "Evento do painel", "starts": (now - 3600) * 1000, "ends": (now + 3600) * 1000,
+		"notice": "Começou!", "published": false, "missions": [mission, later],
+	}
+	_check((await _post(ROUTE, body))["code"] in [401, 403], "conta comum não cria evento")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body.merged({"ends": 1}, true)))["code"], 400, "fim antes do início: 400")
+	var before := await _rows("events")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body.merged({"missions": [mission, mission.merged({"reward_items": ["hat_santa", "item_nada"]}, true)]}, true)))["code"], 400, "uma missão errada: 400")
+	_equals((await _rows("events")).size(), before.size(), "e o evento não fica pela metade")
+
+	var made: Dictionary = await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body)
+	_equals(made["code"], 200, "rascunho salvo")
+	var id := str((made["data"] as Dictionary).get("id", "")) if made["data"] is Dictionary else ""
+	var missions := (await _rows("missions")).filter(func(m: Dictionary) -> bool: return m["event"] == id)
+	_equals(missions.size(), 2, "com as duas missões")
+	if missions.size() != 2:
+		return
+	missions.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a["target"] < b["target"])
+	var key := str(missions[0]["key"])
+	_check(_find(await _missions(), key).is_empty(), "ninguém vê o rascunho")
+	await Account.fetch_prices()
+	_check(not "hat_santa" in Account.exclusive, "nem o item na loja")
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, "/api/crons/eventos", {}))["code"], 204, "a tarefa do aviso roda")
+	await get_tree().create_timer(0.5).timeout
+	_equals((await _row("events", id)).get("notified"), "", "e rascunho não avisa")
+
+	mission["id"] = missions[0]["id"]
+	body.merge({"id": id, "published": true, "missions": [mission]}, true)
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body))["code"], 200, "publicado, sem a segunda missão")
+	_equals((await _rows("missions")).filter(func(m: Dictionary) -> bool: return m["event"] == id).map(func(m: Dictionary) -> String: return m["key"]), [key], "que saiu, e a primeira guarda a chave")
+	_check(not _find(await _missions(), key).is_empty(), "a missão entra no ar")
+	await Account.fetch_prices()
+	_check("hat_santa" in Account.exclusive, "e o item aparece na loja")
+	_check(not Account.owns("hat_santa"), "trancado")
+	await _admin.call_api(HTTPClient.METHOD_POST, "/api/crons/eventos", {})
+	await get_tree().create_timer(0.5).timeout
+	var notified := str((await _row("events", id)).get("notified", ""))
+	_check(not notified.is_empty(), "o aviso sai")
+	await _admin.call_api(HTTPClient.METHOD_POST, "/api/crons/eventos", {})
+	await get_tree().create_timer(0.5).timeout
+	_equals((await _row("events", id)).get("notified"), notified, "uma vez só")
+
+	await _post("/api/cascapp/reward", {"game": "uno", "result": "loss"})
+	body.merge({"ends": (now - 60) * 1000}, true)
+	_equals((await _admin.call_api(HTTPClient.METHOD_POST, ROUTE, body))["code"], 200, "encerrado")
+	await Account.fetch_prices()
+	_check(not "hat_santa" in Account.exclusive, "o item sai da loja")
+	_check(not Account.owns("hat_santa"), "e continua trancado para quem não tem")
+	var claim := await _claim(key)
+	_equals(claim["code"], 200, "quem completou ainda resgata")
+	_equals(claim["data"].get("items"), ["hat_santa", "frame_lights"], "o conjunto todo")
+	_check(["hat_santa", "frame_lights"].all(func(item: String) -> bool: return item in claim["data"].get("owned", [])), "que entra nos itens dela")
+	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"look": {"hat": "hat_santa"}}))["code"], 200, "e equipa o item")
+	_equals((await _claim(key))["code"], 404, "e só uma vez")
+	await _admin.call_api(HTTPClient.METHOD_DELETE, "/api/collections/events/records/" + id, {})
+	_check((await _rows("missions")).all(func(m: Dictionary) -> bool: return m["event"] != id), "apagar o evento leva as missões")
+
+
+func _rows(collection: String) -> Array:
+	var reply: Dictionary = await _admin.call_api(HTTPClient.METHOD_GET, "/api/collections/%s/records?perPage=500" % collection, {})
+	return reply["data"].get("items", []) if reply["data"] is Dictionary else []
+
+
+func _row(collection: String, id: String) -> Dictionary:
+	var reply: Dictionary = await _admin.call_api(HTTPClient.METHOD_GET, "/api/collections/%s/records/%s" % [collection, id], {})
+	return reply["data"] if reply["data"] is Dictionary else {}
 
 
 ## O lado do app: `Account` e o `MissionsPanel`, com outra conta nova.
@@ -140,6 +217,18 @@ func _app_side() -> void:
 	_check(Account.owns("title_explorer"), "o título entra na carteira do app")
 	_check(_find(Account.missions, "p_explorer").get("claimed", false), "e a lista marca resgatada")
 	_equals(await Account.claim_mission("p_explorer"), 409, "de novo: 409")
+	# O toque em "Usar" do painel, da missão resgatada até o visual gravado na conta.
+	var claimed := MissionsPanel.new()
+	add_child(claimed)
+	claimed._tabs.selected.emit(1)
+	var wear := claimed._rows.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Usar")
+	_equals(wear.size(), 1, "a missão resgatada oferece Usar")
+	wear[0].pressed.emit()
+	await _until(func() -> bool: return not claimed._busy)
+	_equals(Account.look.get(Cosmetics.TITLE), "title_explorer", "e o título entra em uso")
+	var worn := claimed._rows.find_children("*", "Button", true, false).filter(func(b: Button) -> bool: return b.text == "Em uso")
+	_equals(worn.size(), 1, "e o botão passa a Em uso")
+	claimed.close()
 
 	print("texto das missões")
 	_equals(MissionsPanel.describe({"kind": "win", "target": 3, "game": "uno"}), "Vença 3 partidas de Uno", "vencer num jogo")
@@ -147,6 +236,8 @@ func _app_side() -> void:
 	_equals(MissionsPanel.describe({"kind": "variety", "target": 4}), "Jogue 4 jogos diferentes", "variados")
 	_equals(MissionsPanel.prize_text({"reward_item": "title_veteran", "reward_coins": 0}), "Título Veterano", "prêmio item")
 	_equals(MissionsPanel.prize_text({"reward_item": "", "reward_coins": 30}), "+30 moedas", "prêmio moedas")
+	_equals(MissionsPanel.prize_text({"reward_items": ["hat_santa", "frame_lights"], "reward_coins": 50}), "Gorro de Papai Noel · Moldura Pisca-pisca · +50 moedas", "prêmio com vários itens")
+	_equals(MissionsPanel.prize_text({"reward_items": ["item_de_2030"]}), "Item da versão nova do app", "item que este app não conhece")
 	_equals(MissionsPanel.tabs_for([{"key": "natal", "name": "Natal"}]).size(), 3, "uma aba por evento no ar")
 
 	print("painel")
@@ -156,7 +247,32 @@ func _app_side() -> void:
 	_equals(panel._rows.get_child_count(), 3, "Hoje mostra as três do dia")
 	panel._tabs.selected.emit(1)
 	_equals(panel._rows.get_child_count(), 3, "Conquistas mostra as três")
+	panel._tabs.selected.emit(0)
 	panel.close()
+
+	print("evento")
+	var day := 86400
+	var now := int(Time.get_unix_time_from_system())
+	var kit := {"key": "e_kit", "track": "event", "event": "natal", "kind": "play", "target": 2, "progress": 2, "claimed": false, "reward_coins": 50, "reward_items": ["hat_santa", "banner_village"]}
+	var half := kit.merged({"key": "e_half", "progress": 1, "reward_items": []}, true)
+	_equals(EventCard.detail([kit, half], now + day, now), "1 prêmio para resgatar · até %s" % MissionsPanel.when(now + day), "o prêmio à espera vem primeiro")
+	_equals(EventCard.detail([kit.merged({"claimed": true}, true), half], now + day, now), "1 de 2 missões · até %s" % MissionsPanel.when(now + day), "sem prêmio, o progresso")
+	_equals(EventCard.detail([kit], now - day, now), "1 prêmio para resgatar · até %s" % MissionsPanel.when(now + 6 * day), "depois do fim, o prazo do resgate")
+	_equals(EventCard.cover_of([half, kit]), "banner_village", "o cartão usa a capa que o evento paga")
+	_equals(EventCard.cover_of([half]), EventCard.FALLBACK, "ou a aurora")
+	var before := [Account.missions, Account.events]
+	Account.missions = [kit.merged({"claimed": true}, true)]
+	Account.events = [{"key": "natal", "name": "Natal", "ends": now - day}]
+	var event_panel := MissionsPanel.new()
+	event_panel.first_event = "natal"
+	add_child(event_panel)
+	_equals(event_panel._tab, 2, "abre na aba do evento")
+	_check(event_panel._note.text.begins_with("O evento acabou."), "evento encerrado diz o prazo")
+	var use: Button = event_panel._rows.find_children("*", "Button", true, false)[0]
+	_equals(use.text, "Usar tudo", "resgatada com itens: veste tudo")
+	event_panel.close()
+	Account.missions = before[0]
+	Account.events = before[1]
 
 	print("folha da tela inicial")
 	var sheet := MissionsPanel.new()

@@ -1,4 +1,5 @@
 import { createVerifier } from './accounts.js';
+import { createGameSwitch } from './games.js';
 import { createReporter } from './ratings.js';
 import { createRelay, type RelayOptions } from './server.js';
 
@@ -20,11 +21,14 @@ const udp: Pick<RelayOptions, 'udp'> =
     ? {}
     : { udp: { host: udpHost, port: Number(udpPort), secret: UDP_SECRET } };
 
+const games = POCKETBASE_URL === '' ? null : createGameSwitch(POCKETBASE_URL);
+
 const relay = createRelay(
-  POCKETBASE_URL === ''
+  games === null
     ? udp
     : {
         ...udp,
+        gameNotice: games.notice,
         verifyToken: createVerifier(POCKETBASE_URL),
         ...(RELAY_SECRET === '' ? {} : { reportResult: createReporter(POCKETBASE_URL, RELAY_SECRET) }),
       }

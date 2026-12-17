@@ -7,6 +7,17 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.2
+
+- Eventos: missões por tempo limitado, com prêmios que não estão à venda. Quando um começar, chega um aviso no celular e ele aparece na tela inicial. O primeiro é o de Natal.
+- Dois conjuntos novos de peças de xadrez na loja: Bichos e Boteco. O Clássico, o Minimalista e o Medieval foram redesenhados, e o padrão continua igual.
+- Cinco tabuleiros novos: Calçadão, Couro, Azulejo, Toalha de boteco e Ardósia.
+- Bolas de boliche com desenho novo: Galáxia, Chamas, Oceano, Madeira, Xadrez, Cromada, Neon e Cristal.
+- Quando um jogo precisar de conserto, ele aparece como "Em manutenção" na tela inicial, com um recado. Partida que já começou vai até o fim.
+- A vibração na sua vez agora funciona no Android.
+- Abrir um presente com moedas mostrava o saldo errado até você reabrir o app. Corrigido.
+- Com a internet ruim, o app entra na sua conta mais rápido.
+
 ## 1.99.1
 
 - Desafios e treino de xadrez: a dica às vezes destacava uma peça e nenhum lance dela era aceito. Agora o melhor lance da análise sempre vale.

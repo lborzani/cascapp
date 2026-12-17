@@ -397,7 +397,13 @@ func _ready() -> void:
 	var url := Account.base_url()
 	Account.sign_out()
 	OS.set_environment("CASCAPP_PB_URL", "http://127.0.0.1:1")
+	Account._retry.wait_time = Account.RETRY_FIRST
 	_check(not await Account.sign_in(), "não entra, sem travar")
+	_check(Account._retry.time_left > 0.0 and Account._retry.time_left <= Account.RETRY_FIRST, "e tenta de novo em poucos segundos")
+	_equals(Account._retry.wait_time, Account.RETRY_FIRST * 2.0, "esperando o dobro se falhar outra vez")
+	for i in 6:
+		await Account.sign_in()
+	_equals(Account._retry.wait_time, Account.RETRY_MAX, "até o teto")
 	OS.set_environment("CASCAPP_PB_URL", url)
 	Account._retry.stop()
 

@@ -12,9 +12,8 @@ das partidas roda no mesmo compose e sai pelo túnel do Cloudflare
 |---|---|---|
 | API | `https://api.cascapp.com.br/api/` | internet (túnel do Cloudflare, só `^/api/`) |
 | Busca (`/search`) | `https://api.cascapp.com.br/search` | internet, só com token de conta (`worker/search.mjs`) |
-| Painel admin | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
-| Painel de crashes | `https://homeserver.tailb8b7e1.ts.net:8092/crashes/` | só a tailnet; entra com o superusuário (`pb_public/crashes/`) |
-| Painel de relatos | `https://homeserver.tailb8b7e1.ts.net:8092/reports/` | só a tailnet; entra com o superusuário (`pb_public/reports/`) |
+| Painel do Cascapp (jogos, eventos, relatos e crashes) | `https://homeserver.tailb8b7e1.ts.net:8092/admin/` | só a tailnet; entra com o superusuário (`pb_public/admin/`) |
+| Admin do PocketBase | `https://homeserver.tailb8b7e1.ts.net:8092/_/` | só a tailnet (`tailscale serve`) |
 | Container | `127.0.0.1:8092` no `homeserver` | só o próprio servidor |
 
 O app usa `https://api.cascapp.com.br` como endereço base. O túnel do Cloudflare
@@ -135,20 +134,32 @@ rotas, no `tests/shop_probe.tscn` contra um PocketBase local.
 
 ### Missões e eventos
 
-Editados no painel admin, sem deploy (`pb_migrations/1764100000_missoes.js`):
+Editados sem deploy (`pb_migrations/1764100000_missoes.js` e
+`1765800000_eventos.js`): os eventos, na aba Eventos do painel; as diárias e as
+conquistas, no admin do PocketBase.
 
-- `events`: `key`, `name`, `starts`, `ends`. Fora da janela, as missões do
-  evento somem e não se resgatam.
+- `events`: `key`, `name`, `starts`, `ends`, `published`, `notice` e `notified`.
+  Sem `published` é rascunho, e ninguém vê. Acabada a janela, as missões somem,
+  menos as completas, que se resgatam por mais 7 dias (`CLAIM_MS`).
+- O aviso (`notice`) vai para todos os celulares quando o evento começa, uma vez:
+  a tarefa `eventos` roda a cada minuto e marca `notified` antes de mandar.
+  Adiar o início para o futuro limpa a marca.
 - `missions`: `track` (`daily`: 3 sorteadas por conta e por dia; `perm`:
   conquista que nunca zera; `event`: precisa de `event`), `kind` (`play`, `win`,
   `variety` = jogos diferentes), `game` opcional, `target`, `title` opcional,
-  `reward_coins`, `reward_item` (de `shop_items`, normalmente um exclusivo) e
-  `active`. Um hook recusa missão que não paga nada, item que não está no
-  catálogo e evento faltando ou sobrando.
+  `reward_coins`, `reward_items` (lista de ids de `shop_items`, normalmente
+  exclusivos, até 20) e `active`. Um hook recusa missão que não paga nada, item
+  que não está no catálogo e evento faltando ou sobrando.
 
-Para criar um evento: um registro em `events`, as missões com `track = event`
-apontando para ele e, se pagarem item novo, o item em `shop_items` com
-`exclusive = true` (o desenho precisa já existir no app).
+- `POST /api/cascapp/admin/events`, só do superusuário: grava um evento e as
+  missões dele numa transação, `{id?, name, starts, ends, notice, published,
+  missions: [{id?, kind, game, target, title, reward_coins, reward_items}]}`, com
+  os horários em milissegundos. Missão que não vem no pedido sai.
+
+Item novo precisa estar em `shop_items` com `exclusive = true`, e o desenho já tem
+de existir no app. A loja só mostra trancado o exclusivo que alguma missão paga
+agora: o de um evento some quando ele acaba. O painel mostra os nomes a partir de
+`pb_public/admin/items.json`, gerado por `tools/build_panel_items.gd`.
 
 - `GET /api/cascapp/missions`: as missões valendo para quem pede, com
   `progress` e `claimed`, e os eventos no ar.
@@ -157,7 +168,28 @@ apontando para ele e, se pagarem item novo, o item em `shop_items` com
 - O progresso anda no `/reward`, que devolve `missions_done`. O estado mora em
   `users.missions_state`, que o app não escreve.
 
-Teste: `node --test pocketbase/missoes.test.js` e `tests/missions_probe.tscn`.
+Teste: `node --test pocketbase/missoes.test.js pocketbase/eventos.test.js` e
+`tests/missions_probe.tscn`.
+
+### Jogos no ar
+
+A coleção `games` (`pb_migrations/1765700000_jogos_no_ar.js`) liga e desliga cada
+jogo sem publicar versão: `key`, `enabled`, `message` (o recado, até 140) e
+`since`, que o hook grava ao mudar de estado. Jogo sem registro está no ar.
+Quem muda é a aba Jogos do painel (`pb_public/admin/`), que pede confirmação.
+
+- `GET /api/cascapp/games`, aberta: `{off: {<jogo>: <recado>}}`, só os desligados.
+- O relay lê a rota a cada 30 s (`relay/src/games.ts`). Recusa sala nova e quem
+  chega numa que ainda esperava jogador, com o erro `game_off`, e desfaz essas
+  salas. Partida que já começou segue até o fim, com reconexão. Sem resposta do
+  PocketBase, vale a última lista.
+- Missão do jogo desligado sai da lista, menos a já completada. No lugar de uma
+  diária entra a próxima do sorteio; as outras não mudam.
+- O app pergunta ao abrir, ao voltar para a frente, ao abrir a folha de um jogo e
+  no fim da partida (`Account.fetch_games`), e guarda a resposta para quando
+  estiver sem rede. Quem decide nas telas é `Game.is_off`.
+
+Teste: `tests/games_probe.tscn` e, no relay, `src/games.test.ts`.
 
 ### Presentes
 
@@ -227,8 +259,8 @@ responde 200 e o app a marca como tratada. Cada conta manda no máximo 5 relatos
 em 24 h (429 depois disso). Teste: `node --test pocketbase/crash.test.js` e
 `tests/crash_probe.tscn`.
 
-O painel `pb_public/crashes/index.html` (servido pelo próprio PocketBase com
-`--publicDir`) mostra os relatos: crashes por dia e por motivo, agrupados por
+A aba Crashes do painel (`pb_public/admin/index.html`, servido pelo próprio
+PocketBase com `--publicDir`) mostra os relatos: crashes por dia e por motivo, agrupados por
 motivo, versão e última tela, e o detalhe de cada um com o log e o tombstone já
 lido. Como o túnel só repassa `/api/`, ele só abre pela tailnet.
 
@@ -245,7 +277,7 @@ O mesmo relato (`user` + `key`) não duplica: a rota responde 200. Cada conta ma
 no máximo 10 em 24 h (429), com até 24 MB cada (413). Os vídeos são protegidos: o
 endereço só abre com o token de arquivo do superusuário.
 
-O painel `pb_public/reports/index.html` mostra cada relato com o texto, os vídeos em
+A aba Relatos do painel (`pb_public/admin/index.html`) mostra cada relato com o texto, os vídeos em
 sequência e o log, por jogo e por versão. O app é testado por
 `tests/report_probe.tscn`.
 

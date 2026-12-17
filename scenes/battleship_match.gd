@@ -90,6 +90,7 @@ func _ready() -> void:
 	# Sem isto o cartão só se corrigia no lance seguinte.
 	Net.names_changed.connect(_refresh)
 	Net.rematch_requested.connect(_on_rematch_requested)
+	Account.games_changed.connect(_refresh_rematch)
 	Net.rematch_accepted.connect(func(_white: int) -> void: _start_rematch())
 	Net.rematch_declined.connect(_on_rematch_declined)
 
@@ -423,6 +424,7 @@ func _refresh_rematch() -> void:
 	else:
 		button.disabled = false
 		button.text = "Revanche"
+	GameLock.apply(button, Game.BATTLESHIP)
 
 
 ## Volta ao posicionamento, e não a um tabuleiro pronto: numa revanche a graça é

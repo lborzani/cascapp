@@ -132,6 +132,7 @@ func _ready() -> void:
 	resized.connect(_fit_layout)
 	_fit_layout()
 	%AgainButton.pressed.connect(_restart)
+	GameLock.guard(%AgainButton, Game.UNO)
 	%OverlayLeaveButton.pressed.connect(_leave)
 	%Overlay.visible = false
 	%ChoiceLayer.visible = false

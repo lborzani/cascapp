@@ -46,6 +46,12 @@ const AVATAR_DEFAULTS := {HAIR: "hair_short", TOP: "top_tee", BOTTOM: "bottom_je
 ## do avatar e as quatro cores, com folga. O mesmo número do `LOOK_SLOTS` de
 ## `pocketbase/pb_hooks/loja.js`, que recusa o visual maior.
 const LOOK_SLOTS := 24
+## O tipo de cada encaixe, para dizer um item fora da loja ([method label_of]).
+const KINDS := {
+	BALL: "Bola", CUE: "Taco", BOARD: "Tabuleiro", PIECES: "Peças", FINISH: "Acabamento", TOKEN: "Peão",
+	DECK: "Baralho", FRAME: "Moldura", BANNER: "Capa", TITLE: "Título", NAME_COLOR: "Cor do nome",
+}
+
 ## O taco de sempre desenrolado, só para a amostra da loja.
 const DEFAULT_CUE := "res://assets/pool/cues/cue_default.png"
 ## A textura da bola padrão (o mármore que a cor do assento pinta), para a amostra.
@@ -60,17 +66,20 @@ const ITEMS := {
 	"ball_checker": {"slot": BALL, "name": "Xadrez", "art": "res://assets/bowling/skins/ball_checker.png"},
 	# As especiais (`art/bowling/build_special_balls.py`): o material também muda.
 	# `metallic` e `roughness` como no `StandardMaterial3D`; `glow` acende a própria
-	# textura (o escuro quase não brilha); `alpha` é vidro.
+	# textura (o escuro quase não brilha).
 	"ball_chrome": {
 		"slot": BALL, "name": "Cromada", "art": "res://assets/bowling/skins/ball_chrome.png",
-		"metallic": 0.55, "roughness": 0.08,
+		"metallic": 0.25, "roughness": 0.08,
 	},
 	"ball_neon": {"slot": BALL, "name": "Neon", "art": "res://assets/bowling/skins/ball_neon.png", "glow": 2.2},
 	"ball_crystal": {
 		"slot": BALL, "name": "Cristal", "art": "res://assets/bowling/skins/ball_crystal.png",
-		"alpha": 0.5, "roughness": 0.02,
+		"glow": 0.45, "roughness": 0.02,
 	},
 	"ball_lava": {"slot": BALL, "name": "Lava", "art": "res://assets/bowling/skins/ball_lava.png", "glow": 1.6},
+	# Os de evento (`event`): prêmio das missões de um evento, fora da venda e do
+	# sorteio das máquinas ([method random_look]).
+	"ball_ornament": {"slot": BALL, "name": "Enfeite de Natal", "art": "res://assets/bowling/skins/ball_ornament.png", "event": true},
 	"ball_pioneer": {
 		"slot": BALL, "name": "Pioneira", "art": "res://assets/bowling/skins/ball_pioneer.png", "glow": 1.3, "testers": true,
 	},
@@ -107,6 +116,36 @@ const ITEMS := {
 		"frame": Color("8a3a5c"), "last": Color("fff08a"), "last_dark": Color("ffc95a"),
 		"texture": "res://assets/boards/candy.png",
 	},
+	"board_boardwalk": {
+		"slot": BOARD, "name": "Calçadão", "light": Color("f1ece0"), "dark": Color("6a6d76"),
+		"frame": Color("2b2d33"), "last": Color("ece57c"), "last_dark": Color("bfae45"),
+		"texture": "res://assets/boards/boardwalk.png",
+	},
+	"board_leather": {
+		"slot": BOARD, "name": "Couro", "light": Color("e6bb8a"), "dark": Color("9a5636"),
+		"frame": Color("3a1d12"), "last": Color("f8de7c"), "last_dark": Color("d9a53c"),
+		"texture": "res://assets/boards/leather.png",
+	},
+	"board_tile": {
+		"slot": BOARD, "name": "Azulejo", "light": Color("f6f8fb"), "dark": Color("5579cf"),
+		"frame": Color("1d2f63"), "last": Color("ffe98a"), "last_dark": Color("dcc04e"),
+		"texture": "res://assets/boards/tile.png",
+	},
+	"board_cloth": {
+		"slot": BOARD, "name": "Toalha de boteco", "light": Color("fff6ee"), "dark": Color("b02e33"),
+		"frame": Color("4f1216"), "last": Color("ffe680"), "last_dark": Color("f2b544"),
+		"texture": "res://assets/boards/cloth.png",
+	},
+	"board_slate": {
+		"slot": BOARD, "name": "Ardósia", "light": Color("c3ccd6"), "dark": Color("657283"),
+		"frame": Color("232a33"), "last": Color("e3e48e"), "last_dark": Color("b0b454"),
+		"texture": "res://assets/boards/slate.png",
+	},
+	"board_snow": {
+		"slot": BOARD, "name": "Neve e pinheiro", "light": Color("eef6fb"), "dark": Color("53a789"),
+		"frame": Color("5c1220"), "last": Color("ffe98a"), "last_dark": Color("f0c83e"),
+		"texture": "res://assets/boards/snow.png", "event": true,
+	},
 	# O dos testadores: pérola mentolada e violeta índigo sob um céu de nebulosa e
 	# estrelas, moldura da noite e último lance em ouro, como o resto do conjunto.
 	"board_pioneer": {
@@ -125,6 +164,7 @@ const ITEMS := {
 	"frame_flames": {"slot": FRAME, "name": "Chamas", "style": "flames"},
 	"frame_laurel": {"slot": FRAME, "name": "Louros", "style": "laurel"},
 	"frame_rainbow": {"slot": FRAME, "name": "Arco-íris", "style": "rainbow"},
+	"frame_lights": {"slot": FRAME, "name": "Pisca-pisca", "style": "lights", "event": true},
 	# Os de testador (`testers`): o agradecimento a quem testou o app desde o
 	# começo, mandados num kit de presente pelo admin. Não se compram nem saem por
 	# missão, e a loja só os mostra a quem já tem.
@@ -137,6 +177,10 @@ const ITEMS := {
 	"banner_checker": {"slot": BANNER, "name": "Tabuleiro", "colors": [Color("3b3478"), Color("272250")], "pattern": "checker"},
 	"banner_waves": {"slot": BANNER, "name": "Ondas", "colors": [Color("2f9bd6"), Color("124a7a")], "pattern": "waves"},
 	"banner_aurora": {"slot": BANNER, "name": "Aurora", "colors": [Color("0a1d33"), Color("120f38")], "pattern": "aurora"},
+	"banner_village": {
+		"slot": BANNER, "name": "Vila nevada", "colors": [Color("0c1440"), Color("2b3f8f"), Color("7f9be0")],
+		"pattern": "village", "light_ground": true, "event": true,
+	},
 	"banner_pioneer": {
 		"slot": BANNER, "name": "Céu dos Pioneiros", "colors": [Color("070a1f"), Color("1b1046"), Color("2a0d3b")],
 		"pattern": "pioneer", "testers": true,
@@ -154,6 +198,7 @@ const ITEMS := {
 	"title_veteran": {"slot": TITLE, "name": "Veterano"},
 	"title_champion": {"slot": TITLE, "name": "Campeão"},
 	"title_explorer": {"slot": TITLE, "name": "Explorador"},
+	"title_christmas": {"slot": TITLE, "name": "Espírito natalino", "event": true},
 	# `shine` passa um brilho dourado pelas letras (`ProfileStyle.dress_title`).
 	"title_pioneer": {"slot": TITLE, "name": "Testador Fundador", "shine": true, "testers": true},
 	# Cores do nome; `rainbow` pinta cada letra de uma cor.
@@ -162,6 +207,8 @@ const ITEMS := {
 	"name_emerald": {"slot": NAME_COLOR, "name": "Esmeralda", "color": Color("3ee08f")},
 	"name_neon": {"slot": NAME_COLOR, "name": "Neon", "color": Color("39e6ff")},
 	"name_rainbow": {"slot": NAME_COLOR, "name": "Arco-íris", "rainbow": true},
+	# `frost`: branco descendo para azul gelo (`ui/frost_text.gdshader`).
+	"name_frost": {"slot": NAME_COLOR, "name": "Geada", "frost": true, "event": true},
 	# `pioneer`: menta, violeta e ouro correndo pelas letras (`ui/pioneer_text.gdshader`).
 	"name_pioneer": {"slot": NAME_COLOR, "name": "Pioneiro", "pioneer": true, "testers": true},
 	# Tacos da sinuca (`tools/build_cue_skins.gd`, desenhados por `ui/cue_skin.gdshader`).
@@ -171,6 +218,7 @@ const ITEMS := {
 	"cue_flames": {"slot": CUE, "name": "Chamas", "art": "res://assets/pool/cues/cue_flames.png"},
 	"cue_neon": {"slot": CUE, "name": "Neon", "art": "res://assets/pool/cues/cue_neon.png", "glow": 1.6},
 	"cue_gold": {"slot": CUE, "name": "Ouro", "art": "res://assets/pool/cues/cue_gold.png"},
+	"cue_candy": {"slot": CUE, "name": "Bengala doce", "art": "res://assets/pool/cues/cue_candy.png", "event": true},
 	"cue_pioneer": {"slot": CUE, "name": "Pioneiro", "art": "res://assets/pool/cues/cue_pioneer.png", "testers": true},
 	# Peças do Metrópole: `shape` é a forma em `MonopolyToken.SHAPES`. A cor é a do
 	# assento, menos na Pioneira, que tem as cores dos testadores.
@@ -180,6 +228,7 @@ const ITEMS := {
 	"token_dino": {"slot": TOKEN, "name": "Dinossauro", "shape": "dino"},
 	"token_guitar": {"slot": TOKEN, "name": "Violão", "shape": "guitar"},
 	"token_die": {"slot": TOKEN, "name": "Dado", "shape": "die"},
+	"token_tree": {"slot": TOKEN, "name": "Pinheirinho", "shape": "tree", "event": true},
 	"token_pioneer": {"slot": TOKEN, "name": "Estrela Pioneira", "shape": "star", "testers": true},
 	# Baralhos do Uno: a moldura (`paper`), o verso (`back`, `spot`,
 	# `back_pattern`) e um desenho discreto na face (`face`). As cores de jogo
@@ -189,6 +238,10 @@ const ITEMS := {
 	"deck_neon": {"slot": DECK, "name": "Neon", "paper": Color("3fe6ff"), "back": Color("1b0f35"), "spot": Color("ff4fd8"), "back_pattern": "stripes", "face": "dots"},
 	"deck_night": {"slot": DECK, "name": "Noite", "paper": Color("c9d4ff"), "back": Color("0e1433"), "spot": Color("c9d4ff"), "back_pattern": "stars", "face": "stars"},
 	"deck_candy": {"slot": DECK, "name": "Doces", "paper": Color("ffe1ef"), "back": Color("ff86b4"), "spot": Color("fff4e6"), "back_pattern": "stripes", "face": "stripes"},
+	"deck_christmas": {
+		"slot": DECK, "name": "Noite de Natal", "paper": Color("fff7ee"), "back": Color("0f5b41"), "spot": Color("2fae7c"),
+		"back_pattern": "snow", "face": "snow", "accent": Color("f2fff9"), "emblem": "tree", "event": true,
+	},
 	# O dos testadores: moldura de pérola mentolada, verso do céu dos pioneiros com
 	# a constelação e a mancha violeta, estrelas na face.
 	"deck_pioneer": {
@@ -200,6 +253,9 @@ const ITEMS := {
 	"pieces_staunton": {"slot": PIECES, "name": "Clássico", "dir": "res://assets/pieces/sets/staunton"},
 	"pieces_minimal": {"slot": PIECES, "name": "Minimalista", "dir": "res://assets/pieces/sets/minimal"},
 	"pieces_medieval": {"slot": PIECES, "name": "Medieval", "dir": "res://assets/pieces/sets/medieval"},
+	"pieces_animals": {"slot": PIECES, "name": "Bichos", "dir": "res://assets/pieces/sets/animals"},
+	"pieces_bar": {"slot": PIECES, "name": "Boteco", "dir": "res://assets/pieces/sets/bar"},
+	"pieces_christmas": {"slot": PIECES, "name": "Natal", "dir": "res://assets/pieces/sets/christmas", "event": true},
 	"finish_wood": {
 		"slot": FINISH, "name": "Madeira",
 		"white": {"body": ["#f5dcae", "#e3c28c", "#f2d6a2", "#d9b47a", "#efd09a", "#e0bd84"], "line": "#5a3a1e"},
@@ -244,6 +300,7 @@ const ITEMS := {
 	"hat_beanie": {"slot": HAT, "name": "Gorro"},
 	"hat_bucket": {"slot": HAT, "name": "Chapéu de pescador"},
 	"hat_crown": {"slot": HAT, "name": "Coroa"},
+	"hat_santa": {"slot": HAT, "name": "Gorro de Papai Noel", "event": true},
 	"face_glasses": {"slot": FACE, "name": "Óculos de grau"},
 	"face_shades": {"slot": FACE, "name": "Óculos escuros"},
 	"face_visor": {"slot": FACE, "name": "Óculos esportivo"},
@@ -289,6 +346,13 @@ static func name_of(id: String) -> String:
 	return str(ITEMS.get(id, {}).get("name", id))
 
 
+## Um item em palavras, com o tipo na frente: "Moldura Pioneiro". Os do avatar já
+## dizem o que são.
+static func label_of(id: String) -> String:
+	var kind := str(KINDS.get(ITEMS.get(id, {}).get("slot", ""), ""))
+	return name_of(id) if kind.is_empty() else "%s %s" % [kind, name_of(id)]
+
+
 ## A textura da bola de um visual, ou `null` para a bola padrão (o mármore na cor
 ## do assento). Item que este app não conhece (versão mais nova do outro lado)
 ## também cai no padrão.
@@ -324,7 +388,8 @@ static func avatar_item(look: Dictionary, slot: String) -> String:
 ## jogadores do mesmo aparelho. Sempre o mesmo para a mesma `seed`, então todos
 ## os aparelhos da mesa veem a mesma máquina. Sem bola nem cor da parte de cima:
 ## a bola é a do assento, e a roupa de cima fica na cor dele. Item dos testadores
-## nunca sai no sorteio.
+## ou de evento nunca sai no sorteio, que assim também não muda quando um evento
+## traz item novo: a mesa pode ter versões diferentes do app.
 static func random_look(seed: int) -> Dictionary:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed * 7919 + 13
@@ -334,7 +399,7 @@ static func random_look(seed: int) -> Dictionary:
 			continue
 		if slot == FACE and rng.randf() >= 0.3:
 			continue
-		var choices := of_slot(slot).filter(func(id: String) -> bool: return not ITEMS[id].get("testers", false))
+		var choices := of_slot(slot).filter(func(id: String) -> bool: return not ITEMS[id].get("testers", false) and not ITEMS[id].get("event", false))
 		look[slot] = choices[rng.randi_range(0, choices.size() - 1)]
 	for slot: String in [SKIN, HAIR_COLOR, BOTTOM_COLOR]:
 		look[slot] = "%s_%d" % [slot, rng.randi_range(0, COLORS[slot].size() - 1)]
@@ -418,7 +483,7 @@ static func ball_params(skin: Texture2D) -> Dictionary:
 		var item: Dictionary = ITEMS[id]
 		if item["slot"] == BALL and item["art"] == skin.resource_path:
 			var params := {}
-			for key in ["metallic", "roughness", "glow", "alpha"]:
+			for key in ["metallic", "roughness", "glow"]:
 				if item.has(key):
 					params[key] = item[key]
 			return params

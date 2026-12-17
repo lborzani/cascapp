@@ -11,25 +11,22 @@ extends SceneTree
 ## preta. É o que deixa qualquer conjunto combinar com qualquer acabamento.
 ## Os `.import` saem como `keep`, porque o `PieceRenderer` lê o SVG cru.
 ##
-## Tudo num quadro de 72×72, com o centro em x = 36 e a base em y = 66. Um
-## perfil torneado (`_lathe`) é a metade direita da silhueta, de baixo para cima,
-## em pares (meia largura, y), espelhada; ponto repetido vira quina, o resto é
-## curva (Catmull-Rom).
+## Tudo num quadro de 72×72, com o centro em x = 36 e a base em y = 65, quase na
+## largura do quadro: no celular a casa tem uns 45 px, e peça magra some ao lado
+## das de sempre. Traço solto por fora da silhueta (uma cruz em linha, por
+## exemplo) também some, porque o contorno da peça preta é da cor da casa clara:
+## ali vai uma forma com corpo.
 
 const OUT := "res://assets/pieces/sets"
 const KINDS := ["pawn", "knight", "bishop", "rook", "queen", "king"]
-const STROKE := 3.5
-## Quanto o conjunto em construção é alargado em torno do centro. As peças são
-## desenhadas magras, como de verdade, mas no celular a casa tem uns 45 px, e as
-## de sempre ocupam a casa quase toda: sem alargar, as novas sumiam ao lado delas.
-static var _widen := 1.0
+const STROKE := 3.6
 
 
 func _init() -> void:
-	var sets := {}
-	for entry in [["staunton", 1.25, _staunton], ["minimal", 1.1, _minimal], ["medieval", 1.15, _medieval]]:
-		_widen = entry[1]
-		sets[entry[0]] = (entry[2] as Callable).call()
+	var sets := {
+		"staunton": _staunton(), "minimal": _minimal(), "medieval": _medieval(),
+		"animals": _animals(), "bar": _bar(), "christmas": _christmas(),
+	}
 	for name: String in sets:
 		var dir := "%s/%s" % [OUT, name]
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
@@ -48,13 +45,10 @@ static func _write(path: String, text: String) -> void:
 	file.store_string(text)
 
 
-static func _svg(parts: Array, white: bool) -> String:
+static func _svg(shape: String, white: bool) -> String:
 	var body := PieceRenderer.SVG_LIGHT if white else PieceRenderer.SVG_DARK
 	var line := PieceRenderer.SVG_DARK if white else PieceRenderer.SVG_LIGHT
-	var text := '<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">\n'
-	for part: String in parts:
-		text += part.replace("{B}", body).replace("{L}", line) + "\n"
-	return text + "</svg>\n"
+	return '<svg width="72" height="72" viewBox="0 0 72 72" fill="none" xmlns="http://www.w3.org/2000/svg">\n%s</svg>\n' % shape.replace("{B}", body).replace("{L}", line)
 
 
 ## A folha de conferência: cada conjunto em duas fileiras (brancas na casa clara,
@@ -98,241 +92,304 @@ static func _stamp(sheet: Image, svg: String, at: Vector2i, size: int) -> void:
 
 
 # --- formas -------------------------------------------------------------------
-
-
-static func _points(flat: Array) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for i in range(0, flat.size(), 2):
-		out.append(Vector2(flat[i], flat[i + 1]))
-	return out
-
-
-## Perfil torneado: pares (meia largura, y) da metade direita, de baixo para cima.
-static func _lathe(flat: Array) -> PackedVector2Array:
-	var right := _points(flat)
-	var out := PackedVector2Array()
-	for point in right:
-		out.append(Vector2(36 + point.x, point.y))
-	for i in range(right.size() - 1, -1, -1):
-		if right[i].x > 0.0:
-			out.append(Vector2(36 - right[i].x, right[i].y))
-	return out
-
-
-## Caminho fechado e liso pelos pontos (Catmull-Rom em cúbicas). Ponto repetido
-## vira quina.
-static func _smooth(points: PackedVector2Array) -> String:
-	var n := points.size()
-	var d := "M%s" % _xy(points[0])
-	for i in n:
-		var p0 := points[(i - 1 + n) % n]
-		var p1 := points[i]
-		var p2 := points[(i + 1) % n]
-		var p3 := points[(i + 2) % n]
-		if p1.is_equal_approx(p2):
-			continue
-		var c1 := p1 + (p2 - p0) / 6.0 if not p0.is_equal_approx(p1) else p1 + (p2 - p1) / 3.0
-		var c2 := p2 - (p3 - p1) / 6.0 if not p2.is_equal_approx(p3) else p2 - (p2 - p1) / 3.0
-		d += "C%s %s %s" % [_xy(c1), _xy(c2), _xy(p2)]
-	return d + "Z"
-
-
-static func _poly(flat: Array) -> String:
-	var points := _points(flat)
-	var d := "M%s" % _xy(points[0])
-	for i in range(1, points.size()):
-		d += "L%s" % _xy(points[i])
-	return d + "Z"
-
-
-static func _xy(point: Vector2) -> String:
-	return "%s %s" % [snappedf(_x(point.x), 0.01), snappedf(point.y, 0.01)]
-
-
-## Um x do desenho, alargado (`_widen`) em torno do centro.
-static func _x(x: float) -> float:
-	return 36.0 + (x - 36.0) * _widen
+#
+# Cada uma devolve o elemento SVG já com as tintas marcadas (`{B}` corpo, `{L}`
+# contorno), e uma peça é a soma delas, de trás para a frente.
 
 
 ## Uma área com o corpo numa tinta e o contorno na outra.
 static func _body(d: String) -> String:
-	return '<path d="%s" fill="{B}" stroke="{L}" stroke-width="%s" stroke-linejoin="round"/>' % [d, STROKE]
+	return '<path d="%s" fill="{B}" stroke="{L}" stroke-width="%s" stroke-linejoin="round"/>\n' % [d, STROKE]
+
+
+## Uma área cheia na tinta do contorno (bico, portão, crina).
+static func _fill(d: String) -> String:
+	return '<path d="%s" fill="{L}" stroke="{L}" stroke-width="1.5" stroke-linejoin="round"/>\n' % d
+
+
+## Um traço na tinta do contorno (fenda, boca, detalhe).
+static func _line(d: String, width := 3.0) -> String:
+	return '<path d="%s" stroke="{L}" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>\n' % [d, width]
 
 
 static func _disc(x: float, y: float, r: float) -> String:
-	return '<circle cx="%s" cy="%s" r="%s" fill="{B}" stroke="{L}" stroke-width="%s"/>' % [snappedf(_x(x), 0.01), y, r * sqrt(_widen), STROKE]
-
-
-static func _rect(x: float, y: float, w: float, h: float, r: float) -> String:
-	return '<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="{B}" stroke="{L}" stroke-width="%s" stroke-linejoin="round"/>' % [snappedf(_x(x), 0.01), y, snappedf(w * _widen, 0.01), h, r, STROKE]
-
-
-## Um traço na tinta do contorno (fenda, cruz, detalhe), em comandos absolutos
-## M, L, Q, H e V, com os x alargados como o resto.
-static func _line(d: String, width := 3.0) -> String:
-	return '<path d="%s" stroke="{L}" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>' % [_widen_path(d), width]
-
-
-static func _widen_path(d: String) -> String:
-	var regex := RegEx.create_from_string("([MLQHV])([^MLQHVZ]*)")
-	var out := ""
-	for found in regex.search_all(d):
-		var command := found.get_string(1)
-		var numbers := found.get_string(2).strip_edges().split(" ", false)
-		for i in numbers.size():
-			# Os x são as posições pares (M, L, Q) e todos os de H; V só tem y.
-			if command == "H" or (command != "V" and i % 2 == 0):
-				numbers[i] = str(snappedf(_x(float(numbers[i])), 0.01))
-		out += command + " ".join(numbers)
-	return out + ("Z" if d.ends_with("Z") else "")
+	return '<circle cx="%s" cy="%s" r="%s" fill="{B}" stroke="{L}" stroke-width="%s"/>\n' % [x, y, r, STROKE]
 
 
 ## Um ponto cheio na tinta do contorno (olho).
 static func _dot(x: float, y: float, r: float) -> String:
-	return '<circle cx="%s" cy="%s" r="%s" fill="{L}"/>' % [snappedf(_x(x), 0.01), y, r]
+	return '<circle cx="%s" cy="%s" r="%s" fill="{L}"/>\n' % [x, y, r]
 
 
-# --- Staunton clássico ---------------------------------------------------------
+static func _rect(x: float, y: float, w: float, h: float, r := 3.0) -> String:
+	return '<rect x="%s" y="%s" width="%s" height="%s" rx="%s" fill="{B}" stroke="{L}" stroke-width="%s"/>\n' % [x, y, w, h, r, STROKE]
+
+
+static func _moved(transform: String, shape: String) -> String:
+	return '<g transform="%s">%s</g>\n' % [transform, shape]
+
+
+## A cruz do rei, com corpo. `top` é onde começa o braço de cima.
+static func _cross(top: float) -> String:
+	return _body("M32.5 %sV%sH27.5V%sH32.5V%sH39.5V%sH44.5V%sH39.5V%sZ" % [
+		top + 15, top + 10, top + 3.5, top - 1, top + 3.5, top + 10, top + 15,
+	])
+
+
+const _HORSE := "M25 65C23 54 29 49 34 44C36 42 37 39 37 35C33 39 28 40 24 40C21 45 14 46 10 42C6 38 8 33 12 29C15 25 17 18 23 14C23 10 24 6 27 4C31 6 33 9 35 12C48 14 55 28 55 46C55 54 55 60 54 65Z"
+
+
+## O cavalo de perfil, de crina cheia: o do Clássico, dos Bichos e do Boteco.
+static func _horse() -> String:
+	return (
+		_fill("M33 10C39 5 46 8 47 13C54 13 58 19 56 25C62 28 63 35 60 40C64 45 63 52 60 55C62 59 61 63 59 65H50L34 14Z")
+		+ _body(_HORSE) + _dot(27, 24, 2.8) + _dot(13.5, 36.5, 1.6)
+	)
+
+
+## O colarinho embaixo da cabeça, no Clássico.
+static func _collar(y: float) -> String:
+	return _rect(23, y, 26, 5.5, 2.5)
+
+
+# --- Clássico ------------------------------------------------------------------
 #
-# O torneado de torneio: base larga com degrau, colarinho e cabeça de cada peça.
+# O torneado de torneio: base larga, haste curva, colarinho e a cabeça de cada peça.
 
 
 static func _staunton() -> Dictionary:
+	var base := _rect(16, 55, 40, 10)
+	var body := _body("M29 36C29 46 27 50 22 55H50C45 50 43 46 43 36Z")
 	return {
-		"pawn": [
-			_body(_smooth(_lathe([17, 66, 17, 66, 17, 61, 17, 61, 13, 59, 10, 58, 10, 58, 10, 55, 10, 55, 7, 52, 5, 45, 5, 40, 5, 40, 9, 38, 9, 38, 9, 35, 9, 35, 0, 35]))),
-			_disc(36, 27, 9),
-		],
-		"rook": [
-			_body(_smooth(_lathe([18, 66, 18, 66, 18, 61, 18, 61, 14, 59, 11, 57, 11, 57, 11, 54, 11, 54, 9, 50, 9, 33, 9, 33, 0, 33]))),
-			_body(_poly([24, 34, 24, 13, 29.5, 13, 29.5, 18, 33.5, 18, 33.5, 13, 38.5, 13, 38.5, 18, 42.5, 18, 42.5, 13, 48, 13, 48, 34])),
-		],
-		"bishop": [
-			_body(_smooth(_lathe([17, 66, 17, 66, 17, 61, 17, 61, 13, 59, 10, 57, 10, 57, 10, 54, 10, 54, 7, 50, 5, 44, 5, 42, 5, 42, 10, 40, 10, 40, 10, 37, 10, 37, 0, 37]))),
-			_body(_smooth(_lathe([6, 38, 6, 38, 9, 34, 11, 28, 9, 21, 5, 16, 0, 13]))),
-			_disc(36, 9, 3.5),
-			_line("M39 21L33 28"),
-		],
-		"knight": [
-			_body(_smooth(_lathe([18, 66, 18, 66, 18, 61, 18, 61, 14, 59, 11, 57, 11, 57, 0, 57]))),
-			_body(_smooth(_points([
-				49, 58, 49, 58, 51, 46, 50, 36, 47, 26, 42, 17, 38, 12, 38, 12, 37, 4, 37, 4,
-				32, 9, 26, 12, 20, 18, 15, 25, 11, 31, 11, 31, 13, 35, 13, 35, 18, 36, 24, 34,
-				29, 33, 29, 33, 30, 38, 26, 44, 22, 51, 21, 58, 21, 58,
-			]))),
-			_dot(29, 20, 2.2),
-			_line("M41 24Q47 34 46 48", 2.5),
-		],
-		"queen": [
-			_body(_smooth(_lathe([19, 66, 19, 66, 19, 61, 19, 61, 15, 59, 12, 57, 12, 57, 12, 54, 12, 54, 8, 49, 6, 40, 7, 32, 7, 32, 12, 30, 12, 30, 12, 27, 12, 27, 0, 27]))),
-			_body(_poly([25, 29, 22, 14, 25.5, 22, 29, 11, 32.5, 22, 36, 9, 39.5, 22, 43, 11, 46.5, 22, 50, 14, 47, 29])),
-			_disc(22, 13, 2.6), _disc(29, 10, 2.6), _disc(36, 8, 2.6), _disc(43, 10, 2.6), _disc(50, 13, 2.6),
-		],
-		"king": [
-			_body(_smooth(_lathe([19, 66, 19, 66, 19, 61, 19, 61, 15, 59, 12, 57, 12, 57, 12, 54, 12, 54, 8, 49, 6, 40, 7, 31, 7, 31, 12, 29, 12, 29, 12, 26, 12, 26, 0, 26]))),
-			_body(_smooth(_points([26, 27, 26, 27, 23, 17, 23, 17, 36, 14, 49, 17, 49, 17, 46, 27, 46, 27]))),
-			_body(_poly([34, 15, 34, 10, 30, 10, 30, 6, 34, 6, 34, 2, 38, 2, 38, 6, 42, 6, 42, 10, 38, 10, 38, 15])),
-		],
+		"pawn": (
+			_body("M31 38C31 47 28 51 24 55H48C44 51 41 47 41 38Z") + _rect(18, 55, 36, 10) + _disc(36, 25, 10)
+			+ _collar(34)
+		),
+		"rook": (
+			_body("M27 26C28 40 26 48 22 55H50C46 48 44 40 45 26Z") + base
+			+ _body("M20 28V9H28V15H32.5V9H39.5V15H44V9H52V28Z") + _line("M27 35H45", 2.6)
+		),
+		"bishop": (
+			body + base + _body("M36 11C47 17 52 26 46 34H26C20 26 25 17 36 11Z") + _disc(36, 8, 4)
+			+ _line("M42 18L35 27", 3.2) + _collar(33)
+		),
+		"knight": _moved("translate(6 3) scale(.84)", _horse()) + _rect(16, 55, 44, 10),
+		"queen": (
+			body + base + _body("M25 32L16 14L27 21L30 10L36 20L42 10L45 21L56 14L47 32Z") + _disc(16, 12, 4)
+			+ _disc(29.5, 8, 3.2) + _disc(42.5, 8, 3.2) + _disc(56, 12, 4) + _collar(31.5)
+		),
+		"king": (
+			body + base + _cross(3) + _body("M25 33C13 21 25 13 36 20C47 13 59 21 47 33Z") + _line("M36 21V30", 2.6)
+			+ _collar(31.5)
+		),
 	}
 
 
-# --- Minimalista --------------------------------------------------------------
+# --- Minimalista ---------------------------------------------------------------
 #
-# Formas puras: retângulo, trapézio, círculo e triângulo, com a mesma base em
-# todas. O que diz a peça é só o topo.
+# Uma forma cheia por peça sobre a mesma base, quase sem traço por dentro.
 
 
 static func _minimal() -> Dictionary:
+	var base := _rect(16, 55, 40, 10)
 	return {
-		"pawn": [
-			_body(_poly([28, 58, 32, 38, 40, 38, 44, 58])),
-			_disc(36, 29, 8),
-			_rect(21, 58, 30, 8, 3),
-		],
-		"rook": [
-			_body(_poly([25, 58, 25, 31, 47, 31, 47, 58])),
-			_body(_poly([21, 32, 21, 14, 28, 14, 28, 20, 32.5, 20, 32.5, 14, 39.5, 14, 39.5, 20, 44, 20, 44, 14, 51, 14, 51, 32])),
-			_rect(19, 58, 34, 8, 3),
-		],
-		"bishop": [
-			_body(_smooth(_lathe([9, 58, 9, 58, 12, 46, 11, 34, 7, 24, 0, 14, 0, 14]))),
-			_disc(36, 9, 3),
-			_line("M41 27L32 37", 3.5),
-			_rect(21, 58, 30, 8, 3),
-		],
-		"knight": [
-			_body(_poly([22, 58, 24, 45, 31, 37, 19, 35, 15, 29, 27, 15, 33, 11, 36, 5, 41, 12, 49, 22, 53, 36, 52, 58])),
-			_dot(31, 21, 2.2),
-			_rect(19, 58, 36, 8, 3),
-		],
-		"queen": [
-			_body(_poly([26, 58, 30, 30, 42, 30, 46, 58])),
-			_body(_poly([24, 31, 22, 15, 29, 23, 36, 12, 43, 23, 50, 15, 48, 31])),
-			_disc(36, 9, 3.5),
-			_rect(20, 58, 32, 8, 3),
-		],
-		"king": [
-			_body(_poly([25, 58, 29, 29, 43, 29, 47, 58])),
-			_rect(24, 18, 24, 12, 2),
-			_line("M36 3V14M31 8.5H41", 4.0),
-			_rect(20, 58, 32, 8, 3),
-		],
+		"pawn": _body("M21 56C21 45 27 39 36 39C45 39 51 45 51 56Z") + _disc(36, 29, 10.5) + _rect(18, 55, 36, 10),
+		"rook": _body("M18 56V11H27.5V19H31.5V11H40.5V19H44.5V11H54V56Z") + base,
+		"bishop": _body("M23 56C13 40 22 20 36 7C50 20 59 40 49 56Z") + _line("M45 25L34 38", 4) + base,
+		"knight": _body("M22 56C22 47 27 43 33 38H14V27L31 7C47 9 54 26 54 56Z") + _dot(32, 24, 3) + base,
+		"queen": _body("M19 56L14 15L27 29L36 9L45 29L58 15L53 56Z") + base,
+		"king": _cross(4) + _body("M16 19H56L50 56H22Z") + base,
 	}
 
 
-# --- Medieval -----------------------------------------------------------------
+# --- Medieval ------------------------------------------------------------------
 #
-# Figuras de um exército: soldado de elmo, torre com portão, bispo de mitra,
-# cavalo de armadura com penacho, rainha e rei de coroa, sobre o mesmo pedestal.
+# Bustos de um castelo: rei de barba, dama de cabelo comprido, bispo de mitra,
+# soldado de elmo fechado, cavalo com penacho e a torre de portão.
 
 
 static func _medieval() -> Dictionary:
-	var pedestal := _rect(17, 60, 38, 6, 2)
+	var shoulders := _body("M15 65C15 54 24 50 36 50C48 50 57 54 57 65Z")
+	var face := _body("M23 32V43C23 51 29 55 36 55C43 55 49 51 49 43V32Z")
+	var eyes := _dot(30.5, 40.5, 2.4) + _dot(41.5, 40.5, 2.4)
 	return {
-		"pawn": [
-			_body(_poly([26, 60, 29, 44, 43, 44, 46, 60])),
-			_disc(36, 37, 7.5),
-			_body(_smooth(_lathe([13, 33, 13, 33, 13, 30, 13, 30, 9, 29, 9, 24, 6, 20, 0, 19]))),
-			_line("M36 30V41", 2.5),
-			pedestal,
-		],
-		"rook": [
-			_body(_poly([23, 60, 25, 28, 47, 28, 49, 60])),
-			_body(_poly([21, 29, 21, 12, 27, 12, 27, 17, 31, 17, 31, 12, 41, 12, 41, 17, 45, 17, 45, 12, 51, 12, 51, 29])),
-			'<path d="%s" fill="{L}"/>' % _widen_path("M31 60V51Q31 45 36 45Q41 45 41 51V60Z"),
-			_line("M36 34V39", 3.0),
-			pedestal,
-		],
-		"bishop": [
-			_body(_poly([24, 60, 28, 38, 44, 38, 48, 60])),
-			_body(_smooth(_points([26, 40, 26, 40, 27, 28, 31, 18, 36, 10, 36, 10, 41, 18, 45, 28, 46, 40, 46, 40]))),
-			_line("M36 16V38M31.5 25H40.5", 2.8),
-			pedestal,
-		],
-		"knight": [
-			_body(_smooth(_points([
-				48, 60, 48, 60, 50, 47, 49, 37, 46, 27, 41, 19, 37, 15, 37, 15, 36, 8, 36, 8,
-				31, 12, 25, 15, 19, 21, 14, 28, 11, 33, 11, 33, 13, 37, 13, 37, 18, 38, 24, 36,
-				29, 35, 29, 35, 30, 40, 26, 46, 23, 53, 22, 60, 22, 60,
-			]))),
-			_body(_smooth(_points([38, 14, 42, 7, 49, 4, 52, 9, 49, 13, 53, 18, 49, 22, 44, 20]))),
-			_line("M17 27L28 17M24 33L33 24", 2.4),
-			_dot(30, 22, 2.2),
-			pedestal,
-		],
-		"queen": [
-			_body(_poly([23, 60, 29, 32, 43, 32, 49, 60])),
-			_disc(36, 27, 7),
-			_body(_poly([26, 22, 25, 12, 30.5, 17, 36, 8, 41.5, 17, 47, 12, 46, 22])),
-			_dot(36, 8, 2.4), _dot(25, 12, 2.0), _dot(47, 12, 2.0),
-			pedestal,
-		],
-		"king": [
-			_body(_poly([22, 60, 28, 31, 44, 31, 50, 60])),
-			_disc(36, 26, 7),
-			_body(_poly([25, 21, 25, 11, 29, 15, 33, 10, 36, 13, 39, 10, 43, 15, 47, 11, 47, 21])),
-			_line("M36 1.5V9M32.5 5H39.5", 3.0),
-			_line("M27 45H45", 2.5),
-			pedestal,
-		],
+		"pawn": (
+			_body("M18 65C18 56 26 53 36 53C46 53 54 56 54 65Z") + _body("M22 26C22 16 50 16 50 26L52 47L36 56L20 47Z")
+			+ _fill("M25 32H47V35.5H25Z") + _line("M36 20V48", 2.6) + _dot(29.5, 42.5, 1.6) + _dot(42.5, 42.5, 1.6)
+		),
+		"rook": (
+			_body("M21 30H51L54 65H18Z") + _body("M15 31V9H24.5V16H30.5V9H41.5V16H47.5V9H57V31Z")
+			+ _fill("M29 64V52C29 42 43 42 43 52V64Z") + _line("M36 22V25", 3.6)
+			+ _line("M25 38H30M42 41H47M24 49H26", 2.4)
+		),
+		"bishop": (
+			shoulders + face + eyes + _line("M33 48H39", 2.2) + _body("M21 34C18 22 26 10 36 4C46 10 54 22 51 34Z")
+			+ _line("M36 12V28M30.5 19H41.5", 3) + _line("M36 59V63", 2.6)
+		),
+		"knight": _moved("translate(5 6) scale(.9)",
+			_body("M31 9C33 -1 48 -5 55 2C51 3 51 5 53 7C60 7 64 13 62 19C57 15 52 17 48 16Z")
+			+ _body(_HORSE) + _line("M20 19L24 36", 2.8) + _line("M39 15C38 24 37 30 37 35", 2.8)
+			+ _line("M27 55Q42 51 54 55", 2.8) + _dot(25.5, 25.5, 2.6)
+		),
+		"queen": (
+			_body("M19 30C13 44 15 55 18 59H54C57 55 59 44 53 30Z")
+			+ _body("M20 65C21 57 28 55 36 55C44 55 51 57 52 65Z")
+			+ _body("M24 30V42C24 50 30 55 36 55C42 55 48 50 48 42V30Z") + eyes + _line("M33 48.5Q36 50.5 39 48.5", 2.2)
+			+ _body("M20 32L15 13L26 20L29 9L36 19L43 9L46 20L57 13L52 32Z") + _disc(15, 12, 4) + _disc(29, 8, 4)
+			+ _disc(43, 8, 4) + _disc(57, 12, 4)
+		),
+		"king": (
+			shoulders + face + _body("M22 42C26 47 31 46 36 46C41 46 46 47 50 42C53 53 46 63 36 64C26 63 19 53 22 42Z")
+			+ _line("M32 51H40", 2.4) + eyes + _cross(3) + _body("M21 35L17 17L28 23L36 13L44 23L55 17L51 35Z")
+		),
+	}
+
+
+# --- Bichos --------------------------------------------------------------------
+#
+# Rei leão, dama gata, bispo coruja, cavalo, torre elefante e peão pintinho, cada
+# um com a insígnia da peça (coroa, mitra, ameias) para o tabuleiro continuar lendo.
+
+
+static func _animals() -> Dictionary:
+	var mane := ""
+	for at: Vector2 in [
+		Vector2(36, 62), Vector2(25, 60), Vector2(47, 60), Vector2(17, 52), Vector2(55, 52),
+		Vector2(15, 42), Vector2(57, 42), Vector2(20, 33), Vector2(52, 33),
+	]:
+		mane += _disc(at.x, at.y, 6.5)
+	return {
+		"pawn": (
+			_body("M33 27C27 25 25 19 28 15C32 16 34 19 35 22C36 17 40 14 45 15C46 21 42 26 38 27Z")
+			+ _body("M21 65C15 54 19 45 26 41C20 24 52 24 46 41C53 45 57 54 51 65Z") + _dot(31, 38, 2.4)
+			+ _dot(41, 38, 2.4) + _fill("M33 42H39L36 46Z") + _line("M22 53Q27 59 30 53M50 53Q45 59 42 53", 2.4)
+		),
+		"rook": (
+			_disc(16, 40, 11) + _disc(56, 40, 11) + _rect(20, 52, 32, 13, 4)
+			+ _body("M22 28H50C55 44 48 52 43 52V59C43 67 29 67 29 59V52C24 52 17 44 22 28Z") + _dot(28, 39, 2.5)
+			+ _dot(44, 39, 2.5) + _line("M33 53H39M33 58H39", 2.2)
+			+ _body("M21 28V8H28.5V14H32.5V8H39.5V14H43.5V8H51V28Z")
+		),
+		"bishop": (
+			_body("M18 65C13 48 17 32 24 28H48C55 32 59 48 54 65Z")
+			+ _body("M22 31C23 18 29 11 36 4C43 11 49 18 50 31Z") + _line("M36 12V24M31.5 17H40.5", 2.8)
+			+ _disc(28, 39, 7.5) + _disc(44, 39, 7.5) + _dot(29, 39, 3) + _dot(43, 39, 3)
+			+ _fill("M33.5 43H38.5L36 48.5Z") + _line("M28 55L31 58L34 55M38 55L41 58L44 55", 2.4)
+		),
+		"knight": _horse() + _line("M15 41Q18 42 20 39", 2),
+		"queen": (
+			_body("M20 65C20 56 25 50 30 48H42C47 50 52 56 52 65Z")
+			+ _body("M17 40L15 17L27 25H45L57 17L55 40C55 50 46 54 36 54C26 54 17 50 17 40Z")
+			+ _body("M26 25L23 11L30.5 16L36 6L41.5 16L49 11L46 25Z") + _dot(28, 38, 2.8) + _dot(44, 38, 2.8)
+			+ _line("M25 35L22.5 33M47 35L49.5 33", 2) + _fill("M34 43H38L36 45Z")
+			+ _line("M32 47Q34 49 36 46Q38 49 40 47", 2) + _dot(36, 60, 2.6)
+		),
+		"king": (
+			mane + '<circle cx="36" cy="46" r="19" fill="{B}"/>\n' + _disc(36, 47, 13.5) + _dot(30.5, 44.5, 2.4)
+			+ _dot(41.5, 44.5, 2.4) + _fill("M33.3 49H38.7L36 52Z")
+			+ _line("M30.5 54.5Q33.5 57 36 54.5Q38.5 57 41.5 54.5", 2.2) + _cross(3)
+			+ _body("M23 33L19 16L29 22L36 13L43 22L53 16L49 33Z")
+		),
+	}
+
+
+# --- Boteco --------------------------------------------------------------------
+#
+# Garrafa de cerveja, taça, garrafa de cachaça, cavalo no copo, caneca de chope e
+# copo americano, com a mesma ideia: a insígnia da peça em cima do copo.
+
+
+static func _bar() -> Dictionary:
+	return {
+		"pawn": (
+			_body("M23 28H49L45 65H27Z") + _line("M31 41L32 58M36 41V58M41 41L40 58", 2.6)
+			+ _body("M21 34C17 27 24 22 28 25C30 19 41 18 43 25C49 22 55 28 50 34Z")
+		),
+		"rook": (
+			_body("M47 30H54C64 30 64 54 54 54H47V47H52C55 47 55 37 52 37H47Z") + _body("M18 26H48V65H18Z")
+			+ _line("M26 38V57M33 38V57M40 38V57", 2.8)
+			+ _body("M15 29V9H22.5V15H29V9H37V15H43.5V9H51V29C51 34 44 34 43 29C41 33 35 33 34 29C33 38 25 38 24 29C22 33 15 33 15 29Z")
+		),
+		"bishop": (
+			_body("M22 65C12 58 14 42 25 35C30 31 31 25 31 18H41C41 25 42 31 47 35C58 42 60 58 50 65Z")
+			+ _rect(30, 5, 12, 12, 4) + _line("M45 38L34 50", 3.6) + _line("M22 57H50", 2.4)
+		),
+		"knight": (
+			_moved("translate(5 -2) scale(.86)", _horse()) + _body("M19 47H57L53 65H23Z")
+			+ _line("M30 53L31 60M38 53V60M46 53L45 60", 2.6)
+		),
+		"queen": (
+			_body("M32.5 42H39.5V58H32.5Z") + _rect(21, 57, 30, 8, 3)
+			+ _body("M22 41L14 14L26 23L29 10L36 21L43 10L46 23L58 14L50 41C46 48 26 48 22 41Z") + _disc(14, 12, 4)
+			+ _disc(29, 8, 4) + _disc(43, 8, 4) + _disc(58, 12, 4) + _line("M24 34H48", 2.4) + _dot(32, 39.5, 1.6)
+			+ _dot(40, 38.5, 1.6)
+		),
+		"king": (
+			_cross(3) + _body("M19 65V45C19 36 29 34 30 25V19H42V25C43 34 53 36 53 45V65Z") + _rect(19, 44, 34, 14, 0)
+			+ _fill("M28 55L27 47.5L32 50.5L36 46.5L40 50.5L45 47.5L44 55Z") + _body("M27 22L28 14H44L45 22Z")
+			+ _line("M33 18V19M39 18V19", 2)
+		),
+	}
+
+
+# --- Natal ---------------------------------------------------------------------
+#
+# Papai Noel, Mamãe Noel, árvore, rena, chaminé com neve e boneco de neve. A
+# insígnia fica em cima, como nos outros: a cruz do rei, a coroa da dama, a
+# estrela do bispo.
+
+
+## Uma galhada: o contorno grosso e o miolo por cima, para ter corpo.
+static func _antler(d: String) -> String:
+	var stroke := '<path d="%s" stroke="%s" stroke-width="%s" stroke-linecap="round" stroke-linejoin="round"/>\n'
+	return stroke % [d, "{L}", 8.6] + stroke % [d, "{B}", 3]
+
+
+static func _star(x: float, y: float, reach: float) -> String:
+	var points := PackedStringArray()
+	for i in 10:
+		var at := Vector2(x, y) + Vector2.from_angle(-PI / 2 + i * PI / 5) * (reach if i % 2 == 0 else reach * 0.48)
+		points.append("%.1f %.1f" % [at.x, at.y])
+	return _body("M" + "L".join(points) + "Z")
+
+
+static func _christmas() -> Dictionary:
+	return {
+		"pawn": _moved("translate(-5.4 -9.75) scale(1.15)",
+			_disc(36, 51, 14.5) + _disc(36, 30, 11) + _body("M25 23H47V18H42V8H30V18H25Z") + _fill("M31 15H41V18H31Z")
+			+ _dot(32, 28.5, 1.9) + _dot(40, 28.5, 1.9) + _fill("M35 32L45 34.5L35 36.5Z") + _dot(36, 47, 2)
+			+ _dot(36, 54, 2) + _dot(36, 60.5, 1.6)
+		),
+		"rook": (
+			_body("M19 65V28H53V65Z")
+			+ _line("M19 40H53M19 52.5H53M36 40V52.5M28 29V40M44 29V40M28 53V64M44 53V64", 2.4)
+			+ _body("M14 30C10 30 9 21 15 20C15 12 25 10 28 15C32 8 44 9 45 16C51 11 59 15 57 21C63 22 62 30 57 30C55 30 54 36 50 36C46 36 46 30 42 30C38 30 38 33 34 33C30 33 30 30 14 30Z")
+		),
+		"bishop": (
+			_body("M31 56H41V65H31Z") + _body("M36 12L58 57H14Z") + _body("M36 10L50 38C44 41 28 41 22 38Z")
+			+ _line("M20 50Q36 56 52 48", 2.6) + _dot(31, 31, 2.2) + _dot(41, 34, 2.2) + _dot(28, 46, 2.2)
+			+ _dot(40, 46, 2.2) + _star(36, 10, 8.5)
+		),
+		"knight": (
+			_antler("M43 24C50 20 53 13 52 6M50 16C56 16 60 12 61 8") + _antler("M31 24C25 19 22 13 23 6M25 15C19 15 15 12 14 8")
+			+ _body("M24 30C14 25 10 30 12 34C15 39 21 38 24 37Z") + _body("M48 30C58 25 62 30 60 34C57 39 51 38 48 37Z")
+			+ _body("M20 65C20 56 24 52 28 50H44C48 52 52 56 52 65Z")
+			+ _body("M36 21C47 21 50 29 48 38C47 45 46 56 36 56C26 56 25 45 24 38C22 29 25 21 36 21Z")
+			+ _dot(30, 35, 2.5) + _dot(42, 35, 2.5) + _dot(36, 48, 5.6) + '<circle cx="34.2" cy="46.2" r="1.5" fill="{B}"/>\n'
+		),
+		"queen": (
+			_body("M17 65C17 54 24 50 30 49H42C48 50 55 54 55 65Z") + _disc(36, 17, 8.5)
+			+ _body("M18 41C14 24 24 18 36 18C48 18 58 24 54 41C53 48 47 51 36 51C25 51 19 48 18 41Z")
+			+ _body("M23 42C22 32 30 33 36 27C42 33 50 32 49 42C48 50 42 52 36 52C30 52 24 50 23 42Z")
+			+ _line("M34.2 40A4.2 4.2 0 1 0 25.8 40A4.2 4.2 0 1 0 34.2 40M46.2 40A4.2 4.2 0 1 0 37.8 40A4.2 4.2 0 1 0 46.2 40M34.2 40H37.8", 2)
+			+ _line("M32.5 47Q36 49.5 39.5 47", 2.2) + _body("M25 19L22 5L30 10.5L36 2.5L42 10.5L50 5L47 19Q36 14 25 19Z")
+			+ _line("M29 58H43", 2.4) + _dot(36, 62, 1.8)
+		),
+		"king": _body("M35.5 18V11H30.5V4.5H35.5V1H42.5V4.5H47.5V11H42.5V18Z") + _moved("translate(3.6 8.5) scale(.9 .87)",
+			_body("M13 65C13 54 19 48 28 46H44C53 48 59 54 59 65Z") + _body("M19 33C13 48 22 62 36 63C50 62 59 48 53 33Z")
+			+ _body("M25 28H47V36C47 41 41 43 36 43C31 43 25 41 25 36Z") + _dot(31, 34, 2.1) + _dot(41, 34, 2.1)
+			+ _body("M36 42C31 38 25 41 23 46C28 48 33 48 36 45C39 48 44 48 49 46C47 41 41 38 36 42Z")
+			+ _body("M21 25C22 12 32 6 42 9C50 11 55 17 57 25L51 27Z")
+			+ _body("M19 24H52Q55 24 55 27.5Q55 31 52 31H19Q16 31 16 27.5Q16 24 19 24Z") + _disc(58, 28, 5.5)
+		),
 	}

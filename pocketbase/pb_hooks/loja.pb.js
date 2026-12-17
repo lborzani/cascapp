@@ -57,11 +57,14 @@ onRecordUpdateRequest((e) => {
 // só saem por missão.
 routerAdd("GET", "/api/cascapp/shop", (e) => {
   const loja = require(`${__hooks}/loja.js`)
+  const missoes = require(`${__hooks}/missoes.js`)
   const catalog = loja.loadCatalog(e.app)
+  const data = missoes.load(e.app)
+  const onOffer = missoes.onOffer(data.missions, data.events, Date.now())
   return e.json(200, {
     items: catalog.prices,
     paid: catalog.paid,
-    exclusive: catalog.exclusive,
+    exclusive: catalog.exclusive.filter((item) => onOffer.includes(item)),
     daily: loja.DAILY,
     rewards: loja.REWARDS,
     reward_cap: loja.REWARD_CAP,
@@ -110,10 +113,10 @@ routerAdd("POST", "/api/cascapp/reward", (e) => {
     user.set("earned_day", today)
     user.set("earned_today", earned + granted)
     const data = missoes.load(tx)
-    const live = missoes.liveMissions(data.missions, data.events, user.id, today, now)
     const state = loja.jsonOf(user, "missions_state", {})
+    const live = missoes.liveMissions(data.missions, data.events, user.id, today, now, state)
     const done = missoes.advance(state, live, String(body.game), String(body.result))
-    user.set("missions_state", missoes.prune(state, live))
+    user.set("missions_state", missoes.prune(state, data.events, today, now))
     tx.saveNoValidate(user)
     reply = Object.assign(loja.wallet(user), { granted: granted, missions_done: done })
   })

@@ -494,6 +494,18 @@ static func set_look(value: Dictionary) -> void:
 	_file().save(PATH)
 
 
+## Os jogos fora do ar e o recado de cada um, como o servidor disse por último
+## (`Account.fetch_games`). Sem rede, vale esta cópia.
+static func games_off() -> Dictionary:
+	var stored = _file().get_value("games", "off", {})
+	return stored if stored is Dictionary else {}
+
+
+static func set_games_off(off: Dictionary) -> void:
+	_file().set_value("games", "off", off)
+	_file().save(PATH)
+
+
 ## Só para os testes.
 static func forget_rewards() -> void:
 	if _file().has_section(WALLET_SECTION):

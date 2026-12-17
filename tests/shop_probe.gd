@@ -175,7 +175,7 @@ func _avatar_shop() -> void:
 		return
 	_check(await Account.fetch_prices(), "a loja traz os preços")
 	_check(Account.prices.has("hat_crown") and not Account.prices.has("hair_short"), "o padrão do avatar não tem preço")
-	_check("top_pioneer" in Account.exclusive and not Account.prices.has("top_pioneer"), "a jaqueta dos testadores é exclusiva")
+	_check("top_pioneer" in Account.paid and not Account.prices.has("top_pioneer") and not "top_pioneer" in Account.exclusive, "a jaqueta dos testadores não se compra nem aparece como prêmio de missão")
 	_check(await Account.equip(Cosmetics.SKIN, "skin_3"), "a cor da pele é grátis")
 	_equals(await Account.equip(Cosmetics.HAT, "hat_crown"), false, "a coroa não comprada não entra")
 	_equals(await Account.equip(Cosmetics.TOP, "top_pioneer"), false, "nem a jaqueta")
@@ -291,7 +291,16 @@ func _app_wallet() -> void:
 
 	print("tabuleiro e peças")
 	_equals(await Account.equip(Cosmetics.FINISH, "finish_gems"), false, "o acabamento não comprado não entra")
-	_equals(await Account.equip(Cosmetics.PIECES, "pieces_medieval"), false, "nem o conjunto de peças")
+	# Item sem preço no servidor é grátis: todo conjunto e todo tabuleiro do app
+	# precisa do registro. Os dos testadores e os de evento estão lá como exclusivos.
+	for slot: String in [Cosmetics.PIECES, Cosmetics.BOARD]:
+		for id in Cosmetics.of_slot(slot):
+			if not Cosmetics.ITEMS[id].get("testers", false) and not Cosmetics.ITEMS[id].get("event", false):
+				_check(int(Account.prices.get(id, 0)) > 0, "%s tem preço na loja" % id)
+			_equals(await Account.equip(slot, id), false, "%s não entra sem comprar" % id)
+	for id: String in Cosmetics.ITEMS:
+		if Cosmetics.ITEMS[id].get("event", false):
+			_check(id in Account.paid and not Account.prices.has(id), "%s é de evento: pago, e sem preço" % id)
 	_equals(await Account.equip(Cosmetics.CUE, "cue_gold"), false, "nem o taco")
 	_equals(await Account.equip(Cosmetics.TITLE, "title_unbeaten"), false, "nem o título")
 	_equals(await Account.equip(Cosmetics.BOARD, "board_tournament"), false, "o tabuleiro não comprado não entra")

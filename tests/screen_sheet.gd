@@ -19,6 +19,8 @@ const SHOTS := [
 	["res://scenes/main_menu.tscn", "01d_como_jogar"],
 	["res://scenes/main_menu.tscn", "01e_favoritos"],
 	["res://scenes/main_menu.tscn", "01f_bonus_diario"],
+	["res://scenes/main_menu.tscn", "01j_manutencao"],
+	["res://scenes/main_menu.tscn", "01k_folha_manutencao"],
 	["res://scenes/match.tscn", "02b_regras_mesa"],
 	["res://scenes/match.tscn", "02_xadrez"],
 	["res://scenes/match.tscn", "03_damas"],
@@ -269,6 +271,10 @@ func _next() -> void:
 			Prefs.forget_welcome()
 		"01_jogos":
 			Prefs.set_welcomed()
+		"01j_manutencao", "01k_folha_manutencao":
+			Prefs.set_welcomed()
+			Game.game_id = Game.POOL
+			Account.games_off = {"pool": "A sinuca volta hoje à noite, de mesa nova."}
 		"01f_bonus_diario":
 			# O aviso que a entrada na conta deixa para o menu.
 			Prefs.set_welcomed()
@@ -310,6 +316,7 @@ func _next() -> void:
 			Account.prices = {
 				"board_wood": 200, "board_marble": 300, "board_tournament": 150,
 				"board_ocean": 200, "board_neon": 300, "board_candy": 250,
+				"board_boardwalk": 300, "board_leather": 300, "board_tile": 250, "board_cloth": 250, "board_slate": 200,
 			}
 			Account.owned = ["board_wood"]
 			Account.look = {"board": "board_wood"}
@@ -325,6 +332,7 @@ func _next() -> void:
 			Account.coins = 350
 			Account.prices = {
 				"pieces_staunton": 400, "pieces_minimal": 400, "pieces_medieval": 400,
+				"pieces_animals": 500, "pieces_bar": 500,
 				"finish_wood": 200, "finish_marble": 250, "finish_metal": 350,
 				"finish_neon": 300, "finish_gems": 350,
 			}
@@ -355,7 +363,7 @@ func _next() -> void:
 			# Uma de cada estado: em andamento, pronta, resgatada; e um evento no ar.
 			Account.token = "print"
 			Account.coins = 350
-			Account.events = [{"key": "natal", "name": "Natal no Boteco", "ends": 1798772400}]
+			Account.events = [{"key": "natal", "name": "Natal no Rolê", "ends": 1799031540}]
 			Account.missions = [
 				{"key": "d_win2", "track": "daily", "event": "", "kind": "win", "game": "", "target": 2, "title": "", "reward_coins": 40, "reward_item": "", "progress": 1, "claimed": false},
 				{"key": "d_pool", "track": "daily", "event": "", "kind": "play", "game": "pool", "target": 2, "title": "", "reward_coins": 30, "reward_item": "", "progress": 2, "claimed": false},
@@ -364,6 +372,8 @@ func _next() -> void:
 				{"key": "p_champion", "track": "perm", "event": "", "kind": "win", "game": "", "target": 50, "title": "", "reward_coins": 0, "reward_item": "title_champion", "progress": 50, "claimed": false},
 				{"key": "p_explorer", "track": "perm", "event": "", "kind": "variety", "game": "", "target": 8, "title": "", "reward_coins": 0, "reward_item": "title_explorer", "progress": 8, "claimed": true},
 				{"key": "e_natal_uno", "track": "event", "event": "natal", "kind": "win", "game": "uno", "target": 5, "title": "Ganhe 5 de Uno na ceia", "reward_coins": 100, "reward_item": "", "progress": 3, "claimed": false},
+				{"key": "e_natal_kit", "track": "event", "event": "natal", "kind": "variety", "game": "", "target": 6, "title": "", "reward_coins": 200, "reward_items": ["hat_santa", "banner_village", "name_frost"], "progress": 6, "claimed": false},
+				{"key": "e_natal_chess", "track": "event", "event": "natal", "kind": "play", "game": "chess", "target": 5, "title": "", "reward_coins": 50, "reward_items": ["pieces_christmas"], "progress": 5, "claimed": true},
 			]
 		"18l_presentes", "18m_presentes_aberto", "18n_presentear", "18r_loja_item", "18s_loja_item_faltam":
 			Account.token = "print"
@@ -671,7 +681,7 @@ func _next() -> void:
 		# O histórico é o do aparelho de quem roda a folha: vazio numa máquina
 		# nova, cheio na de quem joga. Os dois estados valem ser vistos.
 		_scene._open_history()
-	elif shot == "01b_folha":
+	elif shot in ["01b_folha", "01k_folha_manutencao"]:
 		_scene._open_sheet(Game.game_id)
 	elif shot == "01d_como_jogar":
 		# A página por cima da folha, no formato de duas abas: é o caso que mostra

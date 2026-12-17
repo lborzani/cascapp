@@ -127,9 +127,23 @@ function notifyOnline(app, from) {
   }
 }
 
-// Um pedido ao serviço `push` com estes `push_tokens`. Tokens que o Firebase diz
+// Um aviso do próprio app para todos os aparelhos (o evento que começou). Um lote
+// que falha não segura os outros.
+function broadcast(app, title, body) {
+  if (!$os.getenv("CASCAPP_PUSH_SECRET")) return
+  const tokens = app.findAllRecords("push_tokens")
+  for (let i = 0; i < tokens.length; i += PUSH_BATCH) {
+    try {
+      send(app, tokens.slice(i, i + PUSH_BATCH), "", body, "", title)
+    } catch (error) {
+      console.log("push do evento falhou:", String(error))
+    }
+  }
+}
+
+// Um pedido ao serviço `push` com estes `push_tokens`. `title` só vale sem `from`. Tokens que o Firebase diz
 // que morreram saem da coleção. Erro sobe para quem chamou.
-function send(app, tokens, from, body, type) {
+function send(app, tokens, from, body, type, title = "cascapp") {
   if (tokens.length === 0) return
   const sender = from ? app.findRecordById("users", from) : null
   const reply = $http.send({
@@ -138,7 +152,7 @@ function send(app, tokens, from, body, type) {
     headers: { "Content-Type": "application/json", "x-push-secret": $os.getenv("CASCAPP_PUSH_SECRET") },
     body: JSON.stringify({
       tokens: tokens.map((t) => t.getString("token")),
-      title: sender ? sender.getString("name") || "Um amigo" : "cascapp",
+      title: sender ? sender.getString("name") || "Um amigo" : title,
       body: body,
       friend: sender ? sender.id : "",
       type: type,
@@ -161,4 +175,4 @@ function trim(app, a, b) {
   for (const row of old) app.delete(row)
 }
 
-module.exports = { PAGE, KEEP, PER_MINUTE, EMOTES, EMOTE_COUNT, cleanText, validate, toJson, trim, preview, notify, push, ONLINE_EVERY_MS, onlineDue, notifyOnline }
+module.exports = { PAGE, KEEP, PER_MINUTE, EMOTES, EMOTE_COUNT, cleanText, validate, toJson, trim, preview, notify, push, ONLINE_EVERY_MS, onlineDue, notifyOnline, broadcast }

@@ -41,6 +41,8 @@ export type ErrorReason =
   | 'room_not_found'
   | 'room_full'
   | 'too_many_rooms'
+  /** O jogo foi desligado no painel. O `detail` é o recado de lá. */
+  | 'game_off'
   | 'hello_timeout'
   | 'rate_limited'
   | 'not_in_room'
@@ -79,6 +81,11 @@ export const AUDIENCE: Seat = -1;
 /** O único envelope que o relay aceita de espectador: a conversa (`t: 'chat'`). */
 export function isChat(d: unknown): boolean {
   return typeof d === 'object' && d !== null && (d as { t?: unknown }).t === 'chat';
+}
+
+/** O aperto de mão de quem abriu a sala: a partida começou, mesmo com cadeira vazia (bots). */
+export function isWelcome(d: unknown): boolean {
+  return typeof d === 'object' && d !== null && (d as { t?: unknown }).t === 'welcome';
 }
 
 export type ClientMessage =

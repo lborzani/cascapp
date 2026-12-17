@@ -9,6 +9,7 @@ import {
   AUDIENCE,
   isChat,
   isValidRoomCode,
+  isWelcome,
   parseClientMessage,
   type ClientMessage,
   type ErrorReason,
@@ -84,6 +85,11 @@ export interface RelayOptions {
    * ninguém recebe bilhete e as partidas passam inteiras por aqui.
    */
   udp?: { host: string; port: number; secret: string };
+  /**
+   * O recado de um jogo desligado no painel, ou `null` se ele está no ar (ver
+   * `games.ts`). Ausente, todo jogo está no ar.
+   */
+  gameNotice?: (game: string) => string | null;
   /** Quanto tempo o assento do outro fica vazio até o relato de quem ficou valer sozinho. */
   abandonMs?: number;
 }
@@ -110,7 +116,7 @@ const DEFAULTS = {
   // O teto não existe para limitar o jogo: existe para o abuso bater num número
   // antes de bater na memória.
   roomLimit: 1_000,
-} as const satisfies Required<Omit<RelayOptions, 'verifyToken' | 'reportResult' | 'udp' | 'abandonMs'>>;
+} as const satisfies Required<Omit<RelayOptions, 'verifyToken' | 'reportResult' | 'udp' | 'gameNotice' | 'abandonMs'>>;
 
 /**
  * O app espera 95 s de ausência antes de dizer "o oponente saiu"; o relay
@@ -153,6 +159,8 @@ const ERROR_DETAIL: Record<
   too_many_rooms: 'O servidor está cheio. Tente de novo em alguns minutos.',
 };
 
+const GAME_OFF_DETAIL = 'Este jogo está em manutenção. Volte mais tarde.';
+
 export interface Relay {
   readonly httpServer: http.Server;
   listen(port: number, host?: string): Promise<number>;
@@ -163,10 +171,14 @@ export interface Relay {
 export function createRelay(options: RelayOptions = {}): Relay {
   const config = { ...DEFAULTS, abandonMs: ABANDON_MS, ...options };
   const sessions = new WeakMap<WebSocket, Session>();
+  const gameNotice = config.gameNotice ?? (() => null);
   const registry = new RoomRegistry<WebSocket>(
     config.roomGraceMs,
     config.roomMaxMs,
-    config.roomLimit
+    config.roomLimit,
+    undefined,
+    undefined,
+    (game) => gameNotice(game) !== null
   );
 
   const httpServer = http.createServer((request, response) => {
@@ -332,6 +344,7 @@ export function createRelay(options: RelayOptions = {}): Relay {
           }
           break;
         }
+        if (session.seat === 0 && isWelcome(message.d)) session.room.started = true;
         const relayed: ServerMessage = { t: 'msg', d: message.d, from: session.seat };
         for (const peer of peersOf(session.room, session.seat)) {
           send(peer, relayed);
@@ -474,7 +487,8 @@ export function createRelay(options: RelayOptions = {}): Relay {
     }
     const outcome = claim(code);
     if (!outcome.ok) {
-      fail(socket, outcome.reason, ERROR_DETAIL[outcome.reason]);
+      if (outcome.reason === 'game_off') failGameOff(socket, outcome.game);
+      else fail(socket, outcome.reason, ERROR_DETAIL[outcome.reason]);
       return;
     }
 
@@ -848,6 +862,11 @@ export function createRelay(options: RelayOptions = {}): Relay {
     socket.close(1008, reason);
   }
 
+  /** O recado do painel vai no `detail`, que o app antigo mostra como veio. */
+  function failGameOff(socket: WebSocket, game: string): void {
+    fail(socket, 'game_off', gameNotice(game) || GAME_OFF_DETAIL);
+  }
+
   function rateLimited(session: Session): boolean {
     const now = Date.now();
     if (now - session.rateStart > config.rateWindowMs) {
@@ -880,6 +899,11 @@ export function createRelay(options: RelayOptions = {}): Relay {
       }
       for (const watcher of room.watchers) {
         watcher.terminate();
+      }
+    }
+    for (const room of registry.waitingForOff()) {
+      for (const socket of [...room.seats, ...room.watchers]) {
+        if (isOpen(socket)) failGameOff(socket, room.game);
       }
     }
   }, config.sweepIntervalMs);

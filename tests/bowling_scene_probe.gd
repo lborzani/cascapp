@@ -247,9 +247,9 @@ func _probe_skins() -> void:
 
 	# As especiais mudam o material, na mira e na bola que rola; as de antes não.
 	var expected := {
-		"ball_chrome": func(m: StandardMaterial3D) -> bool: return is_equal_approx(m.metallic, 0.55) and not m.emission_enabled,
+		"ball_chrome": func(m: StandardMaterial3D) -> bool: return is_equal_approx(m.metallic, 0.25) and not m.emission_enabled,
 		"ball_neon": func(m: StandardMaterial3D) -> bool: return m.emission_enabled and m.emission_texture == m.albedo_texture,
-		"ball_crystal": func(m: StandardMaterial3D) -> bool: return m.transparency == BaseMaterial3D.TRANSPARENCY_ALPHA and is_equal_approx(m.albedo_color.a, 0.5),
+		"ball_crystal": func(m: StandardMaterial3D) -> bool: return m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED and m.emission_enabled,
 		"ball_lava": func(m: StandardMaterial3D) -> bool: return m.emission_enabled and is_equal_approx(m.emission_energy_multiplier, 1.6),
 		"ball_galaxy": func(m: StandardMaterial3D) -> bool: return not m.emission_enabled and m.transparency == BaseMaterial3D.TRANSPARENCY_DISABLED,
 	}

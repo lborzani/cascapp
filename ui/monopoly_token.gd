@@ -39,13 +39,14 @@ class_name MonopolyToken
 ## dicionário estático é o que permite ao renderizador agrupar as instâncias, e
 ## o que sobra vivo entre partidas são algumas dezenas de recursos minúsculos.
 
-enum Kind { HAT, CAR, PLANE, BALL, BOAT, BOOT, CROWN, ROCKET, CAT, DINO, GUITAR, DIE, STAR }
+enum Kind { HAT, CAR, PLANE, BALL, BOAT, BOOT, CROWN, ROCKET, CAT, DINO, GUITAR, DIE, STAR, TREE }
 
 ## As formas da loja (`Cosmetics`, encaixe `token`), pelo `shape` do item. Quem
 ## escolhe uma joga com ela em vez da forma do assento; a cor continua a dele.
 const SHAPES := {
 	"crown": Kind.CROWN, "rocket": Kind.ROCKET, "cat": Kind.CAT, "dino": Kind.DINO,
 	"guitar": Kind.GUITAR, "die": Kind.DIE, "star": Kind.STAR,
+	"tree": Kind.TREE,
 }
 ## A Pioneira tem cores próprias, as do conjunto dos testadores; só a base fica na
 ## cor do assento, que é o que liga a peça a quem joga.
@@ -116,6 +117,8 @@ static func build(player: int, tint: Color, shape := "") -> Node3D:
 			_build_die(node, tint)
 		Kind.STAR:
 			_build_star(node)
+		Kind.TREE:
+			_build_tree(node, tint)
 		Kind.HAT:
 			_build_hat(node, tint)
 		Kind.CAR:
@@ -305,6 +308,25 @@ static func _build_star(node: Node3D) -> void:
 		point.position = Vector3(0.0, 0.06, 0.0).rotated(Vector3.BACK, TAU * i / 4.0)
 		star.add_child(point)
 	star.add_child(_ball("star_core", 0.04, PIONEER_MINT, 0.0))
+
+
+## O Pinheirinho do Natal: três andares na cor do assento, com a beirada de neve,
+## e a estrela de ouro no alto. De cima são anéis brancos com a estrela no meio.
+static func _build_tree(node: Node3D, tint: Color) -> void:
+	node.add_child(_disc("tree_trunk", 0.03, 0.034, 0.07, Color("8a5630"), 0.055))
+	for tier in [[0, 0.145, 0.125, 0.075], [1, 0.115, 0.115, 0.148], [2, 0.083, 0.11, 0.218]]:
+		var bottom: float = tier[3]
+		node.add_child(_disc("tree_snow_%d" % tier[0], tier[1] * 0.97, tier[1], 0.014, Color("f7faff"), bottom))
+		node.add_child(_disc("tree_tier_%d" % tier[0], 0.012, tier[1] * 0.93, tier[2], tint, bottom + 0.007 + tier[2] * 0.5))
+	var star := Node3D.new()
+	star.position = Vector3(0.0, 0.36, 0.0)
+	node.add_child(star)
+	for i in 5:
+		var point := _prism("tree_star", Vector3(0.036, 0.042, 0.022), Color("ffc83d"), Vector3.ZERO)
+		point.rotation.z = TAU * i / 5.0
+		point.position = Vector3(0.0, 0.03, 0.0).rotated(Vector3.BACK, TAU * i / 5.0)
+		star.add_child(point)
+	star.add_child(_ball("tree_core", 0.021, Color("ffc83d"), 0.0))
 
 
 # --- primitivas ---------------------------------------------------------------

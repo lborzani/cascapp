@@ -98,6 +98,7 @@ func _ready() -> void:
 	_again.add_theme_font_size_override("font_size", 13)
 	_again.theme_type_variation = &"PrimaryButton"
 	_again.pressed.connect(func() -> void: again_pressed.emit())
+	GameLock.guard(_again, Game.MONOPOLY)
 	buttons.add_child(_again)
 
 

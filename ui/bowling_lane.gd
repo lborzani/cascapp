@@ -336,10 +336,6 @@ static func _finish_ball(material: StandardMaterial3D, params: Dictionary) -> vo
 		# Multiplica, e não soma: somada ao branco, a bola inteira virava luz.
 		material.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
 		material.emission_energy_multiplier = params["glow"]
-	if params.has("alpha"):
-		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		material.albedo_color = Color(1, 1, 1, params["alpha"])
-		material.clearcoat_enabled = true
 
 
 ## Os pinos armados que caíram até agora.

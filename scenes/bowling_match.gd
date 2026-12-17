@@ -254,6 +254,7 @@ func _build_overlay() -> void:
 	_again.text = "Jogar de novo"
 	_again.theme_type_variation = &"PrimaryButton"
 	_again.pressed.connect(_restart)
+	GameLock.guard(_again, Game.BOWLING)
 	buttons.add_child(_again)
 
 

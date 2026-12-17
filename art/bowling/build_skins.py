@@ -28,7 +28,7 @@ import build_bowling as bb  # noqa: E402  só as funções
 kit = bb.kit
 
 SKINS_OUT = os.path.join(bb.OUT, "skins")
-H, W = 256, 512
+H, W = 512, 1024
 
 
 def waves(d, rng, count=6, freq=2.0):
@@ -58,33 +58,76 @@ def rgba(rgb):
     return np.dstack([np.clip(rgb, 0, 1), np.ones(rgb.shape[:2])])
 
 
+def step(x, edge, soft=0.02):
+    """0 abaixo de `edge`, 1 acima, com a beirada suavizada."""
+    return np.clip((x - edge) / soft + 0.5, 0, 1)
+
+
+def over(rgb, colour, mask):
+    """Pinta `colour` (uma cor ou uma imagem) por cima, onde `mask` é 1."""
+    return rgb * (1 - mask[..., None]) + np.array(colour) * mask[..., None]
+
+
+def lon_of(d):
+    return np.arctan2(d[..., 1], d[..., 0])
+
+
 def galaxy(d, rng):
+    """Três espirais em volta da bola (de qualquer lado se vê uma), sobre poeira e
+    estrelas de vários tamanhos."""
     gas = waves(d, rng, 6, 1.8)
-    tint = waves(d, rng, 4, 1.2)
-    rgb = ramp(gas ** 1.6, [(0, (0.02, 0.01, 0.07)), (0.45, (0.16, 0.05, 0.35)), (0.8, (0.55, 0.12, 0.55)), (1, (0.95, 0.55, 0.85))])
-    rgb = rgb * (1 - 0.5 * tint[..., None]) + np.array([0.05, 0.35, 0.6]) * (0.5 * tint[..., None]) * gas[..., None]
-    stars = np.array([kit.unit(v) for v in rng.normal(size=(500, 3))], dtype=np.float32)
-    near = (d.astype(np.float32) @ stars.T).max(axis=-1)
-    glow = np.clip((near - 0.99975) / 0.00025, 0, 1) ** 0.5
-    return rgba(rgb + glow[..., None])
+    rgb = ramp(gas ** 1.6, [(0, (0.02, 0.01, 0.07)), (0.5, (0.09, 0.04, 0.24)), (1, (0.30, 0.10, 0.42))])
+    for centre, hand in (((1.0, 0.0, 0.25), 1), ((-0.5, 0.87, -0.1), -1), ((-0.5, -0.87, 0.2), 1)):
+        centre = kit.unit(centre)
+        east = kit.unit(np.cross((0, 0, 1), centre))
+        north = np.cross(centre, east)
+        x, y = d @ east, (d @ north) * 1.35
+        front = d @ centre > 0
+        r = np.hypot(x, y)
+        arm = 0.5 + 0.5 * np.cos(2 * np.arctan2(y, x) * hand - 7.0 * np.log(r + 0.09) + 1.3 * gas)
+        light = (0.18 + 0.82 * arm ** 1.8) * np.exp(-(r / 0.66) ** 2) * front
+        tone = ramp(r / 0.9, [(0, (1.0, 0.86, 0.62)), (0.3, (1.0, 0.45, 0.75)), (0.65, (0.45, 0.45, 1.0)), (1, (0.2, 0.7, 1.0))])
+        rgb = rgb + tone * light[..., None] * 1.15
+        rgb = rgb + np.array([1.0, 0.93, 0.75]) * (np.exp(-(r / 0.13) ** 2) * front)[..., None]
+    stars = rng.normal(size=(320, 3))
+    stars /= np.linalg.norm(stars, axis=1, keepdims=True)
+    near = np.arccos(np.clip(d @ stars.T, -1, 1))
+    size = 0.006 + 0.016 * rng.random(320) ** 5
+    return rgba(rgb + (np.exp(-(near / size) ** 2) * rng.uniform(0.35, 1.0, 320)).max(axis=-1)[..., None])
 
 
 def flames(d, rng):
-    z = d[..., 2]
-    lon = np.arctan2(d[..., 1], d[..., 0])
-    lick = waves(d, rng, 5, 2.4)
-    edge = 0.4 + 0.3 * (0.5 + 0.5 * np.sin(lon * 7 + 4.0 * lick)) + 0.25 * lick
-    heat = np.clip((edge - (z * 0.5 + 0.5)) / 0.35 + 0.15, 0, 1)
-    rgb = ramp(heat, [(0, (0.05, 0.01, 0.02)), (0.25, (0.5, 0.03, 0.02)), (0.55, (0.95, 0.35, 0.03)), (0.85, (1.0, 0.8, 0.15)), (1, (1.0, 0.97, 0.7))])
+    """Labaredas em camadas de beirada viva, do carvão ao amarelo, subindo até os furos."""
+    z, lon = d[..., 2], lon_of(d)
+    ember = waves(d, rng, 5, 5.0)
+    rgb = ramp(ember, [(0, (0.05, 0.02, 0.04)), (1, (0.17, 0.04, 0.05))])
+    height = np.full(z.shape, -1.0)
+    # (línguas em volta da bola, base, altura, fase)
+    for count, base, tall, phase in ((7, -0.55, 1.20, 0.0), (9, -0.70, 1.0, 0.37), (5, -0.45, 0.75, 0.71)):
+        lean = 0.16 * np.sin(z * 5.5 + phase * 9) + 0.10 * z
+        tongue = 1 - np.abs(2 * np.mod(lon * count / (2 * math.pi) + phase + lean, 1) - 1)
+        height = np.maximum(height, base + tall * tongue ** 1.5)
+    for inset, colour in ((0.0, (0.62, 0.05, 0.05)), (0.14, (0.93, 0.24, 0.04)), (0.33, (1.0, 0.55, 0.06)), (0.56, (1.0, 0.82, 0.22))):
+        rgb = over(rgb, colour, step(height - inset - z, 0, 0.025))
     return rgba(rgb)
 
 
 def ocean(d, rng):
-    depth = waves(d, rng, 5, 1.6)
-    swell = np.sin(11.0 * (d @ kit.unit((0.3, 0.8, 0.5))) + 4.5 * waves(d, rng, 4, 2.0))
-    rgb = ramp(depth, [(0, (0.0, 0.08, 0.25)), (0.55, (0.0, 0.35, 0.6)), (1, (0.1, 0.75, 0.8))])
-    foam = np.clip((swell - 0.82) / 0.12, 0, 1)
-    return rgba(rgb * (1 - foam[..., None]) + np.array([0.9, 0.97, 1.0]) * foam[..., None])
+    """Ondas recortadas em camadas, do raso claro ao fundo, cada crista com espuma."""
+    z, lon = d[..., 2], lon_of(d)
+    rgb = np.zeros(z.shape + (3,)) + np.array([0.72, 0.94, 0.95])
+    tones = [(0.42, 0.85, 0.88), (0.16, 0.70, 0.82), (0.06, 0.54, 0.75), (0.03, 0.40, 0.65), (0.03, 0.28, 0.53), (0.03, 0.18, 0.40), (0.02, 0.10, 0.28)]
+    for k, tone in enumerate(tones):
+        level = 0.80 - 0.27 * k
+        girth = math.sqrt(max(1 - level * level, 0.1))
+        count = max(round(9 * girth), 4)
+        t = np.mod(lon * count / (2 * math.pi) + 0.43 * k, 1)
+        # Sobe devagar e cai depressa: a crista fica virada para um lado só.
+        crest = np.where(t < 0.68, (t / 0.68) ** 1.9, ((1 - t) / 0.32) ** 0.75)
+        edge = level + 0.17 * girth * crest
+        rgb = over(rgb, (0.95, 0.99, 1.0), step(edge - z, 0, 0.012))
+        rgb = over(rgb, tone, step(edge - z, 0.028 + 0.03 * crest, 0.012))
+    return rgba(rgb)
 
 
 def melon(d, rng):
@@ -98,20 +141,82 @@ def melon(d, rng):
 
 
 def wood(d, rng):
-    axis = kit.unit((1.0, 0.2, 0.1))
-    across = d - (d @ axis)[..., None] * axis
-    r = np.linalg.norm(across, axis=-1) * 9.0 + 1.6 * waves(d, rng, 4, 1.5)
-    ring = np.abs(np.sin(r * math.pi)) ** 3
-    grain = waves(d, rng, 3, 14.0)
-    rgb = ramp(0.65 * ring + 0.35 * grain, [(0, (0.6, 0.36, 0.17)), (0.6, (0.43, 0.24, 0.1)), (1, (0.26, 0.13, 0.05))])
+    """Um barril: aduelas com veio em volta, tampa de tábuas e os aros de ferro."""
+    z, lon = d[..., 2], lon_of(d)
+    tones = np.array([(0.62, 0.36, 0.17), (0.54, 0.30, 0.13), (0.68, 0.41, 0.21), (0.48, 0.26, 0.11)])
+    wobble = waves(d, rng, 4, 2.5)
+
+    def planks(across, along, count_tones):
+        index = np.floor(across).astype(int)
+        t = across - index
+        grain = 0.5 + 0.5 * np.sin(t * 17 + 5 * np.sin(along * 2.2 + index * 1.7) + 7 * wobble)
+        rgb = tones[count_tones[index % len(count_tones)]] * (0.80 + 0.26 * grain[..., None])
+        seam = np.minimum(t, 1 - t)
+        return rgb * (0.30 + 0.70 * np.clip(seam / 0.05, 0, 1))[..., None]
+
+    order = np.array([0, 1, 2, 3, 0, 2, 1, 0, 3, 2, 1, 3, 2, 1])
+    body = planks(np.mod(lon / (2 * math.pi), 1) * 14, z, order)
+    lid = planks(d[..., 0] * 5 + 20.5, d[..., 1], order)
+    rgb = np.where((np.abs(z) > 0.87)[..., None], lid, body)
+    for level in (-0.84, -0.40, 0.40, 0.84):
+        off = (z - level) / 0.062
+        iron = np.clip((1 - np.abs(off)) / 0.12, 0, 1)
+        shine = 0.17 + 0.25 * np.exp(-((off - 0.35) / 0.35) ** 2)
+        rgb = over(rgb, np.array([0.92, 0.97, 1.08]) * shine[..., None], iron)
+        turn = np.mod(lon / (2 * math.pi) * 14, 1) - 0.5
+        girth = math.sqrt(1 - level * level)
+        rivet = np.hypot(turn * 2 * math.pi / 14 * girth, z - level)
+        rgb = over(rgb, (0.62, 0.64, 0.68), step(0.020 - rivet, 0, 0.008))
     return rgba(rgb)
 
 
 def checker(d, rng):
-    k = 4.0
-    s = np.sin(k * d[..., 0]) * np.sin(k * d[..., 1] + 0.7) * np.sin(k * d[..., 2] + 1.3)
-    white = np.clip(s * 25 + 0.5, 0, 1)
-    return rgba(np.array([0.06, 0.06, 0.07]) * (1 - white[..., None]) + np.array([0.93, 0.93, 0.9]) * white[..., None])
+    """Casas de marfim e ébano na faixa do meio, e nos polos, onde elas afinariam,
+    uma calota de ébano com friso de ouro."""
+    lat, lon = np.arcsin(np.clip(d[..., 2], -1, 1)), lon_of(d)
+    cell = math.pi / 6
+    soft = np.sin(lon * 6) * np.sin(lat * 6)
+    ivory = np.clip(soft * 22 + 0.5, 0, 1)
+    cloud = waves(d, rng, 5, 3.0)[..., None]
+    rgb = np.array([0.07, 0.06, 0.09]) * (0.8 + 0.5 * cloud)
+    rgb = over(rgb, np.array([0.95, 0.91, 0.82]) * (0.90 + 0.12 * cloud), ivory)
+    rgb = over(rgb, (0.08, 0.07, 0.10), step(np.abs(lat), 2 * cell, 0.01))
+    rgb = over(rgb, (0.90, 0.68, 0.24), step(0.035 - np.abs(np.abs(lat) - 2 * cell), 0, 0.01))
+    return rgba(over(rgb, (0.90, 0.68, 0.24), step(0.012 - np.abs(np.abs(lat) - 2 * cell - 0.10), 0, 0.01)))
+
+
+def ornament(d, rng):
+    """Enfeite de Natal: vermelho com flocos de neve e uma faixa de ouro com
+    estrelas em volta do meio."""
+    z, lon = d[..., 2], lon_of(d)
+    rgb = ramp(waves(d, rng, 4, 1.6), [(0, (0.60, 0.04, 0.10)), (1, (0.84, 0.11, 0.19))])
+    snow = (1.0, 0.95, 0.89)
+    # Três coroas de flocos de cada lado da faixa, desencontradas.
+    for lat, count, reach in ((0.50, 7, 0.22), (0.95, 5, 0.17), (1.40, 1, 0.20)):
+        for side in (1, -1):
+            for k in range(count):
+                a = 2 * math.pi * (k + (0.5 if side < 0 else 0)) / count + lat
+                centre = np.array([math.cos(lat) * math.cos(a), math.cos(lat) * math.sin(a), side * math.sin(lat)])
+                east = kit.unit(np.cross((0, 0, 1), centre))
+                x, y = d @ east, d @ np.cross(centre, east)
+                r = np.hypot(x, y) / (reach * (1.0 if k % 2 == 0 else 0.72))
+                fold = np.abs(np.mod(np.arctan2(y, x) + math.pi / 6, math.pi / 3) - math.pi / 6)
+                px, py = r * np.cos(fold), r * np.sin(fold)
+                arm = np.hypot(px - np.clip(px, 0, 1), py)
+                t = np.clip(((px - 0.55) * 0.27 + py * 0.27) / (2 * 0.27 ** 2), 0, 1)
+                barb = np.hypot(px - 0.55 - 0.27 * t, py - 0.27 * t)
+                mask = step(0.075 - np.minimum(arm, barb), 0, 0.05) * (d @ centre > 0.5)
+                rgb = over(rgb, snow, mask)
+    rgb = over(rgb, (0.66, 0.40, 0.04), step(0.165 - np.abs(z), 0, 0.01))
+    rgb = over(rgb, (1.0, 0.77, 0.22), step(0.140 - np.abs(z), 0, 0.01))
+    # Estrelas de cinco pontas na faixa: o raio da borda em função do ângulo.
+    count = 12
+    u = (np.mod(lon * count / (2 * math.pi), 1) - 0.5) * 2 * math.pi / count
+    around = np.abs(np.mod(np.arctan2(u, z) + math.pi / 5, 2 * math.pi / 5) - math.pi / 5)
+    outer, inner = 0.095, 0.042
+    edge = outer * inner * math.sin(math.pi / 5) / (
+        inner * np.sin(math.pi / 5 - around) + outer * np.sin(around))
+    return rgba(over(rgb, (0.66, 0.06, 0.15), step(edge - np.hypot(u, z), 0, 0.008)))
 
 
 SKINS = [
@@ -121,6 +226,7 @@ SKINS = [
     ("ball_melon", melon),
     ("ball_wood", wood),
     ("ball_checker", checker),
+    ("ball_ornament", ornament),
 ]
 
 

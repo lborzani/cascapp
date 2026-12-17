@@ -116,6 +116,7 @@ func _ready() -> void:
 	# tabuleiro: girar o aparelho move os dois.
 	_board.resized.connect(_place_tags)
 	%AgainButton.pressed.connect(_restart)
+	GameLock.guard(%AgainButton, Game.LUDO)
 	%OverlayLeaveButton.pressed.connect(_leave)
 	%Overlay.visible = false
 	%RollButton.pressed.connect(_dice.roll)

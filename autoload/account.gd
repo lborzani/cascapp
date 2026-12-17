@@ -15,7 +15,7 @@ extends Node
 ##
 ## Nada aqui é obrigatório para jogar. Servidor fora do ar, sem rede, resposta
 ## estranha: `signed_in()` fica falso, o app segue igual, e uma nova tentativa
-## acontece a cada `RETRY_SECONDS` e quando o app volta ao primeiro plano.
+## acontece sozinha (`RETRY_FIRST`) e quando o app volta ao primeiro plano.
 
 signal signed_in_changed(now: bool)
 ## A foto deste aparelho mudou: escolhida agora ou baixada da conta.
@@ -24,6 +24,8 @@ signal avatar_changed
 signal remote_avatar_loaded
 ## O saldo ou os itens mudaram: entrada, bônus, prêmio ou compra.
 signal wallet_changed
+## Um jogo saiu do ar ou voltou ([member games_off]).
+signal games_changed
 ## A lista de missões mudou (chegou, avançou ou uma foi resgatada).
 signal missions_changed
 ## A caixa de presentes mudou (chegou, foi aberto ou mandei um presentinho).
@@ -35,7 +37,10 @@ signal gifts_changed
 ## versões antigas (ver `pocketbase/README.md`).
 const DEFAULT_URL := "https://api.cascapp.com.br"
 const EMAIL_DOMAIN := "anon.cascapp.invalid"
-const RETRY_SECONDS := 60.0
+## A espera até tentar entrar de novo: curta no começo, porque na largada quase
+## sempre é só a rede acordando, e dobra a cada falha até o teto.
+const RETRY_FIRST := 4.0
+const RETRY_MAX := 60.0
 ## Um pedido a mais que isto é servidor fora do ar, e não lentidão.
 const TIMEOUT_SECONDS := 8.0
 ## O envio de um relato com vídeo: alguns MB, às vezes num 4G ruim.
@@ -66,6 +71,9 @@ var daily_notice := 0
 ## O visual equipado (`Cosmetics`). Começa pela cópia do aparelho; a conta
 ## confirma na entrada.
 var look: Dictionary = Prefs.look()
+## Os jogos desligados no painel: id → recado para o jogador, que pode ser vazio.
+## Quem pergunta é `Game.is_off`. Começa pela cópia do aparelho.
+var games_off := {}
 ## id → preço, da loja do servidor; vazio até [method fetch_prices] responder.
 var prices := {}
 ## Todo item que só se equipa tendo (à venda, fora de venda ou exclusivo), e os
@@ -109,11 +117,13 @@ static func base_url() -> String:
 
 func _ready() -> void:
 	_retry = Timer.new()
-	_retry.wait_time = RETRY_SECONDS
+	_retry.wait_time = RETRY_FIRST
 	_retry.one_shot = true
 	_retry.timeout.connect(sign_in)
 	add_child(_retry)
 	if not base_url().is_empty():
+		games_off = Prefs.games_off()
+		fetch_games()
 		sign_in()
 
 
@@ -123,6 +133,7 @@ func _notification(what: int) -> void:
 	# Adiado: durante a notificação o Godot não deixa este nó ganhar filhos, e
 	# o `HTTPRequest` do pedido nascia fora da árvore ("Parent node is busy
 	# setting up children"). A entrada falhava e só voltava 60 s depois.
+	fetch_games.call_deferred()
 	if not signed_in():
 		sign_in.call_deferred()
 	else:
@@ -170,8 +181,10 @@ func sign_in() -> bool:
 		claim_daily()
 		fetch_missions()
 		fetch_gifts()
-	if not ok:
+		_retry.wait_time = RETRY_FIRST
+	else:
 		_retry.start()
+		_retry.wait_time = minf(_retry.wait_time * 2.0, RETRY_MAX)
 	return ok
 
 
@@ -586,6 +599,22 @@ func push_rewards() -> int:
 	return granted
 
 
+## O que está fora do ar (`pocketbase/pb_hooks/jogos.pb.js`). Não precisa de conta.
+## Sem resposta, fica o que já se sabia.
+func fetch_games() -> bool:
+	if base_url().is_empty():
+		return false
+	var reply := await _call(HTTPClient.METHOD_GET, "/api/cascapp/games", {})
+	if reply["code"] != 200 or not reply["data"] is Dictionary or not reply["data"].get("off") is Dictionary:
+		return false
+	var off: Dictionary = reply["data"]["off"]
+	if off != games_off:
+		games_off = off
+		Prefs.set_games_off(off)
+		games_changed.emit()
+	return true
+
+
 ## Os preços da loja. Falso sem resposta.
 func fetch_prices() -> bool:
 	var reply := await _call(HTTPClient.METHOD_GET, "/api/cascapp/shop", {})
@@ -676,10 +705,11 @@ func open_gift(id: String) -> Dictionary:
 		gifts_changed.emit()
 	if reply["code"] != 200 or not reply["data"] is Dictionary:
 		return {}
-	_take_wallet(reply["data"])
+	var data: Dictionary = reply["data"]
+	# Aqui `coins` é quanto o presente trouxe, e não o saldo, como nas outras respostas.
+	_take_wallet(data.merged({"coins": maxi(coins, 0) + int(data.get("coins", 0))}, true))
 	gifts = gifts.filter(func(gift: Dictionary) -> bool: return gift.get("id") != id)
 	gifts_changed.emit()
-	var data: Dictionary = reply["data"]
 	return {
 		"item": str(data.get("item", "")), "coins": int(data.get("coins", 0)),
 		"items": data["items"] if data.get("items") is Array else [], "message": str(data.get("message", "")),

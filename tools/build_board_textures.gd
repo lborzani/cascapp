@@ -11,6 +11,9 @@ extends SceneTree
 ## vizinha continua o veio em vez de repetir o mesmo pedaço.
 
 const SIZE := 512
+## As de desenho miúdo (pedra, costura, azulejo): em 512 a casa tem 64 px, e na
+## tela ela passa de 130.
+const FINE := 1024
 const OUT := "res://assets/boards"
 
 
@@ -21,14 +24,20 @@ func _init() -> void:
 	_save("candy", _candy)
 	_save("neon", _neon)
 	_save("pioneer", _pioneer)
+	_save("boardwalk", _boardwalk, FINE)
+	_save("leather", _leather, FINE)
+	_save("tile", _tile, FINE)
+	_save("cloth", _cloth, FINE)
+	_save("slate", _slate, FINE)
+	_save("snow", _snow, FINE)
 	quit()
 
 
-func _save(name: String, shade: Callable) -> void:
-	var image := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_L8)
-	for y in SIZE:
-		for x in SIZE:
-			var value: float = shade.call(float(x) / SIZE, float(y) / SIZE)
+func _save(name: String, shade: Callable, side := SIZE) -> void:
+	var image := Image.create_empty(side, side, false, Image.FORMAT_L8)
+	for y in side:
+		for x in side:
+			var value: float = shade.call(float(x) / side, float(y) / side)
 			image.set_pixel(x, y, Color(value, value, value))
 	var path := "%s/%s.png" % [OUT, name]
 	image.save_png(path)
@@ -97,3 +106,141 @@ func _pioneer(u: float, v: float) -> float:
 		var radius := rng.randf_range(0.07, 0.16)
 		star = exp(-grid.distance_squared_to(at) / (radius * radius))
 	return clampf(0.84 + 0.08 * cloud + 0.4 * star, 0.0, 1.0)
+
+
+## Onde o ponto cai dentro da casa dele, 0..1 em cada eixo.
+static func _in_square(u: float, v: float) -> Vector2:
+	return Vector2(fposmod(u * 8.0, 1.0), fposmod(v * 8.0, 1.0))
+
+
+## A distância, em casas, até a borda mais perto.
+static func _edge(at: Vector2) -> float:
+	return minf(minf(at.x, 1.0 - at.x), minf(at.y, 1.0 - at.y))
+
+
+## Pedra portuguesa: pedrinhas tortas com rejunte. As de uma casa não passam para
+## a vizinha (só disputam entre si), como no calçadão de verdade, em que a cor
+## muda na junta.
+const STONES := 5
+var _stone_at := _scatter(STONES * 8)
+static func _scatter(side: int) -> PackedVector3Array:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 53
+	var out := PackedVector3Array()
+	for y in side:
+		for x in side:
+			out.append(Vector3(x + rng.randf_range(0.22, 0.78), y + rng.randf_range(0.22, 0.78), rng.randf()))
+	return out
+var _grit := _noise(59, 1.0)
+func _boardwalk(u: float, v: float) -> float:
+	var side := STONES * 8
+	var at := Vector2(u, v) * side
+	var square := Vector2i(at) / STONES
+	var first := 9.0
+	var second := 9.0
+	var tone := 0.0
+	for y in range(maxi(int(at.y) - 1, square.y * STONES), mini(int(at.y) + 2, (square.y + 1) * STONES)):
+		for x in range(maxi(int(at.x) - 1, square.x * STONES), mini(int(at.x) + 2, (square.x + 1) * STONES)):
+			var stone := _stone_at[y * side + x]
+			var distance := at.distance_to(Vector2(stone.x, stone.y))
+			if distance < first:
+				second = first
+				first = distance
+				tone = stone.z
+			else:
+				second = minf(second, distance)
+	var joint := smoothstep(0.04, 0.15, minf(second - first, _edge(_in_square(u, v)) * STONES * 2.0))
+	var grit := 0.03 * _grit.get_noise_2d(u * 60.0, v * 60.0)
+	return clampf(lerpf(0.66, 0.87 + 0.12 * tone + grit, joint), 0.0, 1.0)
+
+
+## Couro: o grão miúdo, cada casa estofada (mais escura na beira) e o pesponto em
+## volta, com a linha clara e o furo escuro entre um ponto e outro.
+var _grain := _noise(61, 1.0)
+func _leather(u: float, v: float) -> float:
+	var at := _in_square(u, v)
+	var edge := _edge(at)
+	var wrinkle := absf(_grain.get_noise_2d(u * 46.0, v * 46.0))
+	var value := 0.74 + 0.14 * smoothstep(0.0, 0.22, edge) + 0.16 * smoothstep(0.0, 0.16, wrinkle) - 0.10
+	value *= smoothstep(-0.02, 0.025, edge)
+	var along := at.x if minf(at.y, 1.0 - at.y) < minf(at.x, 1.0 - at.x) else at.y
+	var stitch := absf(fposmod(along * 9.0, 1.0) - 0.5)
+	var off := absf(edge - 0.085)
+	if off < 0.017 and edge > 0.06:
+		value = lerpf(value, 1.0 if stitch < 0.34 else 0.45, smoothstep(0.017, 0.010, off))
+	return clampf(value, 0.0, 1.0)
+
+
+## Azulejo: a flor de quatro pétalas no meio, um quarto de rosácea em cada canto
+## (que fecha com o das vizinhas) e o rejunte. O motivo é só um tom abaixo, para
+## não brigar com a peça.
+func _tile(u: float, v: float) -> float:
+	var at := _in_square(u, v)
+	var centre := at - Vector2(0.5, 0.5)
+	var corner := Vector2(minf(at.x, 1.0 - at.x), minf(at.y, 1.0 - at.y))
+	var soft := 0.012
+	var ink := 0.0
+	# Pétalas: o contorno de uma rosa de quatro folhas nas diagonais.
+	var petal := 0.36 * absf(sin(2.0 * centre.angle()))
+	ink = maxf(ink, 1.0 - smoothstep(0.016, 0.016 + soft, absf(centre.length() - petal)))
+	ink = maxf(ink, 0.45 * (1.0 - smoothstep(-soft, 0.0, centre.length() - petal)))
+	ink = maxf(ink, 1.0 - smoothstep(0.045, 0.045 + soft, centre.length()))
+	# Os cantos.
+	var ring := corner.length()
+	ink = maxf(ink, 1.0 - smoothstep(0.014, 0.014 + soft, absf(ring - 0.27)))
+	ink = maxf(ink, 0.6 * (1.0 - smoothstep(0.15, 0.15 + soft, ring)))
+	var glaze := 0.02 * (1.0 - at.x - at.y)
+	var value := 0.98 + glaze - 0.17 * ink
+	return clampf(lerpf(0.70, value, smoothstep(0.004, 0.022, _edge(at))), 0.0, 1.0)
+
+
+## Toalha: a trama do tecido, fio por cima e fio por baixo, com um amassado leve.
+var _crease := _noise(67, 1.0)
+func _cloth(u: float, v: float) -> float:
+	var threads := Vector2(u, v) * 8.0 * 14.0
+	var over := (int(threads.x) + int(threads.y)) % 2 == 0
+	var across := fposmod(threads.y if over else threads.x, 1.0)
+	var weave := sin(across * PI)
+	var crease := _crease.get_noise_2d(u * 3.0, v * 3.0)
+	return clampf(0.80 + 0.13 * weave + (0.03 if over else 0.0) + 0.10 * crease, 0.0, 1.0)
+
+
+## Ardósia: lascas em camadas, com a quina de cada uma marcada, e o pó por cima.
+var _layers := _noise(71, 1.0)
+var _dust := _noise(73, 1.0)
+func _slate(u: float, v: float) -> float:
+	var height := _layers.get_noise_2d(u * 5.0 + v * 2.0, v * 9.0 - u * 2.0) * 5.0
+	var step := fposmod(height, 1.0)
+	var chip := smoothstep(0.0, 0.10, step) * (1.0 - 0.35 * step)
+	var dust := _dust.get_noise_2d(u * 70.0, v * 70.0)
+	var value := 0.78 + 0.16 * chip + 0.05 * dust
+	return clampf(lerpf(0.62, value, smoothstep(0.0, 0.02, _edge(_in_square(u, v)))), 0.0, 1.0)
+
+
+## Neve e pinheiro: um floco por casa, perto do canto para a peça não o cobrir.
+## Na casa clara ele é sombra; na escura (o pinheiro) é neve, mais claro que o
+## resto. Por isso a cor escura da skin é mais viva que a da casa pronta.
+func _snow(u: float, v: float) -> float:
+	var cell := Vector2i(int(u * 8.0), int(v * 8.0))
+	var dark := (cell.x + cell.y) % 2 == 1
+	var corner := Vector2(0.27 if (cell.y * 3 + cell.x) % 2 == 0 else 0.73, 0.27 if cell.x % 3 != 0 else 0.73)
+	var flake := _flake(_in_square(u, v) - corner, 0.17)
+	var powder := 0.02 * _cloud.get_noise_2d(u * 9.0, v * 9.0)
+	return clampf((0.76 + 0.24 * flake if dark else 0.98 - 0.17 * flake) + powder, 0.0, 1.0)
+
+
+## Um floco de neve de seis braços, cada um com um par de farpas: 0 fora, 1 no
+## traço. `at` é o ponto a partir do meio dele.
+static func _flake(at: Vector2, reach: float) -> float:
+	if at.length() > reach * 1.2:
+		return 0.0
+	# Dobrado num braço só: o ângulo até o braço mais perto, sem sinal.
+	var angle := absf(fposmod(at.angle() + PI / 6, PI / 3) - PI / 6)
+	var arm := Vector2(cos(angle), sin(angle)) * at.length() / reach
+	var line := _to_segment(arm, Vector2.ZERO, Vector2.RIGHT)
+	line = minf(line, _to_segment(arm, Vector2(0.55, 0.0), Vector2(0.82, 0.27)))
+	return 1.0 - smoothstep(0.05, 0.10, line)
+
+
+static func _to_segment(at: Vector2, from: Vector2, to: Vector2) -> float:
+	return at.distance_to(Geometry2D.get_closest_point_to_segment(at, from, to))

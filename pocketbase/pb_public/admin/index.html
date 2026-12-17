@@ -1,0 +1,1116 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cascapp · painel</title>
+<link rel="icon" href="logo.png">
+<!--
+  O painel de administração: o que está no ar (`games`), os eventos com missões
+  (`events`, `missions`), os relatos que o jogador manda da partida
+  (`match_reports`) e os crashes (`crash_reports`). Ver `pocketbase/README.md`.
+
+  Servido pelo próprio PocketBase (`pb_public/`), então só existe onde a porta dele
+  chega: a tailnet, em https://homeserver.tailb8b7e1.ts.net:8092/admin/. O túnel do
+  Cloudflare só repassa `/api/`. Entra com o superusuário, e fala direto com a API
+  de registros; só o evento é gravado por uma rota própria, para ir junto com as
+  missões (`pb_hooks/eventos.pb.js`). O token fica na aba (sessionStorage). Sem
+  dependência; as cores e as fontes são as de `ui/app_theme.gd`.
+-->
+<style>
+@font-face { font-family: Fredoka; src: url(fredoka.woff2) format("woff2"); font-weight: 300 700; }
+@font-face { font-family: Nunito; src: url(nunito.woff2) format("woff2"); font-weight: 200 1000; }
+:root {
+  color-scheme: dark;
+  --bg: #15122b; --surface: #211c40; --high: #2d2757; --top: #3d3670; --well: #0b0918;
+  --text: #f7f5ff; --dim: #b4aedb; --line: rgb(247 245 255 / .14);
+  --accent: #c8f53c; --ink: #15122b; --danger: #ff8fa3; --danger-soft: rgb(255 92 122 / .18);
+  /* As do gráfico: conferidas para daltonismo e contraste sobre --surface. */
+  --native: #8b6cf0; --java: #d9702a; --anr: #1f9fd1; --memory: #e0447a; --other: #8f89b8;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; display: flow-root; min-height: 100vh; background: var(--bg); color: var(--text); font: 500 15px/1.45 Nunito, system-ui, sans-serif; }
+h1, h2, h3, .display { font-family: Fredoka, system-ui, sans-serif; font-weight: 600; margin: 0; }
+h1 { font-size: 30px; line-height: 1.15; }
+h2 { font-size: 18px; }
+h3 { font-size: 15px; margin: 18px 0 8px; }
+p { margin: 0; }
+a { color: var(--accent); }
+.dim { color: var(--dim); }
+.small { font-size: 13px; }
+.error { color: var(--danger); font-weight: 700; }
+button, select, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; border: 0; background: none; }
+button:disabled { cursor: default; opacity: .5; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+
+.pill { background: var(--high); border-radius: 20px; padding: 10px 18px; font-weight: 700; font-size: 14px; min-height: 40px; }
+.pill.main { background: var(--accent); color: var(--ink); }
+.pill.danger { background: var(--danger); color: var(--ink); }
+select.pill { appearance: none; border: 0; padding-right: 36px; max-width: 100%;
+  background: var(--high) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b4aedb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") right 15px center / 11px no-repeat; }
+.field { display: block; width: 100%; background: var(--bg); border: 1.5px solid var(--line); border-radius: 14px; padding: 11px 14px; font-weight: 600; }
+.label { display: block; font-weight: 700; font-size: 13px; color: var(--dim); margin-bottom: 6px; }
+
+header { display: flex; align-items: center; gap: 12px; padding: 16px 32px; }
+header img { width: 40px; height: 40px; }
+header .display { font-size: 20px; }
+nav { display: flex; gap: 4px; background: var(--high); border-radius: 26px; padding: 5px; margin: 0 auto; }
+nav a { padding: 9px 20px; border-radius: 22px; color: var(--dim); font-weight: 700; text-decoration: none; }
+nav a[aria-current] { background: var(--accent); color: var(--ink); }
+header button { color: var(--dim); font-weight: 700; font-size: 14px; padding: 10px; }
+main { max-width: 1244px; margin: 0 auto; padding: 20px 32px 48px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.filters { display: flex; gap: 8px; flex-wrap: wrap; }
+.box { background: var(--surface); border-radius: 20px; padding: 20px; margin-bottom: 16px; min-width: 0; }
+.empty { color: var(--dim); padding: 28px 12px; text-align: center; }
+
+.badge { flex: none; width: 60px; height: 60px; border-radius: 15px; background: var(--c); box-shadow: 0 4px 0 color-mix(in srgb, var(--c), #000 30%); display: grid; place-items: center; }
+.badge svg { width: 70%; height: 70%; }
+.games { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.game { background: var(--surface); border-radius: 20px; padding: 16px; display: grid; grid-template-columns: 60px minmax(0, 1fr) auto; gap: 4px 16px; align-items: center; }
+.game h2 { font-size: 20px; }
+.state { font-weight: 700; font-size: 14px; color: var(--dim); }
+.off .state { color: var(--danger); }
+.off .badge { filter: saturate(.25) brightness(.7); }
+.switch { width: 58px; height: 34px; border-radius: 17px; background: var(--accent); position: relative; }
+.switch::after { content: ""; position: absolute; left: 28px; top: 4px; width: 26px; height: 26px; border-radius: 50%; background: var(--ink); transition: left .15s; }
+.off .switch { background: var(--top); }
+.off .switch::after { left: 4px; background: var(--dim); }
+@media (prefers-reduced-motion: reduce) { .switch::after { transition: none; } }
+.notice { grid-column: 1 / -1; margin-top: 14px; }
+.notice > div { display: flex; gap: 8px; }
+.game > .error { grid-column: 1 / -1; margin-top: 8px; }
+
+.two { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.item { display: grid; width: 100%; grid-template-columns: auto minmax(0, 1fr) auto; gap: 0 12px; padding: 12px 14px; border-radius: 16px; align-items: center; text-align: left; }
+.item:hover { background: var(--surface); }
+.item[aria-current] { background: var(--high); }
+.item .badge { width: 40px; height: 40px; border-radius: 10px; box-shadow: none; }
+.item strong { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-weight: 700; }
+.item .dim { overflow-wrap: anywhere; }
+.quote { font-size: 19px; line-height: 1.4; font-weight: 600; white-space: pre-wrap; overflow-wrap: anywhere; margin-bottom: 16px; }
+dl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px 20px; margin: 0 0 18px; }
+dt { font-size: 13px; color: var(--dim); }
+dd { margin: 0; font-weight: 700; overflow-wrap: anywhere; }
+pre { background: var(--well); color: var(--dim); border-radius: 14px; padding: 14px; font: 12.5px/1.55 ui-monospace, Consolas, monospace; overflow: auto; max-height: 460px; margin: 0; }
+pre .err { color: var(--danger); }
+pre .scr { color: var(--text); font-weight: 700; }
+video { display: block; width: 100%; max-height: 70vh; background: var(--well); border-radius: 14px; margin-bottom: 8px; }
+.tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.tabs button { padding: 7px 14px; border-radius: 16px; color: var(--dim); font-weight: 700; font-size: 14px; }
+.tabs button[aria-pressed="true"] { background: var(--high); color: var(--text); }
+
+.ev { display: grid; grid-template-columns: minmax(0, 300px) minmax(0, 1fr); gap: 18px; align-items: start; }
+.ev .item { grid-template-columns: minmax(0, 1fr); }
+.state.on { color: var(--accent); }
+.when { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 12px; }
+select.field { appearance: none; padding-right: 34px; background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23b4aedb' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") right 13px center / 11px no-repeat; }
+.mission { border: 0; border-top: 1px solid var(--line); margin: 0; padding: 14px 0; display: grid; grid-template-columns: 40px 1.2fr 1.2fr 90px 100px 40px; gap: 10px; align-items: end; }
+.mission .badge { width: 40px; height: 40px; border-radius: 10px; box-shadow: none; align-self: end; margin-bottom: 3px; }
+.mission .wide { grid-column: 2 / -2; }
+.mission .remove { font-size: 24px; line-height: 1; height: 46px; color: var(--dim); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { background: var(--high); border-radius: 16px; padding: 6px 8px 6px 14px; font-weight: 700; font-size: 14px; display: inline-flex; align-items: center; gap: 4px; }
+.chip button { color: var(--dim); font-size: 18px; line-height: 1; width: 26px; height: 26px; }
+.chips select { width: auto; max-width: 100%; padding-top: 7px; padding-bottom: 7px; font-size: 14px; }
+.preview { display: flex; gap: 12px; align-items: center; background: var(--bg); border-radius: 14px; padding: 12px 14px; margin-top: 8px; }
+.preview img { width: 34px; }
+.preview div { min-width: 0; overflow-wrap: anywhere; }
+.foot { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; align-items: center; margin-top: 18px; }
+.foot p { margin-right: auto; }
+
+.numbers { display: flex; gap: 12px 44px; flex-wrap: wrap; margin-bottom: 18px; }
+.numbers .display { font-size: 30px; line-height: 1.1; }
+.legend { display: flex; gap: 6px 18px; flex-wrap: wrap; font-size: 13px; color: var(--dim); margin: 6px 0 8px; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; background: var(--c); margin-right: 7px; }
+#chart { position: relative; }
+#chart svg { display: block; width: 100%; }
+.tip { position: absolute; display: none; pointer-events: none; background: var(--top); border-radius: 12px; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th { font-size: 13px; color: var(--dim); text-align: left; font-weight: 700; padding: 8px 10px; white-space: nowrap; }
+td { padding: 11px 10px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+
+#login { max-width: 360px; margin: 12vh auto 0; text-align: center; }
+#login img { width: 76px; }
+#login form { text-align: left; display: grid; gap: 12px; margin-top: 18px; }
+#login .pill { width: 100%; min-height: 48px; font-size: 16px; }
+dialog { background: var(--surface); color: var(--text); border: 0; border-radius: 22px; padding: 24px; width: min(440px, calc(100vw - 32px)); }
+dialog::backdrop { background: rgb(0 0 0 / .6); }
+dialog h2 { font-size: 22px; margin-bottom: 8px; }
+dialog .label { margin-top: 18px; }
+dialog .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+
+/* A lista é comprida: o detalhe acompanha a rolagem. */
+@media (min-width: 901px) { .two > .box { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; } }
+@media (max-width: 900px) { .ev { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 900px) { .two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 760px) {
+  header { padding: 14px 16px; flex-wrap: wrap; }
+  header button { margin-left: auto; }
+  nav { order: 3; width: 100%; margin: 0; }
+  nav a { flex: 1; text-align: center; padding: 10px 4px; }
+  main { padding: 10px 16px 32px; }
+  h1 { font-size: 25px; }
+  .games { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .box { padding: 16px; }
+  nav a { font-size: 14px; }
+  .when { grid-template-columns: minmax(0, 1fr); }
+  .mission { grid-template-columns: 40px minmax(0, 1fr) minmax(0, 1fr) 40px; }
+  .mission .kind { grid-column: 2 / 4; }
+  .mission .remove { grid-column: 4; grid-row: 1; }
+  .mission .which, .mission .wide { grid-column: 1 / -1; }
+  .mission .target { grid-column: 1 / 3; }
+  .mission .coins { grid-column: 3 / -1; }
+}
+</style>
+</head>
+<body>
+
+<div id="login" class="box" hidden>
+  <img src="logo.png" alt="">
+  <h1>Painel</h1>
+  <form>
+    <div><label class="label" for="email">E-mail do superusuário</label><input class="field" id="email" type="email" autocomplete="username" required></div>
+    <div><label class="label" for="password">Senha</label><input class="field" id="password" type="password" autocomplete="current-password" required></div>
+    <button class="pill main" type="submit">Entrar</button>
+    <p id="login-error" class="error" role="alert"></p>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header>
+    <img src="logo.png" alt=""><span class="display">Painel</span>
+    <nav aria-label="Seções"><a href="#jogos">Jogos</a><a href="#eventos">Eventos</a><a href="#relatos">Relatos</a><a href="#crashes">Crashes</a></nav>
+    <button id="logout" type="button">Sair</button>
+  </header>
+  <main>
+    <section id="jogos" hidden>
+      <div class="head">
+        <div><h1>Jogos</h1><p class="dim" id="games-status" aria-live="polite"></p></div>
+        <button class="pill" data-reload type="button">Atualizar</button>
+      </div>
+      <div class="games" id="games"></div>
+      <p class="dim small" style="margin-top:16px">O app confere ao abrir, ao voltar para a frente e ao tocar num jogo. Salas online novas param em até 30 segundos.</p>
+    </section>
+
+    <section id="eventos" hidden>
+      <div class="head">
+        <div><h1>Eventos</h1><p class="dim" id="events-status" aria-live="polite"></p></div>
+        <div class="filters">
+          <button class="pill" data-reload type="button">Atualizar</button>
+          <button class="pill main" id="new-event" type="button">Novo evento</button>
+        </div>
+      </div>
+      <div class="ev"><div id="event-list"></div><div class="box" id="event"></div></div>
+    </section>
+
+    <section id="relatos" hidden>
+      <div class="head">
+        <div><h1>Relatos</h1><p class="dim" id="reports-status" aria-live="polite"></p></div>
+        <div class="filters">
+          <select class="pill" id="r-game" aria-label="Jogo"><option value="">Todos os jogos</option></select>
+          <select class="pill" id="r-version" aria-label="Versão"><option value="">Todas as versões</option></select>
+          <button class="pill" data-reload type="button">Atualizar</button>
+        </div>
+      </div>
+      <div class="two"><div id="reports"></div><div class="box" id="report"></div></div>
+    </section>
+
+    <section id="crashes" hidden>
+      <div class="head">
+        <div><h1>Crashes</h1><p class="dim" id="crashes-status" aria-live="polite"></p></div>
+        <div class="filters">
+          <select class="pill" id="c-days" aria-label="Período">
+            <option value="1">24 horas</option><option value="7">7 dias</option>
+            <option value="30" selected>30 dias</option><option value="0">Tudo</option>
+          </select>
+          <select class="pill" id="c-reason" aria-label="Motivo"><option value="">Todos os motivos</option></select>
+          <select class="pill" id="c-version" aria-label="Versão"><option value="">Todas as versões</option></select>
+          <button class="pill" data-reload type="button">Atualizar</button>
+        </div>
+      </div>
+      <div class="numbers" id="numbers"></div>
+      <div class="box"><h2 id="chart-title">Por dia</h2><div class="legend" id="legend"></div><div id="chart"><div class="tip" id="tip"></div></div></div>
+      <div class="box scroll">
+        <h2>O que mais derruba o app</h2>
+        <table>
+          <thead><tr><th>Motivo</th><th>Última tela</th><th>Versão</th><th>Crashes</th><th>Contas</th><th>Último</th></tr></thead>
+          <tbody id="groups"></tbody>
+        </table>
+      </div>
+      <div class="two"><div id="crash-list"></div><div class="box" id="crash"></div></div>
+    </section>
+  </main>
+</div>
+
+<dialog id="turn-off" aria-labelledby="turn-off-title">
+  <form method="dialog">
+    <h2 id="turn-off-title"></h2>
+    <p class="dim">Ninguém começa partida nova, nem contra bots. As que já começaram terminam normalmente.</p>
+    <label class="label" for="turn-off-message">Recado para os jogadores (opcional)</label>
+    <input class="field" id="turn-off-message" maxlength="140" placeholder="Este jogo está em manutenção. Volte mais tarde.">
+    <div class="actions"><button class="pill" type="button" id="turn-off-cancel">Cancelar</button><button class="pill danger">Desligar</button></div>
+  </form>
+</dialog>
+
+<dialog id="confirm" aria-labelledby="confirm-title">
+  <form method="dialog">
+    <h2 id="confirm-title"></h2>
+    <p class="dim" id="confirm-text"></p>
+    <div class="actions"><button class="pill" type="button" id="confirm-cancel">Cancelar</button><button class="pill" id="confirm-yes"></button></div>
+  </form>
+</dialog>
+
+<script>
+"use strict"
+const TOKEN_KEY = "cascapp-crash-token"
+const $ = (id) => document.getElementById(id)
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c])
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
+const fmtDate = (ms) => new Date(ms).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+const fmtFull = (ms) => new Date(ms).toLocaleString("pt-BR")
+const dayKey = (ms) => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
+const MB = (bytes) => (bytes / 1048576).toFixed(1).replace(".", ",") + " MB"
+const row = (term, value) => `<div><dt>${term}</dt><dd>${value}</dd></div>`
+const who = (user) => `${esc(user?.name || "(sem nome)")}${user?.tester ? " · testador" : ""}`
+
+// --- sessão -------------------------------------------------------------------
+
+async function request(path, options = {}) {
+  const reply = await fetch(location.origin + path, {
+    ...options,
+    headers: { "Content-Type": "application/json", Authorization: sessionStorage.getItem(TOKEN_KEY) || "" },
+  }).catch(() => { throw new Error("o servidor não respondeu") })
+  if (reply.status === 401 || reply.status === 403) { logout("A sessão expirou. Entre de novo."); throw new Error("a sessão expirou") }
+  if (!reply.ok) {
+    // O 400 das nossas regras diz o que está errado; o resto, só o número.
+    const said = reply.status === 400 ? (await reply.json().catch(() => ({}))).message : ""
+    throw new Error(said ? said.replace(/\.$/, "") : `o servidor respondeu ${reply.status}`)
+  }
+  return reply
+}
+const api = async (path, options) => (await request(path, options)).json()
+
+async function records(collection, query) {
+  const items = []
+  for (let page = 1; ; page++) {
+    const reply = await api(`/api/collections/${collection}/records?page=${page}&perPage=500&${query}`)
+    items.push(...reply.items)
+    if (page >= reply.totalPages) return items
+  }
+}
+
+function logout(message = "") {
+  sessionStorage.removeItem(TOKEN_KEY)
+  closeReport()
+  closeCrash()
+  $("turn-off").close()
+  $("confirm").close()
+  $("login-error").textContent = message
+  $("app").hidden = true
+  $("login").hidden = false
+}
+
+$("login").addEventListener("submit", async (event) => {
+  event.preventDefault()
+  $("login-error").textContent = ""
+  let reply
+  try {
+    reply = await fetch("/api/collections/_superusers/auth-with-password", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ identity: $("email").value, password: $("password").value }),
+    })
+  } catch (_) { $("login-error").textContent = "O servidor não respondeu."; return }
+  if (!reply.ok) { $("login-error").textContent = reply.status === 400 ? "E-mail ou senha não conferem." : `O servidor respondeu ${reply.status}.`; return }
+  sessionStorage.setItem(TOKEN_KEY, (await reply.json()).token)
+  $("password").value = ""
+  start()
+})
+$("logout").addEventListener("click", () => leaveEvent(() => { closeEvent(); logout() }))
+
+// Uma pergunta com um botão que faz. O Cancelar e o Esc fecham e nada acontece.
+let confirmed = null
+function ask(title, text, yes, danger, then) {
+  confirmed = then
+  $("confirm-title").textContent = title
+  $("confirm-text").textContent = text
+  $("confirm-yes").textContent = yes
+  $("confirm-yes").className = "pill " + (danger ? "danger" : "main")
+  $("confirm").showModal()
+}
+$("confirm-cancel").addEventListener("click", () => $("confirm").close())
+$("confirm").addEventListener("submit", () => confirmed())
+
+// --- abas ---------------------------------------------------------------------
+
+const TABS = { jogos: loadGames, eventos: loadEvents, relatos: loadReports, crashes: loadCrashes }
+const tab = () => (Object.hasOwn(TABS, location.hash.slice(1)) ? location.hash.slice(1) : "jogos")
+
+function showTab() {
+  if ($("app").hidden) return
+  for (const id of Object.keys(TABS)) $(id).hidden = id !== tab()
+  document.querySelectorAll("nav a").forEach((a) => a.hash === "#" + tab() ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current"))
+  TABS[tab()]()
+}
+window.addEventListener("hashchange", showTab)
+document.querySelectorAll("[data-reload]").forEach((b) => b.addEventListener("click", () => TABS[tab()]()))
+
+// Carrega uma aba e conta na linha de cima o que houve, inclusive a falha.
+async function loading(status, work) {
+  $(status).textContent = "Carregando…"
+  $(status).classList.remove("error")
+  try { $(status).textContent = await work() } catch (error) {
+    $(status).textContent = `Não carregou: ${error.message}.`
+    $(status).classList.add("error")
+  }
+}
+
+function fillSelect(id, values, label) {
+  const select = $(id), keep = select.value
+  select.length = 1
+  for (const v of values) select.add(new Option(label(v), v))
+  select.value = values.includes(keep) ? keep : ""
+}
+const versionsOf = (list) => [...new Set(list.filter(Boolean))].sort((a, b) => b.localeCompare(a, "pt-BR", { numeric: true }))
+
+// No celular o detalhe fica abaixo da lista, fora da tela.
+function reveal(box) {
+  if (matchMedia("(max-width: 900px)").matches) box.scrollIntoView({ block: "start" })
+}
+function mark(list, id) {
+  list.querySelectorAll(".item").forEach((b) => b.dataset.id === id ? b.setAttribute("aria-current", "true") : b.removeAttribute("aria-current"))
+}
+
+// --- jogos --------------------------------------------------------------------
+
+// Os desenhos de `GameTile.draw_art`, num quadro de -1,2 a 1,2. `ink` é a tinta.
+const GAMES = {
+  chess: ["Xadrez", "#9b7bff", (c) => `<g transform="translate(-1.05 -1.05) scale(.029)"><path d="M29.7.5c1.3-.1 2.6.4 3.5 1.4l8.1 9.5c9.4 2.3 14.8 9.4 17.8 18.2C62.2 38.7 63 50.2 63 62a4 4 0 0 1-4 4H21.700a4 4 0 0 1-4-3.800c-.1-1.900.3-5.200 1.700-8.500-3.800 2-8 1.500-11.100-.7-3.700-2.700-5.800-8-3.400-13.200 1.700-3.700 3.600-5.700 5-7.200 1.300-1.400 1.900-2 2.200-3.600 2.400-9.400 7.200-14.800 12.400-17.300-.1-1 0-2.100.1-3 .3-2.400 1.100-4.500 2-6.100.6-1.200 1.800-2 3.100-2.100z"/><circle cx="28" cy="27" r="3.500" fill="${c}"/></g>`],
+  checkers: ["Damas", "#ff8a3d", (c) => `<circle cy=".3" r=".85"/><circle cy="-.12" r=".85" stroke="${c}" stroke-width=".1"/>`],
+  battleship: ["Batalha naval", "#39c6ff", () => [-.4, .4].map((y) => `<path d="M-1.1 ${y}q.36-.5.73 0t.73 0 .73 0" fill="none" stroke="#15122b" stroke-width=".22" stroke-linecap="round"/>`).join("")],
+  ludo: ["Ludo", "#ffc229", (c) => `<g transform="rotate(11)"><rect x="-.9" y="-.9" width="1.8" height="1.8" rx=".3"/>${[[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]].map(([x, y]) => `<circle cx="${x * .46}" cy="${y * .46}" r=".16" fill="${c}"/>`).join("")}</g>`],
+  monopoly: ["Metrópole", "#2ed3b7", () => [1.1, 1.8, 1.4].map((h, i) => `<rect x="${(i - 1.5) * .66}" y="${.9 - h}" width=".58" height="${h}" rx=".1"/>`).join("")],
+  uno: ["Uno", "#ff4d7d", (c) => `<rect transform="translate(-.35) rotate(-7)" x="-.6" y="-.9" width="1.2" height="1.8" rx=".2" opacity=".6"/><rect transform="translate(.35) rotate(16)" x="-.6" y="-.9" width="1.2" height="1.8" rx=".2" stroke="${c}" stroke-width=".08"/>`],
+  pool: ["Sinuca", "#59d36b", (c) => `<circle r=".95"/><text y=".42" text-anchor="middle" font-family="Fredoka" font-weight="700" font-size="1.2" fill="${c}">8</text>`],
+  bowling: ["Boliche", "#4f8bff", (c) => `<path transform="translate(.38 -.05)" d="M.13-.45.3-.1.42.25.38.6.24.95H-.24L-.38.6-.42.25-.3-.1-.13-.45z"/><circle cx=".38" cy="-.77" r=".27"/><circle cx="-.45" cy=".42" r=".57" stroke="${c}" stroke-width=".1"/>`],
+  kart: ["Kart", "#8f89b8", () => `<circle cx="-.6" cy=".5" r=".35"/><circle cx=".6" cy=".5" r=".35"/><rect x="-1" y="-.3" width="2" height=".65" rx=".2"/>`],
+}
+const gameName = (id) => (GAMES[id] ? GAMES[id][0] : id)
+const badge = (id) => {
+  // Sem jogo (missão de qualquer um), uma estrela.
+  const [, color, art] = GAMES[id] || ["", "#8f89b8", () => `<path d="M0-1 .29-.4.95-.31.48.15.59.81 0 .5-.59.81-.48.15-.95-.31-.29-.4z"/>`]
+  return `<span class="badge" style="--c:${color}"><svg viewBox="-1.2 -1.2 2.4 2.4" fill="#15122b" aria-hidden="true">${art(color)}</svg></span>`
+}
+
+let games = []
+
+function loadGames() {
+  return loading("games-status", async () => {
+    const order = Object.keys(GAMES)
+    const place = (g) => (order.includes(g.key) ? order.indexOf(g.key) : order.length)
+    games = (await records("games", "sort=key")).sort((a, b) => place(a) - place(b))
+    $("games").replaceChildren(...games.map(gameCard))
+    return gamesLine()
+  })
+}
+const gamesLine = () => `${games.filter((g) => g.enabled).length} de ${games.length} no ar`
+
+function sinceText(since) {
+  const at = Date.parse(String(since).replace(" ", "T"))
+  if (!at) return "Fora do ar"
+  const time = new Date(at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
+  return dayKey(at) === dayKey(Date.now()) ? `Fora do ar desde ${time}` : `Fora do ar desde ${fmtDate(at)}`
+}
+
+function gameCard(game) {
+  const card = document.createElement("article"), name = esc(gameName(game.key))
+  card.className = "game" + (game.enabled ? "" : " off")
+  card.innerHTML = `${badge(game.key)}<div><h2>${name}</h2><span class="state">${game.enabled ? "No ar" : sinceText(game.since)}</span></div>
+    <button class="switch" type="button" role="switch" aria-checked="${game.enabled}" aria-label="${name} no ar"></button>
+    ${game.enabled ? "" : `<form class="notice"><label class="label" for="n-${esc(game.key)}">Recado para os jogadores</label>
+      <div><input class="field" id="n-${esc(game.key)}" maxlength="140" value="${esc(game.message)}" placeholder="Este jogo está em manutenção. Volte mais tarde."><button class="pill main" type="submit" hidden>Salvar</button></div></form>`}
+    <p class="error" role="alert" hidden></p>`
+  card.querySelector(".switch").addEventListener("click", () => {
+    if (game.enabled) askTurnOff(game, (message) => saveGame(game, card, { enabled: false, message }))
+    else saveGame(game, card, { enabled: true, message: "" })
+  })
+  const form = card.querySelector(".notice")
+  if (form) {
+    const input = form.querySelector("input"), save = form.querySelector("button")
+    input.addEventListener("input", () => { save.hidden = input.value.trim() === game.message })
+    form.addEventListener("submit", (event) => {
+      event.preventDefault()
+      if (!save.hidden) saveGame(game, card, { message: input.value.trim() })
+    })
+  }
+  return card
+}
+
+// A chave só muda de lugar quando o servidor confirma: o cartão é refeito com a
+// resposta. Na falha ele fica como estava, com o motivo embaixo.
+async function saveGame(game, card, fields) {
+  const error = card.querySelector(".error"), controls = card.querySelectorAll("button")
+  error.hidden = true
+  controls.forEach((b) => { b.disabled = true })
+  try {
+    const saved = await api(`/api/collections/games/records/${game.id}`, { method: "PATCH", body: JSON.stringify(fields) })
+    games = games.map((g) => (g.id === saved.id ? saved : g))
+    const fresh = gameCard(saved)
+    card.replaceWith(fresh)
+    fresh.querySelector(".switch").focus()
+    $("games-status").classList.remove("error")
+    $("games-status").textContent = gamesLine()
+  } catch (problem) {
+    controls.forEach((b) => { b.disabled = false })
+    error.textContent = `Não salvou: ${problem.message}.`
+    error.hidden = false
+  }
+}
+
+// Pede a confirmação. Só o "Desligar" (ou o Enter no recado) envia o formulário;
+// o Cancelar e o Esc fecham o diálogo e nada acontece.
+let turnOff = null
+function askTurnOff(game, then) {
+  turnOff = then
+  $("turn-off-title").textContent = `Desligar ${gameName(game.key)}?`
+  $("turn-off-message").value = ""
+  $("turn-off").showModal()
+  $("turn-off-message").focus()
+}
+$("turn-off-cancel").addEventListener("click", () => $("turn-off").close())
+$("turn-off").addEventListener("submit", () => turnOff($("turn-off-message").value.trim()))
+
+// --- eventos ------------------------------------------------------------------
+
+const KINDS = { play: "Terminar partidas", win: "Vencer partidas", variety: "Jogos diferentes" }
+// O kart é só da versão de teste.
+const PLAYABLE = Object.keys(GAMES).filter((id) => id !== "kart")
+// Quanto tempo a missão completa ainda se resgata (`CLAIM_MS` em `missoes.js`).
+const CLAIM_MS = 7 * 86400000
+const MAX_ITEMS = 20
+
+let events = [], missions = [], phones = 0
+// `itemNames` vem do app (`tools/build_panel_items.gd`); `shopItems`, do servidor.
+let itemNames = {}, shopItems = []
+// O evento no formulário (`id` vazio é novo), e se tem mudança por salvar.
+let editing = null, dirty = false
+
+// Os horários do painel são sempre os de Brasília, onde quer que ele esteja aberto.
+const toField = (ms) => new Date(ms - 3 * 3600000).toISOString().slice(0, 16)
+const fromField = (value) => Date.parse(value + ":00-03:00")
+const brDate = (ms) => new Date(ms).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })
+const dateOf = (text) => (text ? Date.parse(text.replace(" ", "T")) : 0)
+const itemName = (id) => itemNames[id] || id
+
+function stateOf(event) {
+  const now = Date.now()
+  if (!event.published) return "draft"
+  if (now < event.starts) return "soon"
+  return now < event.ends ? "on" : "over"
+}
+const STATES = {
+  on: (e) => "No ar",
+  soon: (e) => "Agendado",
+  draft: (e) => "Rascunho",
+  over: (e) => (Date.now() < e.ends + CLAIM_MS ? `Encerrado, resgate até ${brDate(e.ends + CLAIM_MS)}` : "Encerrado"),
+}
+
+function loadEvents() {
+  return loading("events-status", async () => {
+    const [rows, all, shop, names, tokens] = await Promise.all([
+      records("events", "sort=-starts"),
+      records("missions", "filter=" + encodeURIComponent("track='event'")),
+      records("shop_items", "sort=item"),
+      fetch("items.json").then((reply) => (reply.ok ? reply.json() : {})).catch(() => ({})),
+      api("/api/collections/push_tokens/records?perPage=1&fields=id"),
+    ])
+    const order = Object.keys(STATES)
+    events = rows.map((e) => ({ ...e, starts: dateOf(e.starts), ends: dateOf(e.ends), notified: dateOf(e.notified) }))
+      .sort((a, b) => order.indexOf(stateOf(a)) - order.indexOf(stateOf(b)))
+    missions = all
+    shopItems = shop
+    itemNames = names
+    phones = tokens.totalItems
+    renderEvents()
+    if (!editing) closeEvent()
+    const count = (state) => events.filter((e) => stateOf(e) === state).length
+    return events.length ? `${count("on")} no ar, ${plural(count("soon"), "agendado", "agendados")}, ${plural(count("draft"), "rascunho", "rascunhos")}` : "Nenhum evento ainda"
+  })
+}
+
+function renderEvents() {
+  $("event-list").innerHTML = events.map((e) => {
+    const state = stateOf(e)
+    return `<button class="item" type="button" data-id="${esc(e.id)}"><strong>${esc(e.name)}</strong>
+      <span class="dim small">${brDate(e.starts)} a ${brDate(e.ends)}</span>
+      <span class="small">${plural(missions.filter((m) => m.event === e.id).length, "missão", "missões")} · <span class="state small${state === "on" ? " on" : ""}">${STATES[state](e)}</span></span></button>`
+  }).join("") || `<p class="empty">Crie o primeiro em "Novo evento".</p>`
+  $("event-list").querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => leaveEvent(() => openEvent(b.dataset.id))))
+  mark($("event-list"), editing ? editing.id : "")
+}
+
+// Antes de trocar de evento: pergunta se há mudança por salvar.
+function leaveEvent(then) {
+  if (dirty) ask("Descartar as mudanças?", "O que você mudou neste evento ainda não foi salvo.", "Descartar", true, then)
+  else then()
+}
+window.addEventListener("beforeunload", (event) => { if (dirty) event.preventDefault() })
+
+function closeEvent() {
+  editing = null
+  dirty = false
+  $("event").innerHTML = `<p class="empty">Escolha um evento ou crie um novo.</p>`
+  mark($("event-list"), "")
+}
+
+function openEvent(id) {
+  const event = events.find((e) => e.id === id)
+  if (!event) return closeEvent()
+  editEvent({ ...event, missions: missions.filter((m) => m.event === id) })
+}
+
+$("new-event").addEventListener("click", () => leaveEvent(() => {
+  // Amanhã ao meio-dia, por uma semana.
+  const starts = fromField(toField(Date.now() + 86400000).slice(0, 10) + "T12:00")
+  editEvent({ id: "", name: "", notice: "", published: false, starts, ends: starts + 7 * 86400000, missions: [newMission()] })
+  $("e-name").focus()
+}))
+const newMission = () => ({ id: "", kind: "play", game: "", target: 3, title: "", reward_coins: 50, reward_items: [] })
+
+function editEvent(event) {
+  editing = event
+  dirty = false
+  const state = stateOf(event), box = $("event")
+  const actions = []
+  if (event.id) actions.push(`<button class="pill" type="button" data-do="copy">Duplicar</button>`)
+  if (event.id && (state === "draft" || state === "soon" || (state === "over" && Date.now() >= event.ends + CLAIM_MS))) actions.push(`<button class="pill" type="button" data-do="remove">Apagar</button>`)
+  if (state === "soon") actions.push(`<button class="pill" type="button" data-do="draft">Voltar a rascunho</button>`)
+  if (state === "on") actions.push(`<button class="pill" type="button" data-do="end">Encerrar agora</button>`)
+  actions.push(state === "draft" ? `<button class="pill" type="submit">Salvar rascunho</button><button class="pill main" type="button" data-do="publish">Publicar</button>` : `<button class="pill main" type="submit">Salvar</button>`)
+  const hints = {
+    draft: "Rascunho: os jogadores não veem nada até você publicar.",
+    soon: `Agendado: entra no ar sozinho em ${brDate(event.starts)}.`,
+    on: "No ar. Tirar uma missão tira o prêmio de quem ainda não resgatou.",
+    over: "Encerrado. Mudar o fim para uma data à frente põe o evento no ar de novo.",
+  }
+  box.innerHTML = `<form novalidate>
+    <div class="when">
+      <div><label class="label" for="e-name">Nome, como aparece no app</label><input class="field" id="e-name" maxlength="60" value="${esc(event.name)}"></div>
+      <div><label class="label" for="e-starts">Começa (Brasília)</label><input class="field" id="e-starts" type="datetime-local" value="${toField(event.starts)}"></div>
+      <div><label class="label" for="e-ends">Termina (Brasília)</label><input class="field" id="e-ends" type="datetime-local" value="${toField(event.ends)}"></div>
+    </div>
+    <h3>Missões</h3><div id="e-missions"></div>
+    <button class="pill" type="button" id="e-add">Adicionar missão</button>
+    <h3><label for="e-notice">Aviso no celular quando começar (opcional)</label></h3>
+    <input class="field" id="e-notice" maxlength="160" value="${esc(event.notice)}" placeholder="Sem texto, o evento começa sem avisar">
+    <div class="preview" id="e-preview"><img src="logo.png" alt=""><div><b id="p-name"></b><div class="dim small" id="p-notice"></div></div></div>
+    ${event.notified ? `<p class="dim small" style="margin-top:8px">O aviso já saiu em ${brDate(event.notified)} e não sai de novo.</p>` : ""}
+    <div class="foot"><p class="dim small">${hints[state]}</p>${actions.join("")}</div>
+    <p class="error" id="e-error" role="alert" hidden style="margin-top:10px"></p></form>`
+  $("e-missions").append(...event.missions.map(missionRow))
+  $("e-add").addEventListener("click", () => {
+    const row = missionRow(newMission())
+    $("e-missions").append(row)
+    touched()
+    row.querySelector("select").focus()
+  })
+  const preview = () => {
+    $("e-preview").hidden = $("e-notice").value.trim() === ""
+    $("p-name").textContent = $("e-name").value.trim() || "Nome do evento"
+    $("p-notice").textContent = $("e-notice").value.trim()
+  }
+  preview()
+  const form = box.querySelector("form")
+  form.addEventListener("input", () => { touched(); preview() })
+  form.addEventListener("submit", (e) => { e.preventDefault(); saveEvent(event.published) })
+  box.querySelectorAll("[data-do]").forEach((b) => b.addEventListener("click", () => ACTIONS[b.dataset.do]()))
+  mark($("event-list"), event.id)
+  reveal(box)
+}
+const touched = () => { dirty = true }
+
+// O texto que o app escreve quando a missão não tem um (`MissionsPanel.describe`).
+function describe(kind, game, target) {
+  const where = game ? ` de ${gameName(game)}` : ""
+  if (kind === "variety") return `Jogue ${target} jogos diferentes`
+  return `${kind === "win" ? "Vença" : "Termine"} ${target} ${target === 1 ? "partida" : "partidas"}${where}`
+}
+
+let rowCount = 0
+function missionRow(mission) {
+  const row = document.createElement("fieldset"), n = ++rowCount
+  row.className = "mission"
+  row.dataset.id = mission.id
+  row.setAttribute("aria-label", "Missão")
+  const option = (value, label, chosen) => `<option value="${esc(value)}"${value === chosen ? " selected" : ""}>${esc(label)}</option>`
+  row.innerHTML = `<span></span>
+    <div class="kind"><label class="label" for="k${n}">O que fazer</label><select class="field" id="k${n}">${Object.entries(KINDS).map(([k, v]) => option(k, v, mission.kind)).join("")}</select></div>
+    <div class="which"><label class="label" for="g${n}">Jogo</label><select class="field" id="g${n}">${option("", "Qualquer jogo", mission.game)}${PLAYABLE.map((g) => option(g, gameName(g), mission.game)).join("")}</select></div>
+    <div class="target"><label class="label" for="t${n}">Quantas</label><input class="field" id="t${n}" type="number" min="1" max="999" value="${mission.target}"></div>
+    <div class="coins"><label class="label" for="c${n}">Moedas</label><input class="field" id="c${n}" type="number" min="0" max="9999" value="${mission.reward_coins}"></div>
+    <button class="remove" type="button" aria-label="Tirar a missão">×</button>
+    <div class="wide"><span class="label">Itens do prêmio</span><div class="chips"></div></div>
+    <div class="wide"><label class="label" for="x${n}">Texto da missão (opcional)</label><input class="field" id="x${n}" maxlength="80" value="${esc(mission.title)}"></div>`
+  const [kind, game, target, coins, title] = ["k", "g", "t", "c", "x"].map((p) => row.querySelector(`#${p}${n}`))
+  let items = [...(mission.reward_items || [])]
+  const refresh = () => {
+    const variety = kind.value === "variety"
+    if (variety) game.value = ""
+    game.disabled = variety
+    row.firstElementChild.outerHTML = badge(game.value)
+    title.placeholder = describe(kind.value, game.value, Number(target.value) || 1)
+  }
+  const chips = row.querySelector(".chips")
+  const renderItems = () => {
+    // Os de testador não têm nome no arquivo do app e não são prêmio de missão.
+    const free = shopItems.filter((i) => !items.includes(i.item) && !i.item.endsWith("_pioneer"))
+    const group = (label, list) => list.length ? `<optgroup label="${label}">${list.map((i) => [i.item, itemName(i.item)]).sort((a, b) => a[1].localeCompare(b[1], "pt-BR")).map(([id, name]) => option(id, name, "")).join("")}</optgroup>` : ""
+    chips.innerHTML = items.map((id) => `<span class="chip">${esc(itemName(id))}<button type="button" data-id="${esc(id)}" aria-label="Tirar ${esc(itemName(id))}">×</button></span>`).join("") +
+      (items.length < MAX_ITEMS ? `<select class="field" aria-label="Adicionar item ao prêmio"><option value="">Adicionar item</option>${group("Só por missão", free.filter((i) => i.exclusive))}${group("Da loja", free.filter((i) => !i.exclusive))}</select>` : "")
+    chips.querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { items = items.filter((i) => i !== b.dataset.id); touched(); renderItems() }))
+    chips.querySelector("select")?.addEventListener("change", (e) => { items.push(e.target.value); touched(); renderItems(); chips.querySelector("select")?.focus() })
+  }
+  for (const input of [kind, game, target]) input.addEventListener("input", refresh)
+  row.querySelector(".remove").addEventListener("click", () => { row.remove(); touched() })
+  row.read = () => ({
+    id: mission.id, kind: kind.value, game: game.value, target: Number(target.value), title: title.value.trim(),
+    reward_coins: Number(coins.value), reward_items: items,
+  })
+  refresh()
+  renderItems()
+  return row
+}
+
+const readEvent = (published) => ({
+  id: editing.id, name: $("e-name").value.trim(), notice: $("e-notice").value.trim(), published,
+  starts: fromField($("e-starts").value) || 0, ends: fromField($("e-ends").value) || 0,
+  missions: [...$("e-missions").children].map((row) => row.read()),
+})
+
+function eventError(text) {
+  $("e-error").textContent = text
+  $("e-error").hidden = text === ""
+}
+
+// Grava o evento inteiro de uma vez (a rota é uma transação) e reabre o que ficou
+// no servidor. Na falha, o formulário fica como está, com o motivo embaixo.
+async function saveEvent(published, change = {}) {
+  eventError("")
+  const controls = $("event").querySelectorAll("button, input, select"), off = [...controls].filter((c) => c.disabled)
+  const body = JSON.stringify({ ...readEvent(published), ...change })
+  controls.forEach((c) => { c.disabled = true })
+  try {
+    const { id } = await api("/api/cascapp/admin/events", { method: "POST", body })
+    dirty = false
+    editing.id = id
+    await loadEvents()
+    openEvent(id)
+  } catch (error) {
+    controls.forEach((c) => { c.disabled = off.includes(c) })
+    eventError(`Não salvou: ${error.message}.`)
+  }
+}
+
+const ACTIONS = {
+  publish() {
+    const event = readEvent(true), now = Date.now()
+    if (!event.name || !event.missions.length) return eventError("Para publicar, o evento precisa de nome e de uma missão.")
+    if (event.ends <= now) return eventError("O fim do evento já passou.")
+    const when = event.starts <= now ? "Entra no ar agora" : `Entra no ar em ${brDate(event.starts)}`
+    const notice = event.notice ? `O aviso vai para ${plural(phones, "celular", "celulares")}.` : "Vai começar sem aviso no celular."
+    ask(`Publicar ${event.name}?`, `${when} e termina em ${brDate(event.ends)}, com ${plural(event.missions.length, "missão", "missões")}. ${notice}`, "Publicar", false, () => saveEvent(true))
+  },
+  draft() { saveEvent(false) },
+  end() {
+    ask(`Encerrar ${editing.name}?`, "As missões saem do ar agora. Quem já completou ainda resgata por 7 dias.", "Encerrar", true, () => saveEvent(true, { ends: Date.now() }))
+  },
+  copy() {
+    const copy = { ...readEvent(false), id: "", notified: 0 }
+    copy.name = `${copy.name} (cópia)`.slice(0, 60)
+    copy.missions = copy.missions.map((m) => ({ ...m, id: "" }))
+    leaveEvent(() => { editEvent(copy); touched(); $("e-name").focus() })
+  },
+  remove() {
+    ask(`Apagar ${editing.name}?`, "O evento e as missões dele saem de vez. Não dá para desfazer.", "Apagar", true, async () => {
+      try {
+        await request(`/api/collections/events/records/${editing.id}`, { method: "DELETE" })
+        closeEvent()
+        loadEvents()
+      } catch (error) { eventError(`Não apagou: ${error.message}.`) }
+    })
+  },
+}
+
+// --- relatos ------------------------------------------------------------------
+
+const MODES = { hotseat: "mesmo aparelho", online: "online", solo: "contra bots", spectator: "assistindo" }
+let reports = [], openReport = ""
+// Os endereços `blob:` do relato aberto, para soltar a memória ao trocar.
+let blobs = []
+
+function loadReports() {
+  return loading("reports-status", async () => {
+    // Sem o `log`, que pode ter 256 KB: ele vem ao abrir o relato.
+    reports = await records("match_reports", "sort=-reported_at&expand=user" +
+      "&fields=id,message,game,version,videos,reported_at,expand.user.name,expand.user.tester")
+    fillSelect("r-game", [...new Set(reports.map((r) => r.game))].sort(), gameName)
+    fillSelect("r-version", versionsOf(reports.map((r) => r.version)), (v) => v)
+    renderReports()
+    if (!openReport) closeReport()
+    return `${plural(reports.length, "relato mandado", "relatos mandados")} de dentro da partida`
+  })
+}
+for (const id of ["r-game", "r-version"]) $(id).addEventListener("change", renderReports)
+
+function renderReports() {
+  const game = $("r-game").value, version = $("r-version").value
+  const rows = reports.filter((r) => (!game || r.game === game) && (!version || r.version === version))
+  $("reports").innerHTML = rows.map((r) => `<button class="item" type="button" data-id="${esc(r.id)}">${badge(r.game)}
+    <span><strong>${r.message ? esc(r.message) : "Sem texto"}</strong><span class="dim small">${who(r.expand?.user)} · ${esc(r.version)}${r.videos.length ? "" : " · sem vídeo"}</span></span>
+    <span class="dim small">${fmtDate(r.reported_at)}</span></button>`).join("") || `<p class="empty">Nenhum relato.</p>`
+  $("reports").querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => showReport(b.dataset.id)))
+  mark($("reports"), openReport)
+}
+
+function closeReport() {
+  openReport = ""
+  blobs.forEach((url) => URL.revokeObjectURL(url))
+  blobs = []
+  $("report").innerHTML = `<p class="empty">Escolha um relato para ver o vídeo e o log.</p>`
+}
+
+async function showReport(id) {
+  closeReport()
+  openReport = id
+  mark($("reports"), id)
+  const box = $("report")
+  box.innerHTML = `<p class="empty">Carregando…</p>`
+  reveal(box)
+  let r
+  try { r = await api(`/api/collections/match_reports/records/${id}?expand=user`) } catch (error) {
+    if (openReport === id) box.innerHTML = `<p class="error">Não carregou: ${esc(error.message)}.</p>`
+    return
+  }
+  // Outro relato foi escolhido enquanto este vinha.
+  if (openReport !== id) return
+  const user = r.expand?.user
+  box.innerHTML = `<p class="quote">${r.message ? esc(r.message) : '<span class="dim">O jogador não escreveu nada.</span>'}</p>
+    <dl>${row("Jogo", `${esc(gameName(r.game))}, ${esc(MODES[r.mode] || r.mode || "?")}`)}
+      ${row("Quando", fmtFull(r.reported_at))}
+      ${row("Conta", who(user) + (user?.friend_code ? " · " + esc(user.friend_code) : ""))}
+      ${row("Versão", esc(r.version))}
+      ${row("Celular", `${esc(r.device)} · Android ${esc(r.android)}`)}
+      ${r.room ? row("Sala", esc(r.room)) : ""}</dl>
+    <div id="video"></div><h3>Log</h3><pre id="log" tabindex="0">${highlightLog(r.log)}</pre>`
+  // O que interessa é o fim: o momento do relato.
+  $("log").scrollTop = $("log").scrollHeight
+  reveal(box)
+  showVideo(r)
+}
+
+// Os MP4 da partida, do mais antigo ao mais novo, num tocador só: o fim de um
+// começa o seguinte. São baixados inteiros porque o token de arquivo vence em
+// poucos minutos, e avançar o vídeo depois disso daria erro.
+async function showVideo(r) {
+  const box = $("video")
+  if (!r.videos.length) {
+    box.innerHTML = `<p class="dim">Sem vídeo: o app é de antes da gravação, ou o vídeo já saiu pelo limite de espaço.</p>`
+    return
+  }
+  box.innerHTML = `<p class="dim">Baixando ${MB(r.videos_size)} de vídeo…</p>`
+  let files
+  try {
+    const { token } = await api("/api/files/token", { method: "POST" })
+    files = await Promise.all(r.videos.map(async (name) =>
+      (await request(`/api/files/match_reports/${r.id}/${encodeURIComponent(name)}?token=${encodeURIComponent(token)}`)).blob()))
+  } catch (error) {
+    if (openReport === r.id) box.innerHTML = `<p class="error">O vídeo não carregou: ${esc(error.message)}.</p>`
+    return
+  }
+  if (openReport !== r.id) return
+  blobs = files.map((file) => URL.createObjectURL(file))
+  box.innerHTML = `<video controls playsinline></video><div class="tabs">${blobs.map((_, i) =>
+    `<button type="button">${i === blobs.length - 1 ? "Final" : "Parte " + (i + 1)}</button>`).join("")}</div>`
+  const video = box.querySelector("video"), parts = [...box.querySelectorAll("button")]
+  let current = 0
+  const open = (index, play) => {
+    current = index
+    parts.forEach((b, i) => b.setAttribute("aria-pressed", i === index))
+    video.src = blobs[index]
+    if (play) video.play().catch(() => {})
+  }
+  parts.forEach((b, i) => b.addEventListener("click", () => open(i, true)))
+  video.addEventListener("ended", () => { if (current + 1 < blobs.length) open(current + 1, true) })
+  open(0, false)
+}
+
+function highlightLog(log) {
+  if (!log) return "Sem log."
+  return log.split("\n").map((line) => {
+    const safe = esc(line)
+    if (/^(tela: |\d\d:\d\d:\d\d partida: )/.test(line)) return `<span class="scr">${safe}</span>`
+    if (/^(ERROR|SCRIPT ERROR|USER ERROR)|^\d\d:\d\d:\d\d rede: /.test(line)) return `<span class="err">${safe}</span>`
+    return safe
+  }).join("\n")
+}
+
+// --- crashes ------------------------------------------------------------------
+
+// Os motivos que o app manda (`pb_hooks/crash.js`). Cor fixa por motivo; os raros
+// dividem o cinza de "outros".
+const REASONS = {
+  crash_native: ["Nativo", "var(--native)"],
+  crash: ["Java", "var(--java)"],
+  anr: ["Travou (ANR)", "var(--anr)"],
+  low_memory: ["Memória", "var(--memory)"],
+  other: ["Outros", "var(--other)"],
+}
+const SIGNALS = { 6: "SIGABRT", 7: "SIGBUS", 8: "SIGFPE", 11: "SIGSEGV" }
+const LIST_MAX = 300
+const CHART_DAYS = 90
+const bucket = (reason) => (Object.hasOwn(REASONS, reason) ? reason : "other")
+const label = (key) => REASONS[key][0]
+const dot = (key) => `<span class="dot" style="--c:${REASONS[key][1]}"></span>`
+// `scenes/review.tscn` → `review`.
+const shortScreen = (screen) => (screen || "").replace(/\.tscn$/, "").split("/").pop()
+// A versão da sessão que morreu; sem ela (antes da 1.93), a de quando o relato saiu, com `*`.
+const versionOf = (r) => r.session_version || r.version + "*"
+const accountOf = (r) => r.expand?.user?.friend_code || r.expand?.user?.name || r.id
+
+let crashes = [], openCrash = ""
+
+function loadCrashes() {
+  return loading("crashes-status", async () => {
+    // Sem o `log` e o `trace`, que são grandes: vêm ao abrir.
+    crashes = await records("crash_reports", "sort=-died_at&expand=user" +
+      "&fields=id,reason,status,version,session_version,screen,device,died_at,expand.user.name,expand.user.friend_code,expand.user.tester")
+    fillSelect("c-reason", Object.keys(REASONS).filter((k) => crashes.some((r) => bucket(r.reason) === k)), label)
+    fillSelect("c-version", versionsOf(crashes.map((r) => r.session_version || r.version)), (v) => v)
+    renderCrashes()
+    if (!openCrash) closeCrash()
+    return `${plural(crashes.length, "vez", "vezes")} em que o app fechou sozinho no Android`
+  })
+}
+for (const id of ["c-days", "c-reason", "c-version"]) $(id).addEventListener("change", renderCrashes)
+window.addEventListener("resize", () => { if (!$("app").hidden && tab() === "crashes") renderChart(filteredCrashes()) })
+
+function filteredCrashes() {
+  const days = Number($("c-days").value), reason = $("c-reason").value, version = $("c-version").value
+  const since = days ? Date.now() - days * 86400000 : 0
+  return crashes.filter((r) => r.died_at >= since && (!reason || bucket(r.reason) === reason) &&
+    (!version || (r.session_version || r.version) === version))
+}
+
+function renderCrashes() {
+  const rows = filteredCrashes()
+  const number = (value, name) => `<div><div class="display">${value}</div><span class="dim">${name}</span></div>`
+  const count = (n, one, many) => number(n, n === 1 ? one : many)
+  $("numbers").innerHTML = count(rows.length, "crash", "crashes") +
+    count(new Set(rows.map(accountOf)).size, "conta afetada", "contas afetadas") +
+    count(new Set(rows.map((r) => r.device)).size, "modelo de celular", "modelos de celular") +
+    number(rows.length ? fmtDate(rows[0].died_at) : "–", "último")
+  renderChart(rows)
+  renderGroups(rows)
+  $("crash-list").innerHTML = rows.slice(0, LIST_MAX).map((r) => {
+    const key = bucket(r.reason), signal = r.reason === "crash_native" && SIGNALS[r.status]
+    return `<button class="item" type="button" data-id="${esc(r.id)}">${dot(key)}
+      <span><strong>${label(key)}${signal ? " · " + signal : ""}${r.screen ? " em " + esc(shortScreen(r.screen)) : ""}</strong>
+      <span class="dim small">${who(r.expand?.user)} · ${esc(r.device)} · ${esc(versionOf(r))}</span></span>
+      <span class="dim small">${fmtDate(r.died_at)}</span></button>`
+  }).join("") + (rows.length > LIST_MAX ? `<p class="empty">Só os ${LIST_MAX} mais novos. Filtre para ver os outros.</p>` : "") || `<p class="empty">Nenhum crash no período.</p>`
+  $("crash-list").querySelectorAll(".item").forEach((b) => b.addEventListener("click", () => showCrash(b.dataset.id)))
+  mark($("crash-list"), openCrash)
+}
+
+function renderGroups(rows) {
+  const groups = new Map()
+  for (const r of rows) {
+    const key = [bucket(r.reason), versionOf(r), r.screen].join("|")
+    const g = groups.get(key) || { reason: bucket(r.reason), version: versionOf(r), screen: shortScreen(r.screen), count: 0, users: new Set(), last: 0 }
+    g.count++
+    g.users.add(accountOf(r))
+    g.last = Math.max(g.last, r.died_at)
+    groups.set(key, g)
+  }
+  $("groups").innerHTML = [...groups.values()].sort((a, b) => b.count - a.count || b.last - a.last).map((g) => `<tr>
+    <td>${dot(g.reason)}${label(g.reason)}</td><td>${esc(g.screen || "–")}</td><td>${esc(g.version)}</td>
+    <td>${g.count}</td><td>${g.users.size}</td><td>${fmtDate(g.last)}</td></tr>`).join("") ||
+    `<tr><td colspan="6" class="empty">Nenhum crash no período.</td></tr>`
+}
+
+function renderChart(rows) {
+  const oldest = rows.length ? rows[rows.length - 1].died_at : Date.now()
+  const wanted = Number($("c-days").value) || Math.ceil((Date.now() - oldest) / 86400000) + 1
+  const span = Math.min(Math.max(wanted, 7), CHART_DAYS)
+  $("chart-title").textContent = wanted > CHART_DAYS ? `Por dia, nos últimos ${CHART_DAYS}` : "Por dia"
+  // De data em data, e não de 24 em 24 horas: o horário de verão repetiria um dia.
+  const now = new Date(), keys = []
+  for (let i = span - 1; i >= 0; i--) keys.push(dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - i)))
+  const used = Object.keys(REASONS).filter((k) => rows.some((r) => bucket(r.reason) === k))
+  const counts = Object.fromEntries(keys.map((k) => [k, Object.fromEntries(used.map((u) => [u, 0]))]))
+  for (const r of rows) { const day = counts[dayKey(r.died_at)]; if (day) day[bucket(r.reason)]++ }
+  const total = (k) => used.reduce((sum, u) => sum + counts[k][u], 0)
+  $("legend").innerHTML = used.map((u) => `<span>${dot(u)}${label(u)}</span>`).join("")
+
+  const chart = $("chart"), tip = $("tip")
+  chart.querySelector("svg")?.remove()
+  tip.style.display = "none"
+  const W = chart.clientWidth || 800, H = 200, left = 30, bottom = 24, top = 8
+  const max = Math.max(1, ...keys.map(total))
+  const every = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => max / s <= 4) || Math.ceil(max / 4)
+  const yMax = Math.ceil(max / every) * every
+  const y = (v) => top + (H - top - bottom) * (1 - v / yMax)
+  const step = (W - left) / keys.length, barW = Math.max(2, Math.min(24, step - 4))
+  const short = (k) => `${k.slice(8)}/${k.slice(5, 7)}`
+  let svg = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Crashes por dia: ${plural(rows.length, "crash", "crashes")} no período, no máximo ${max} num dia.">`
+  for (let t = 0; t <= yMax; t += every) svg += `<line x1="${left}" x2="${W}" y1="${y(t)}" y2="${y(t)}" stroke="var(--top)"/>` +
+    `<text x="${left - 10}" y="${y(t) + 4}" text-anchor="end" font-size="12" fill="var(--dim)">${t}</text>`
+  const labelEvery = Math.ceil(keys.length / Math.max(2, Math.floor((W - left) / 70)))
+  keys.forEach((k, i) => {
+    const x = left + i * step + (step - barW) / 2
+    let base = 0
+    const parts = used.filter((u) => counts[k][u] > 0)
+    parts.forEach((u, j) => {
+      const y1 = y(base + counts[k][u]), last = j === parts.length - 1
+      // 2 px de fundo entre os pedaços; só a ponta de cima é arredondada.
+      const h = Math.max(1, y(base) - y1 - (j > 0 ? 2 : 0)), r = last ? Math.min(4, barW / 2, h) : 0
+      svg += `<path d="M${x},${y1 + h}V${y1 + r}Q${x},${y1} ${x + r},${y1}H${x + barW - r}Q${x + barW},${y1} ${x + barW},${y1 + r}V${y1 + h}Z" fill="${REASONS[u][1]}"/>`
+      base += counts[k][u]
+    })
+    if (i % labelEvery === 0) svg += `<text x="${x + barW / 2}" y="${H - 6}" text-anchor="middle" font-size="12" fill="var(--dim)">${short(k)}</text>`
+    svg += `<rect class="hit" data-k="${k}" x="${left + i * step}" y="${top}" width="${step}" height="${H - top - bottom}" fill="transparent"/>`
+  })
+  chart.insertAdjacentHTML("beforeend", svg + "</svg>")
+  chart.querySelectorAll(".hit").forEach((hit) => {
+    const k = hit.dataset.k
+    hit.addEventListener("pointermove", (event) => {
+      tip.innerHTML = `<b>${short(k)}</b> · ${plural(total(k), "crash", "crashes")}` +
+        used.filter((u) => counts[k][u]).map((u) => `<div>${dot(u)}${label(u)}: ${counts[k][u]}</div>`).join("")
+      tip.style.display = "block"
+      const box = chart.getBoundingClientRect()
+      tip.style.left = Math.max(0, Math.min(event.clientX - box.left + 12, box.width - tip.offsetWidth - 4)) + "px"
+      tip.style.top = event.clientY - box.top + 12 + "px"
+    })
+    hit.addEventListener("pointerleave", () => { tip.style.display = "none" })
+  })
+}
+
+function closeCrash() {
+  openCrash = ""
+  $("crash").innerHTML = `<p class="empty">Escolha um crash para ver o log e a pilha.</p>`
+}
+
+async function showCrash(id) {
+  openCrash = id
+  mark($("crash-list"), id)
+  const box = $("crash")
+  box.innerHTML = `<p class="empty">Carregando…</p>`
+  reveal(box)
+  let r
+  try { r = await api(`/api/collections/crash_reports/records/${id}?expand=user`) } catch (error) {
+    if (openCrash === id) box.innerHTML = `<p class="error">Não carregou: ${esc(error.message)}.</p>`
+    return
+  }
+  if (openCrash !== id) return
+  const user = r.expand?.user, key = bucket(r.reason), memory = (kb) => (kb ? Math.round(kb / 1024) + " MB" : "–")
+  const tomb = r.trace && r.reason === "crash_native" ? decodeTombstone(r.trace) : null
+  box.innerHTML = `<h2 style="margin-bottom:14px">${dot(key)}${label(key)}${r.screen ? " em " + esc(shortScreen(r.screen)) : ""}</h2>
+    ${r.description ? `<p class="dim" style="margin-bottom:14px;overflow-wrap:anywhere">${esc(r.description)}</p>` : ""}
+    <dl>${row("Quando", fmtFull(r.died_at))}
+      ${row("Conta", who(user) + (user?.friend_code ? " · " + esc(user.friend_code) : ""))}
+      ${row("Versão na sessão", esc(r.session_version || "?"))}${row("Versão no relato", esc(r.version))}
+      ${row("Celular", `${esc(r.device)} · Android ${esc(r.android)}`)}
+      ${row("Motivo", esc(r.reason))}
+      ${row("Sinal / status", r.status + (SIGNALS[r.status] ? ` (${SIGNALS[r.status]})` : ""))}
+      ${row("Memória", `pss ${memory(r.pss)} · rss ${memory(r.rss)}`)}</dl>
+    <div class="tabs"><button type="button" data-pane="pane-log" aria-pressed="true">Log</button>${r.trace ? `<button type="button" data-pane="pane-trace" aria-pressed="false">${tomb ? "Tombstone" : "Trace"}</button>` : ""}</div>
+    <pre id="pane-log" tabindex="0">${highlightLog(r.log)}</pre>
+    <pre id="pane-trace" tabindex="0" hidden>${tomb ? tombText(tomb) : esc(tryText(r.trace))}</pre>
+    ${tomb ? `<p class="dim small" style="margin-top:12px">Endereços para o <code>llvm-addr2line</code> (runbook "Ler relato de crash do Cascapp") <button class="pill" type="button" id="copy-pcs">Copiar</button></p>` : ""}`
+  $("pane-log").scrollTop = $("pane-log").scrollHeight
+  reveal(box)
+  const panes = [...box.querySelectorAll(".tabs button")]
+  panes.forEach((b) => b.addEventListener("click", () => panes.forEach((x) => {
+    x.setAttribute("aria-pressed", x === b)
+    $(x.dataset.pane).hidden = x !== b
+  })))
+  if (tomb) $("copy-pcs").addEventListener("click", async (event) => {
+    const pcs = tomb.frames.filter((f) => f.file.endsWith("libgodot_android.so")).map((f) => "0x" + f.pc).join(" ")
+    const button = event.currentTarget
+    try { await navigator.clipboard.writeText(pcs); button.textContent = "Copiado" } catch (_) { button.textContent = "Não copiou" }
+  })
+}
+
+function tryText(b64) {
+  try { return new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))) } catch (_) { return b64 }
+}
+
+// O mesmo leitor de `tools/tombstone.js`: protobuf do `tombstone.proto`,
+// tolerando o corte do fim.
+function decodeTombstone(b64) {
+  let bytes
+  try { bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)) } catch (_) { return null }
+  const text = (b) => new TextDecoder().decode(b)
+  function fields(b) {
+    const out = []; let i = 0
+    const varint = () => { let r = 0n, s = 0n; for (;;) { if (i >= b.length) throw 0; const c = b[i++]; r |= BigInt(c & 0x7f) << s; s += 7n; if (!(c & 0x80)) return r } }
+    try {
+      while (i < b.length) {
+        const k = varint(), f = Number(k >> 3n), t = Number(k & 7n)
+        if (t === 0) out.push([f, varint()])
+        else if (t === 2) { const l = Number(varint()); out.push([f, b.subarray(i, Math.min(b.length, i + l))]); i += l }
+        else if (t === 1) i += 8
+        else if (t === 5) i += 4
+        else break
+      }
+    } catch (_) {}
+    return out
+  }
+  const get = (fs, n) => fs.filter((x) => x[0] === n).map((x) => x[1])
+  const top = fields(bytes)
+  const tid = get(top, 6)[0]
+  if (tid === undefined) return null
+  const result = { fingerprint: text(get(top, 2)[0] || new Uint8Array()), signal: "", cause: "", abort: "", thread: "", frames: [] }
+  const sig = get(top, 10)[0]
+  if (sig) { const sf = fields(sig); result.signal = `${text(get(sf, 2)[0] || new Uint8Array())} ${text(get(sf, 4)[0] || new Uint8Array())}` }
+  const cause = get(top, 15)[0]
+  if (cause) result.cause = text(get(fields(cause), 1)[0] || new Uint8Array())
+  const abort = get(top, 14)[0]
+  if (abort) result.abort = text(abort)
+  for (const entry of get(top, 16)) {
+    const e = fields(entry)
+    if (get(e, 1)[0] !== tid) continue
+    const th = fields(get(e, 2)[0] || new Uint8Array())
+    result.thread = text(get(th, 2)[0] || new Uint8Array())
+    for (const fr of get(th, 4)) {
+      const ff = fields(fr)
+      result.frames.push({ pc: (get(ff, 1)[0] ?? 0n).toString(16).padStart(8, "0"),
+        fn: text(get(ff, 4)[0] || new Uint8Array()), file: text(get(ff, 6)[0] || new Uint8Array()) })
+    }
+  }
+  return result
+}
+
+function tombText(t) {
+  const lines = [`${t.fingerprint}`, `sinal: ${t.signal}${t.cause ? " · " + t.cause : ""}`]
+  if (t.abort) lines.push(`abort: ${t.abort}`)
+  lines.push("", `thread "${t.thread}"`)
+  t.frames.forEach((f, i) => lines.push(`#${String(i).padStart(2, "0")} pc ${f.pc}  ${f.file.split("/").pop()}  ${f.fn}`))
+  return esc(lines.join("\n"))
+}
+
+function start() {
+  $("login").hidden = true
+  $("app").hidden = false
+  closeReport()
+  closeCrash()
+  showTab()
+}
+
+if (sessionStorage.getItem(TOKEN_KEY)) start(); else logout()
+</script>
+</body>
+</html>
