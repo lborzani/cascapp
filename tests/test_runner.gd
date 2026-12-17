@@ -1328,6 +1328,7 @@ func _test_version_compare() -> void:
 	print("comparação de versão")
 	_check(AppVersion.compare("1.9", "1.10") < 0, "1.9 vem antes de 1.10")
 	_check(AppVersion.compare("1.10", "1.9") > 0, "e 1.10 depois de 1.9")
+	_check(AppVersion.compare("1.99", "1.99.1") < 0 and AppVersion.compare("1.99.1", "2.0") < 0, "correção: 1.99 < 1.99.1 < 2.0")
 	_equals(AppVersion.compare("1.20", "1.20"), 0, "1.20 é 1.20")
 	_equals(AppVersion.compare("v1.20", "1.20"), 0, "o v da tag não conta")
 	_equals(AppVersion.compare("1.2", "1.2.0"), 0, "segmento que falta vale zero")
