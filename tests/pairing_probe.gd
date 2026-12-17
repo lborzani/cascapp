@@ -950,6 +950,13 @@ func _probe_aside() -> void:
 ## coluna da direita (`MatchAside`), e a faixa de baixo some. Estreitando, tudo
 ## volta para baixo do tabuleiro. Num `SubViewport` porque quem decide é o tamanho
 ## do viewport, e a janela do teste é de celular.
+func _key(code: Key) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	return event
+
+
 func _probe_match_wide() -> void:
 	Game.bot_level = 1
 	Game.bot_side = Board.Side.BLACK
@@ -977,6 +984,38 @@ func _probe_match_wide() -> void:
 	var area: Control = game.get_node("%Board").get_parent()
 	var column: Control = area.get_parent()
 	_equals(column.custom_minimum_size.x, area.custom_minimum_size.y, "os cartões ficam da largura do tabuleiro")
+
+	# As setas andam pela partida sem mexer nela.
+	var board: BoardView = game.get_node("%Board")
+	var live_squares := (game._state.squares as PackedInt32Array).duplicate()
+	game._unhandled_key_input(_key(KEY_LEFT))
+	_equals(game._view_ply, 1, "← volta um lance")
+	_equals(aside.moves.viewing, 1, "e a lista contorna o lance mostrado")
+	_check(aside._viewing_hint.visible, "e avisa que é uma posição passada")
+	_check(board.state != game._state, "o tabuleiro mostra outra posição")
+	_equals(board.last_move, PackedInt32Array(game._state.history[0]["p"]), "com o lance que levou a ela marcado")
+	_equals(game._state.history.size(), 2, "e a partida segue com os dois lances")
+	game._unhandled_key_input(_key(KEY_HOME))
+	_equals(game._view_ply, 0, "Home vai ao começo")
+	_equals(board.last_move, PackedInt32Array(), "sem lance marcado")
+	game._unhandled_key_input(_key(KEY_LEFT))
+	_equals(game._view_ply, 0, "e ← no começo fica no começo")
+	game._unhandled_key_input(_key(KEY_END))
+	_equals(game._view_ply, -1, "End volta à posição de agora")
+	_equals(board.state.squares, live_squares, "com as peças de agora")
+	_check(not aside._viewing_hint.visible, "e sem o aviso")
+	aside.moves.picked.emit(1)
+	_equals(game._view_ply, 1, "tocar num lance da lista vai até ele")
+	game._on_square_tapped(Board.NO_SQUARE)
+	_equals(game._view_ply, -1, "e tocar no tabuleiro traz a posição de agora")
+	game._unhandled_key_input(_key(KEY_LEFT))
+	for move in game._ruleset.generate_moves(game._state):
+		if game._ruleset.notation(game._state, move) == "d4":
+			game._play(move, false)
+			break
+	_equals(game._view_ply, -1, "um lance novo volta à posição de agora")
+	_equals(board.state, game._state, "e o tabuleiro é o da partida")
+	_equals(aside.chat, null, "contra o bot não há conversa na coluna")
 
 	stage.size = Vector2i(432, 768)
 	await get_tree().process_frame

@@ -112,7 +112,7 @@ func _ready() -> void:
 	_bubbles.add_theme_constant_override("separation", 8)
 	_scroll.add_child(_bubbles)
 
-	# Como no chat da partida (`ChatPanel._emotes`): quadrados sem folga numa
+	# Como no chat da partida (`ChatBody._emotes`): quadrados sem folga numa
 	# grade. Com a folga do botão comum, as oito não cabiam na largura do
 	# celular, e a fileira esticava a tela inteira para os lados.
 	var emotes := GridContainer.new()
@@ -123,9 +123,9 @@ func _ready() -> void:
 		emote.text = ChatLog.EMOTES[index]
 		MatchBar.frame_button(emote)
 		emote.focus_mode = FOCUS_NONE
-		emote.custom_minimum_size = Vector2(ChatPanel.EMOTE_SIZE, ChatPanel.EMOTE_SIZE)
+		emote.custom_minimum_size = Vector2(ChatBody.EMOTE_SIZE, ChatBody.EMOTE_SIZE)
 		emote.size_flags_horizontal = SIZE_EXPAND_FILL
-		emote.add_theme_font_size_override("font_size", ChatPanel.EMOTE_FONT)
+		emote.add_theme_font_size_override("font_size", ChatBody.EMOTE_FONT)
 		emote.set_meta(&"emote", index)
 		emote.pressed.connect(func() -> void: send({"kind": "emote", "emote": index}))
 		emotes.add_child(emote)

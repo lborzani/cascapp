@@ -104,6 +104,9 @@ var _end_row: HBoxContainer = null
 ## `true` enquanto ela está na tela (`_fit_wide`).
 var _aside: MatchAside = null
 var _wide := false
+## A volta que a tela mostra ao andar pelos lances com as setas (`_browse`): o
+## número de lances jogados até ela. -1 é a posição de agora, a de jogar.
+var _view_ply := -1
 ## O botão que pede um segundo toque para confirmar, e quando o pedido vence.
 var _armed: Button = null
 var _armed_until := 0
@@ -401,6 +404,11 @@ func _clock_text(side: int) -> String:
 
 
 func _on_square_tapped(square: int) -> void:
+	# Olhando um lance passado, o toque traz a posição de agora de volta, e não
+	# joga: a peça ali talvez nem esteja mais naquela casa.
+	if _view_ply >= 0:
+		_browse(_state.history.size())
+		return
 	# Quem assiste olha. Sem esta linha o toque selecionaria peça — e, com a cor
 	# de mentira que o espectador recebe, até jogaria um lance só no aparelho dele.
 	if Net.is_spectator:
@@ -903,6 +911,12 @@ func _play(move: Move, broadcast: bool) -> void:
 	# torna comum — seja reconhecido como repetido em vez de recusado.
 	var index := _state.history.size()
 	var mover := _state.side_to_move
+	# Um lance novo (o do outro lado, quase sempre) volta a tela para a posição de
+	# agora antes de animar: a animação sai da posição de agora.
+	if _view_ply >= 0:
+		_view_ply = -1
+		_board.state = _state
+		_board.refresh()
 	var off_book := _off_book(move)
 	_notation.append(_record(_state, move, _captured))
 	# Antes de aplicar: `is_capture()` lê o lance, não o tabuleiro, mas o som tem
@@ -1971,6 +1985,88 @@ func _on_seat_swapped(_seat: int) -> void:
 ## Com o painel de fim aberto, sai sem perguntar: ali "Voltar ao menu" já é a
 ## única saída, e o painel não é uma camada para desfazer — a partida acabou atrás
 ## dele.
+## O teclado do computador na partida:
+##
+## - **← →** andam um lance para trás e para a frente; **↑ / Home** vão ao começo e
+##   **↓ / End** à posição de agora. Só a tela anda: a partida e o relógio seguem.
+## - **Enter** abre a conversa da coluna, com o cursor no campo (só pela rede, na
+##   tela larga).
+## - **Esc** é o voltar de sempre (`Nav`), que aqui pergunta antes de sair.
+##
+## `_unhandled_key_input`, e não `_input`: com o cursor no campo da conversa, as
+## setas e o Enter são do campo, e nem chegam aqui.
+func _unhandled_key_input(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	if key == null or not key.pressed:
+		return
+	if key.keycode == KEY_ENTER or key.keycode == KEY_KP_ENTER:
+		if not key.echo and _aside != null and _aside.chat != null:
+			_aside.show_chat(true)
+			get_viewport().set_input_as_handled()
+		return
+	if is_instance_valid(_review) or %PromotionLayer.visible:
+		return
+	var count := _state.history.size()
+	var at := count if _view_ply < 0 else _view_ply
+	var target := at
+	match key.keycode:
+		KEY_LEFT:
+			target = at - 1
+		KEY_RIGHT:
+			target = at + 1
+		KEY_UP, KEY_HOME:
+			target = 0
+		KEY_DOWN, KEY_END:
+			target = count
+		_:
+			return
+	get_viewport().set_input_as_handled()
+	_browse(clampi(target, 0, count))
+
+
+## Mostra a posição depois de `ply` lances, ou a de agora com `ply` igual ao total.
+func _browse(ply: int) -> void:
+	var live := ply >= _state.history.size()
+	var next := -1 if live else maxi(ply, 0)
+	if next == _view_ply:
+		return
+	_view_ply = next
+	_selection.clear()
+	_board.cancel_animation()
+	if live:
+		_board.last_move = _last_path(_state.history.size())
+	_refresh()
+
+
+## O tabuleiro na posição de `ply` lances: as peças, o lance que levou a ela e o
+## xeque dela. Nada selecionável — olhar não é jogar.
+func _show_ply(ply: int) -> void:
+	var rebuilt := _ruleset.initial_state()
+	for index in ply:
+		var wanted := Move.from_dict(_state.history[index])
+		for candidate in _ruleset.generate_moves(rebuilt):
+			if candidate.same_as(wanted):
+				_ruleset.apply_move(rebuilt, candidate)
+				break
+	_board.state = rebuilt
+	_board.last_move = _last_path(ply)
+	_board.selection = PackedInt32Array()
+	_board.targets = PackedInt32Array()
+	_board.capture_targets = PackedInt32Array()
+	_board.premove = PackedInt32Array()
+	_board.premove_pick = Board.NO_SQUARE
+	_board.check_square = Board.NO_SQUARE
+	if _ruleset is ChessRules and (_ruleset as ChessRules).is_in_check(rebuilt, rebuilt.side_to_move):
+		_board.check_square = rebuilt.find_piece(rebuilt.side_to_move, Board.Kind.KING)
+
+
+## As casas do lance número `ply` (contando de 1), ou nada antes do primeiro.
+func _last_path(ply: int) -> PackedInt32Array:
+	if ply <= 0 or ply > _state.history.size():
+		return PackedInt32Array()
+	return PackedInt32Array(_state.history[ply - 1].get("p", []))
+
+
 func go_back() -> void:
 	if is_instance_valid(_review):
 		_review.close()
@@ -2050,6 +2146,8 @@ func _refresh() -> void:
 	_board.targets = targets
 	_board.capture_targets = captures
 	_update_preview(candidates)
+	if _view_ply >= 0:
+		_show_ply(_view_ply)
 	_board.refresh()
 
 	_refresh_cards()
@@ -2097,6 +2195,7 @@ func _refresh_last_move() -> void:
 		_aside.moves.moves = _notation
 		_aside.moves.verdicts = _moves_strip.verdicts
 		_aside.moves.check = _moves_strip.check
+		_aside.show_viewing(_view_ply)
 	_refresh_end_row()
 	_fit_board()
 
@@ -2169,6 +2268,13 @@ func _fit_wide() -> void:
 		_aside = MatchAside.new()
 		row.add_child(_aside)
 		_aside.hold_end_row(_end_row)
+		_aside.move_picked.connect(_browse)
+		var chat: ChatButton = %Bar.chat
+		if chat != null:
+			chat.close()
+			_aside.hold_chat()
+			chat.docked = _aside.chat_shown
+			chat.visible = false
 		column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	else:
 		var row := pad.get_parent()
@@ -2178,6 +2284,10 @@ func _fit_wide() -> void:
 		row.get_parent().move_child(pad, row.get_index())
 		row.queue_free()
 		_aside = null
+		var chat: ChatButton = %Bar.chat
+		if chat != null:
+			chat.docked = Callable()
+			chat.visible = true
 		column.size_flags_horizontal = Control.SIZE_FILL
 		column.custom_minimum_size.x = 0.0
 	_refresh_last_move()

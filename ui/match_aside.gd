@@ -11,15 +11,36 @@ extends MarginContainer
 ## esta coluna — onde a partida inteira cabe em lista, uma volta por linha, como
 ## numa súmula.
 ##
+## Pela rede a coluna tem também a conversa (`hold_chat`): duas abas, "Lances" e
+## "Chat", no lugar do título. O chat aqui é o mesmo da gaveta do celular
+## (`ChatBody`), aberto ao lado da mesa em vez de por cima dela; com a aba de
+## lances à vista, o que chega conta na aba ("Chat · 2").
+##
 ## A fileira de encerrar é a da partida (`_end_row` de `match.gd`), trazida para
 ## cá por `hold_end_row`: as mesmas opções e o mesmo toque duplo de confirmar.
 
 const WIDTH := 340.0
 const PAD := 20.0
 
+## Tocar num lance da lista: a tela vai até a posição depois dele (`ply` lances).
+signal move_picked(ply: int)
+
+const TAB_MOVES := 0
+const TAB_CHAT := 1
+
 var moves: MoveList = null
+## A conversa, quando a partida é pela rede (`hold_chat`).
+var chat: ChatBody = null
 var _scroll: ScrollContainer = null
 var _column: VBoxContainer = null
+var _title: Label = null
+var _card: PanelContainer = null
+var _chat_card: PanelContainer = null
+var _tabs: SegmentedControl = null
+## "Olhando o lance 2" enquanto a tela mostra uma posição passada.
+var _viewing_hint: Label = null
+## Mensagens que chegaram com a aba de lances à vista.
+var _unread := 0
 
 
 func _init() -> void:
@@ -33,26 +54,116 @@ func _init() -> void:
 	_column = VBoxContainer.new()
 	_column.add_theme_constant_override("separation", AppTheme.SPACE_M)
 	add_child(_column)
-	var title := Label.new()
-	title.text = "Lances"
-	title.add_theme_font_override("font", AppTheme.display(600))
-	title.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
-	_column.add_child(title)
+	_title = Label.new()
+	_title.text = "Lances"
+	_title.add_theme_font_override("font", AppTheme.display(600))
+	_title.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
+	_column.add_child(_title)
 
+	_card = _make_card(6)
+	_column.add_child(_card)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_card.add_child(_scroll)
+	moves = MoveList.new()
+	moves.size_flags_horizontal = SIZE_EXPAND_FILL
+	moves.changed.connect(_follow_last)
+	moves.picked.connect(func(ply: int) -> void: move_picked.emit(ply))
+	_scroll.add_child(moves)
+
+	_viewing_hint = Label.new()
+	_viewing_hint.visible = false
+	_viewing_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_viewing_hint.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
+	_viewing_hint.add_theme_color_override("font_color", AppTheme.TEXT_DIM)
+	_column.add_child(_viewing_hint)
+
+
+## A posição que a tela mostra: quantos lances até ela, ou -1 na de agora.
+func show_viewing(ply: int) -> void:
+	moves.viewing = ply
+	_viewing_hint.visible = ply >= 0
+	if ply == 0:
+		_viewing_hint.text = "Olhando o começo · End volta"
+	elif ply > 0 and ply <= moves.moves.size():
+		# Como na súmula: "2. Cf3" para as brancas, "2… Cc6" para as pretas.
+		var turn := ceili(ply / 2.0)
+		var mark := "." if ply % 2 == 1 else "…"
+		_viewing_hint.text = "Olhando %d%s %s · End volta" % [turn, mark, moves.moves[ply - 1]]
+	if ply >= 0 and chat_shown():
+		show_moves()
+
+
+func _make_card(margin: int) -> PanelContainer:
 	var card := PanelContainer.new()
 	card.size_flags_vertical = SIZE_EXPAND_FILL
 	var box := AppTheme.box(AppTheme.SURFACE, AppTheme.RADIUS_LARGE)
 	for side in [SIDE_LEFT, SIDE_TOP, SIDE_RIGHT, SIDE_BOTTOM]:
-		box.set_content_margin(side, 6)
+		box.set_content_margin(side, margin)
 	card.add_theme_stylebox_override("panel", box)
-	_column.add_child(card)
-	_scroll = ScrollContainer.new()
-	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	card.add_child(_scroll)
-	moves = MoveList.new()
-	moves.size_flags_horizontal = SIZE_EXPAND_FILL
-	moves.changed.connect(_follow_last)
-	_scroll.add_child(moves)
+	return card
+
+
+## Põe a conversa na coluna: as abas no lugar do título, e a aba de lances à vista.
+func hold_chat() -> void:
+	if chat != null:
+		return
+	_title.visible = false
+	_tabs = SegmentedControl.new()
+	_column.add_child(_tabs)
+	_column.move_child(_tabs, _title.get_index())
+	_tabs.selected.connect(func(index: int) -> void: show_chat(false) if index == TAB_CHAT else show_moves())
+	_chat_card = _make_card(12)
+	_chat_card.visible = false
+	_column.add_child(_chat_card)
+	_column.move_child(_chat_card, _card.get_index() + 1)
+	chat = ChatBody.new()
+	chat.inline = true
+	_chat_card.add_child(chat)
+	Net.chat_received.connect(_on_chat)
+	_refresh_tabs()
+
+
+## A aba de conversa, e o cursor no campo com `focus` (Enter na partida).
+func show_chat(focus: bool) -> void:
+	if chat == null:
+		return
+	_card.visible = false
+	_chat_card.visible = true
+	_unread = 0
+	_refresh_tabs()
+	if focus:
+		chat.focus_input()
+
+
+func show_moves() -> void:
+	if chat == null:
+		return
+	_chat_card.visible = false
+	_card.visible = true
+	chat.release_input()
+	_refresh_tabs()
+
+
+## A conversa à vista: o `ChatButton` não conta nem avisa o que já está aqui.
+func chat_shown() -> bool:
+	return chat != null and _chat_card.visible
+
+
+func unread() -> int:
+	return _unread
+
+
+func _on_chat(entry: Dictionary) -> void:
+	if chat_shown() or entry.get("mine", false):
+		return
+	_unread += 1
+	_refresh_tabs()
+
+
+func _refresh_tabs() -> void:
+	var label := "Chat" if _unread == 0 else "Chat · %d" % mini(_unread, 99)
+	_tabs.setup(PackedStringArray(["Lances", label]), TAB_CHAT if chat_shown() else TAB_MOVES)
 
 
 ## A linha fina à esquerda que separa a coluna do tabuleiro.
@@ -80,6 +191,8 @@ class MoveList:
 	extends Control
 
 	signal changed
+	## Tocou num lance: `ply` é quantos lances até ele, ele incluído.
+	signal picked(ply: int)
 
 	const ROW := 36.0
 	const NUMBER := 44.0
@@ -102,10 +215,47 @@ class MoveList:
 		set(value):
 			check = value
 			queue_redraw()
+	## A posição que a tela mostra ao andar pelos lances: quantos lances até ela,
+	## ou -1 na de agora. O lance que levou a ela ganha um contorno.
+	var viewing := -1:
+		set(value):
+			viewing = value
+			queue_redraw()
+	var _press := Tap.Press.new()
+	var _hover := -1
 
 	func _init() -> void:
 		custom_minimum_size.y = ROW
 		mouse_filter = Control.MOUSE_FILTER_PASS
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			var over := move_at(event.position)
+			if over != _hover:
+				_hover = over
+				mouse_default_cursor_shape = CURSOR_POINTING_HAND if over >= 0 else CURSOR_ARROW
+				queue_redraw()
+			return
+		if _press.feed(event):
+			var index := move_at(_press.origin)
+			if index >= 0:
+				picked.emit(index + 1)
+
+	func _notification(what: int) -> void:
+		if what == NOTIFICATION_MOUSE_EXIT and _hover >= 0:
+			_hover = -1
+			queue_redraw()
+
+	## O lance (índice em `moves`) sob o ponto, ou -1.
+	func move_at(point: Vector2) -> int:
+		if moves.is_empty() or point.y < 0.0 or point.x < SIDE_PAD + NUMBER:
+			return -1
+		var column := (size.x - SIDE_PAD * 2.0 - NUMBER) * 0.5
+		var half := int((point.x - SIDE_PAD - NUMBER) / column)
+		if half > 1:
+			return -1
+		var index := int(point.y / ROW) * 2 + half
+		return index if index < moves.size() else -1
 
 	func _draw() -> void:
 		var face := AppTheme.mono(600)
@@ -141,12 +291,14 @@ class MoveList:
 		var ink := AppTheme.TEXT
 		var last := index == moves.size() - 1
 		var x := at.x
+		var pill := Rect2(x - 4.0, at.y + ROW * 0.5 - 13.0, minf(text_width + symbol_width + 16.0, width), 26.0)
+		if index == viewing - 1:
+			draw_style_box(AppTheme.box(Color(0, 0, 0, 0), 8, AppTheme.TEXT, 2), pill)
+		elif index == _hover and not last:
+			draw_style_box(AppTheme.box(AppTheme.SURFACE_HIGH, 8), pill)
 		if last:
 			var fill := AppTheme.DANGER if check else AppTheme.ACCENT
-			draw_style_box(
-				AppTheme.box(fill, 8),
-				Rect2(x - 4.0, at.y + ROW * 0.5 - 13.0, minf(text_width + symbol_width + 16.0, width), 26.0)
-			)
+			draw_style_box(AppTheme.box(fill, 8), pill.grow(-2.0) if index == viewing - 1 else pill)
 			x += 4.0
 			ink = AppTheme.ACCENT_INK
 		var baseline := at.y + ROW * 0.5 + 5.0

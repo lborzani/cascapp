@@ -2564,9 +2564,9 @@ func _test_chat() -> bool:
 	var panel := button.open()
 	await get_tree().process_frame
 	_equals(button.unread, 0, "abrir a conversa zera as não lidas")
-	_equals(panel._rows.get_child_count(), 3, "a gaveta mostra o que já foi dito")
-	_equals(panel._senders.size(), ChatLog.EMOTES.size() + ChatLog.PHRASES.size() + 1, "reações, frases e enviar")
-	panel._senders[0].pressed.emit()
+	_equals(panel.body._rows.get_child_count(), 3, "a gaveta mostra o que já foi dito")
+	_equals(panel.body._senders.size(), ChatLog.EMOTES.size() + ChatLog.PHRASES.size() + 1, "reações, frases e enviar")
+	panel.body._senders[0].pressed.emit()
 	_check(panel.is_queued_for_deletion(), "mandar fecha a gaveta")
 	_equals(Net.chat.entries.size(), 4, "e a reação entra no histórico")
 	var own := _emote_pop(scene, ChatLog.EMOTES[0])
@@ -2580,16 +2580,16 @@ func _test_chat() -> bool:
 	panel = button.open()
 	await get_tree().process_frame
 	_check(
-		panel._senders.all(func(sender: BaseButton) -> bool: return sender.disabled),
+		panel.body._senders.all(func(sender: BaseButton) -> bool: return sender.disabled),
 		"na espera os botões de mandar ficam desligados"
 	)
-	panel._input.text = "oi"
-	panel._send_text()
+	panel.body._input.text = "oi"
+	panel.body._send_text()
 	_check(not panel.is_queued_for_deletion(), "na espera a gaveta fica aberta")
-	_equals(panel._input.text, "oi", "e o texto digitado não se perde")
+	_equals(panel.body._input.text, "oi", "e o texto digitado não se perde")
 	Net._handle_message({"t": "chat", "s": "[url=x]clique[/url]"}, 1)
-	_equals(panel._rows.get_child_count(), 5, "o que chega com a gaveta aberta entra na lista")
-	var newest: Label = panel._rows.get_child(0).get_child(1)
+	_equals(panel.body._rows.get_child_count(), 5, "o que chega com a gaveta aberta entra na lista")
+	var newest: Label = panel.body._rows.get_child(0).get_child(1)
 	_equals(newest.text, "[url=x]clique[/url]", "a mais nova em cima, e o texto sai como texto")
 	_equals(button.unread, 0, "com a gaveta aberta nada fica por ler")
 	panel.dismiss()
@@ -2602,9 +2602,9 @@ func _test_chat() -> bool:
 	Net.chat._last_sent = -ChatLog.COOLDOWN_MS
 	panel = button.open()
 	await get_tree().process_frame
-	_check(panel._input != null and not panel._senders.is_empty(), "quem assiste também manda")
-	_equals(panel._rows.get_child_count(), 5, "e lê tudo")
-	panel._senders[1].pressed.emit()
+	_check(panel.body._input != null and not panel.body._senders.is_empty(), "quem assiste também manda")
+	_equals(panel.body._rows.get_child_count(), 5, "e lê tudo")
+	panel.body._senders[1].pressed.emit()
 	var cheer: Dictionary = Net.chat.entries.back()
 	_equals(cheer["seat"], ChatLog.AUDIENCE, "a mensagem de quem assiste sai da plateia")
 	_equals(ChatPanel.speaker(cheer), "Você", "e para ele é dele")
@@ -2629,12 +2629,58 @@ func _test_chat() -> bool:
 	_check(Net.connected, "e da plateia nada além da conversa vale: um bye não encerra a partida")
 
 	Net.is_spectator = false
+	scene.queue_free()
+	await get_tree().process_frame
+
+	# Na tela larga a conversa mora na coluna da partida, numa aba ao lado dos
+	# lances, e o balão da barra some.
+	Net.chat = ChatLog.new()
+	var stage := SubViewport.new()
+	stage.size = Vector2i(1280, 800)
+	add_child(stage)
+	var wide := preload("res://scenes/match.tscn").instantiate()
+	stage.add_child(wide)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var wide_bar: MatchBar = wide.get_node("%Bar")
+	var aside: MatchAside = wide._aside
+	_check(aside != null and aside.chat != null, "tela larga pela rede: a conversa vai para a coluna")
+	_check(not wide_bar.chat.visible, "e o balão da barra some")
+	_equals(aside._tabs.segment_count(), 2, "com as abas Lances e Chat")
+	_check(not aside.chat_shown(), "e os lances à vista")
+	Net._handle_message({"t": "chat", "s": "oi"}, 1)
+	_equals(aside.unread(), 1, "o que chega com os lances à vista conta na aba")
+	_equals(aside._tabs._buttons[1].text, "Chat · 1", "e a aba diz quanto")
+	_equals(wide_bar.chat.unread, 0, "e não no balão escondido")
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	wide._unhandled_key_input(enter)
+	_check(aside.chat_shown(), "Enter abre a aba da conversa")
+	_equals(aside.unread(), 0, "e zera a conta")
+	_check(aside.chat._input.has_focus(), "com o cursor no campo")
+	var said_before := wide_bar.notice._message
+	Net._handle_message({"t": "chat", "s": "de novo"}, 1)
+	_equals(aside.unread(), 0, "com a conversa à vista nada fica por ler")
+	var rows := aside.chat._rows
+	_equals((rows.get_child(rows.get_child_count() - 1).get_child(1) as Label).text, "de novo", "na coluna a mais nova vai embaixo")
+	_equals(wide_bar.notice._message, said_before, "e não vai para o aviso")
+	Net.chat._last_sent = -ChatLog.COOLDOWN_MS
+	aside.chat._input.text = "bora"
+	aside.chat._send_text()
+	_equals(aside.chat._input.text, "", "mandar limpa o campo")
+	_check(aside.chat._input.has_focus(), "e o cursor fica nele, para a próxima")
+	stage.size = Vector2i(432, 768)
+	await get_tree().process_frame
+	_equals(wide._aside, null, "estreitando, a coluna sai")
+	_check(wide_bar.chat.visible and not wide_bar.chat.docked.is_valid(), "e o balão da barra volta")
+	stage.queue_free()
+	await get_tree().process_frame
+
 	Net.connected = false
 	Net.player_names = {}
 	Net.chat = ChatLog.new()
 	Game.mode = Game.Mode.HOTSEAT
-	scene.queue_free()
-	await get_tree().process_frame
 	return true
 
 
