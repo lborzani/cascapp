@@ -100,6 +100,10 @@ var _invite_label: Label = null
 ## A faixa de lances embaixo do tabuleiro e a fileira "Propor empate · Desistir".
 var _moves_strip: MoveStrip = null
 var _end_row: HBoxContainer = null
+## Na tela larga, a coluna da direita com os lances e a fileira de encerrar, e
+## `true` enquanto ela está na tela (`_fit_wide`).
+var _aside: MatchAside = null
+var _wide := false
 ## O botão que pede um segundo toque para confirmar, e quando o pedido vence.
 var _armed: Button = null
 var _armed_until := 0
@@ -213,6 +217,10 @@ func _ready() -> void:
 	%ResultLayer.visible = false
 	_build_result_header()
 	_build_move_strip()
+	get_viewport().size_changed.connect(_fit_wide)
+	# Adiado: no `_ready` a cena ainda está montando os filhos, e a engine recusa
+	# mudar de pai no meio disso.
+	_fit_wide.call_deferred()
 
 	# A barra sabe o nome do jogo, o relógio da partida e o código da sala, mas só
 	# depois de `begin_match()`: é ele que decide se esta partida começa agora ou
@@ -1816,7 +1824,11 @@ func _attach_live() -> void:
 		return
 	_live = LiveReview.new()
 	_live.board = _board
-	_live.judged.connect(func() -> void: _moves_strip.verdicts = _live.verdicts.duplicate())
+	_live.judged.connect(func() -> void:
+		_moves_strip.verdicts = _live.verdicts.duplicate()
+		if _aside != null:
+			_aside.moves.verdicts = _live.verdicts.duplicate()
+	)
 	add_child(_live)
 	# A barra vai logo abaixo do cartão de cima, antes do último lance.
 	var column := %TopLastMoveSlot.get_parent()
@@ -2077,10 +2089,14 @@ func _refresh_last_move() -> void:
 	# de cima só fica para o tabuleiro dividido, onde cada lado precisa da dele.
 	%TopLastMoveSlot.visible = _top_last_move.has_move() and _table_mode
 	%BottomLastMoveSlot.visible = _bottom_last_move.has_move()
-	_moves_strip.visible = not _table_mode
+	_moves_strip.visible = not _table_mode and not _wide
 	_moves_strip.moves = _notation
 	_moves_strip.verdicts = _live.verdicts.duplicate() if _live != null else {}
 	_moves_strip.check = _board.check_square != Board.NO_SQUARE
+	if _aside != null:
+		_aside.moves.moves = _notation
+		_aside.moves.verdicts = _moves_strip.verdicts
+		_aside.moves.check = _moves_strip.check
 	_refresh_end_row()
 	_fit_board()
 
@@ -2093,7 +2109,13 @@ func _refresh_last_move() -> void:
 ## linha e tabuleiro ficam todos a um `separation` um do outro, e a sobra vai para
 ## as pontas da tela.
 func _fit_board() -> void:
-	var area: Control = %Board.get_parent()
+	# Os `resized` da coluna e da área disparam no meio de uma troca de pai
+	# (`_fit_wide`), quando o `%Board` ainda não voltou a ser achável pelo nome. A
+	# troca chama esta função de novo no fim, já com tudo no lugar.
+	var board := get_node_or_null(^"%Board")
+	if board == null:
+		return
+	var area: Control = board.get_parent()
 	var column: VBoxContainer = area.get_parent()
 	var used := 0.0
 	var shown := 0
@@ -2104,7 +2126,61 @@ func _fit_board() -> void:
 				used += child.get_combined_minimum_size().y
 	used += column.get_theme_constant("separation") * (shown - 1)
 	var floor_height := 300.0
-	area.custom_minimum_size.y = clampf(column.size.x, floor_height, maxf(floor_height, column.size.y - used))
+	var room := maxf(floor_height, column.size.y - used)
+	if _wide:
+		# Na tela larga quem manda é a altura: o tabuleiro fica com a altura que
+		# sobra, e a coluna (cartões, faixas) com a largura dele, no meio da área.
+		var pad: MarginContainer = column.get_parent()
+		var across := pad.size.x - pad.get_theme_constant("margin_left") - pad.get_theme_constant("margin_right")
+		var side := clampf(room, floor_height, maxf(floor_height, across))
+		area.custom_minimum_size.y = side
+		column.custom_minimum_size.x = side
+		return
+	area.custom_minimum_size.y = clampf(column.size.x, floor_height, room)
+
+
+## Na tela larga (computador, navegador, tablet deitado: `AppTabs.is_wide`), os
+## lances e a fileira de encerrar saem de baixo do tabuleiro e vão para uma coluna
+## à direita (`MatchAside`), e o tabuleiro fica com a altura toda.
+##
+## `Shell/Pad` vira `Shell/Wide[Pad, MatchAside]`, e desfaz ao estreitar. Como na
+## barra de abas do menu, a cena não muda: quem rearruma é a tela, pelo tamanho.
+func _fit_wide() -> void:
+	if not is_inside_tree():
+		return
+	var wide := AppTabs.is_wide(get_viewport_rect().size)
+	if wide == _wide:
+		return
+	_wide = wide
+	var column: VBoxContainer = %Board.get_parent().get_parent()
+	var pad: MarginContainer = column.get_parent()
+	if wide:
+		var shell := pad.get_parent()
+		var row := HBoxContainer.new()
+		row.name = "Wide"
+		row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		row.add_theme_constant_override("separation", 0)
+		shell.add_child(row)
+		shell.move_child(row, pad.get_index())
+		pad.reparent(row, false)
+		pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		if not pad.resized.is_connected(_fit_board):
+			pad.resized.connect(_fit_board)
+		_aside = MatchAside.new()
+		row.add_child(_aside)
+		_aside.hold_end_row(_end_row)
+		column.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	else:
+		var row := pad.get_parent()
+		_end_row.reparent(column, false)
+		column.move_child(_end_row, %QueueButton.get_index())
+		pad.reparent(row.get_parent(), false)
+		row.get_parent().move_child(pad, row.get_index())
+		row.queue_free()
+		_aside = null
+		column.size_flags_horizontal = Control.SIZE_FILL
+		column.custom_minimum_size.x = 0.0
+	_refresh_last_move()
 
 
 ## Onde existe um "eu" — rede ou bot — o cartão de baixo é o meu. No mesmo

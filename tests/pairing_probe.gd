@@ -24,6 +24,7 @@ var _failures := 0
 
 func _ready() -> void:
 	await _probe_game_picker()
+	await _probe_match_wide()
 	await _probe_favorite()
 	await _probe_tile_star()
 	await _probe_rejoin_offer()
@@ -943,3 +944,49 @@ func _probe_aside() -> void:
 	Friends.online = saved_online
 	Account.missions = saved_missions
 	aside.free()
+
+
+## A partida de xadrez na tela larga: os lances e a fileira de encerrar vão para a
+## coluna da direita (`MatchAside`), e a faixa de baixo some. Estreitando, tudo
+## volta para baixo do tabuleiro. Num `SubViewport` porque quem decide é o tamanho
+## do viewport, e a janela do teste é de celular.
+func _probe_match_wide() -> void:
+	Game.bot_level = 1
+	Game.bot_side = Board.Side.BLACK
+	Game.start_solo(Game.CHESS)
+	var stage := SubViewport.new()
+	stage.size = Vector2i(1280, 800)
+	add_child(stage)
+	var game: Node = load("res://scenes/match.tscn").instantiate()
+	stage.add_child(game)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_check(game._wide, "1280 de largura: a partida está na tela larga")
+	var aside: MatchAside = game._aside
+	_check(aside != null and aside.is_inside_tree(), "com a coluna da direita")
+	_check(aside.is_ancestor_of(game._end_row), "e a fileira de encerrar dentro dela")
+	_check(not game._moves_strip.visible, "a faixa de lances de baixo some")
+	for san in ["e4", "e5"]:
+		for move in game._ruleset.generate_moves(game._state):
+			if game._ruleset.notation(game._state, move) == san:
+				game._bot_pending = true
+				game._play(move, false)
+				break
+	_equals(aside.moves.moves, PackedStringArray(["e4", "e5"]), "a lista da coluna acompanha os lances")
+	var area: Control = game.get_node("%Board").get_parent()
+	var column: Control = area.get_parent()
+	_equals(column.custom_minimum_size.x, area.custom_minimum_size.y, "os cartões ficam da largura do tabuleiro")
+
+	stage.size = Vector2i(432, 768)
+	await get_tree().process_frame
+	_check(not game._wide, "432 de largura: de volta ao celular")
+	_equals(game._aside, null, "sem coluna")
+	_equals(game._end_row.get_parent(), column, "a fileira de encerrar volta para baixo do tabuleiro")
+	_check(game._moves_strip.visible, "e a faixa de lances volta")
+	_equals(column.get_parent().get_parent().name, &"Shell", "e a área volta para o lugar")
+	_equals(game.get_node_or_null(^"%Board"), area.get_child(0), "e o %Board continua achável pelo nome")
+	game.set_process(false)
+	stage.queue_free()
+	await get_tree().process_frame
+	Game.reset_to_menu()
