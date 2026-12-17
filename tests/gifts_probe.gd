@@ -240,7 +240,12 @@ func _app_side(a: String, b: String) -> void:
 	add_child(panel)
 	await get_tree().process_frame
 	_equals(panel._rows.get_child_count(), 5, "um cartão por presente fechado")
+	# `_as` só troca o token; no app, a carteira já chegou na entrada.
+	Account._wallet_at = ""
+	Account._take_wallet(await _record(b))
+	_check(Account.coins > 0, "B tem saldo antes de abrir (%d)" % Account.coins)
 	await panel._open(gift, GiftsPanel.GiftBox.new())
+	_equals(Account.coins, int((await _record(b)).get("coins", -1)), "presente sem moedas não mexe no saldo da tela")
 	_equals(Account.gifts.size(), 4, "abrir tira da caixa")
 	_check(panel._revealed.has(str(gift.get("id", ""))), "e o cartão fica revelado na tela")
 	_equals(panel._rows.get_child_count(), 5, "aberto continua na tela, revelado")
@@ -248,6 +253,7 @@ func _app_side(a: String, b: String) -> void:
 	var coins := Account.coins
 	await panel._open(Account.gifts[0], GiftsPanel.GiftBox.new())
 	_equals(Account.coins, coins + 10, "abrir um presentinho soma as moedas no app")
+	_equals(Account.coins, int((await _record(b)).get("coins", -1)), "e bate com o servidor")
 	panel.close()
 
 

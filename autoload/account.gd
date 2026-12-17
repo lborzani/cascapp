@@ -15,7 +15,7 @@ extends Node
 ##
 ## Nada aqui é obrigatório para jogar. Servidor fora do ar, sem rede, resposta
 ## estranha: `signed_in()` fica falso, o app segue igual, e uma nova tentativa
-## acontece a cada `RETRY_SECONDS` e quando o app volta ao primeiro plano.
+## acontece sozinha (`RETRY_FIRST`) e quando o app volta ao primeiro plano.
 
 signal signed_in_changed(now: bool)
 ## A foto deste aparelho mudou: escolhida agora ou baixada da conta.
@@ -37,7 +37,10 @@ signal gifts_changed
 ## versões antigas (ver `pocketbase/README.md`).
 const DEFAULT_URL := "https://api.cascapp.com.br"
 const EMAIL_DOMAIN := "anon.cascapp.invalid"
-const RETRY_SECONDS := 60.0
+## A espera até tentar entrar de novo: curta no começo, porque na largada quase
+## sempre é só a rede acordando, e dobra a cada falha até o teto.
+const RETRY_FIRST := 4.0
+const RETRY_MAX := 60.0
 ## Um pedido a mais que isto é servidor fora do ar, e não lentidão.
 const TIMEOUT_SECONDS := 8.0
 ## O envio de um relato com vídeo: alguns MB, às vezes num 4G ruim.
@@ -114,7 +117,7 @@ static func base_url() -> String:
 
 func _ready() -> void:
 	_retry = Timer.new()
-	_retry.wait_time = RETRY_SECONDS
+	_retry.wait_time = RETRY_FIRST
 	_retry.one_shot = true
 	_retry.timeout.connect(sign_in)
 	add_child(_retry)
@@ -178,8 +181,10 @@ func sign_in() -> bool:
 		claim_daily()
 		fetch_missions()
 		fetch_gifts()
-	if not ok:
+		_retry.wait_time = RETRY_FIRST
+	else:
 		_retry.start()
+		_retry.wait_time = minf(_retry.wait_time * 2.0, RETRY_MAX)
 	return ok
 
 
@@ -700,10 +705,11 @@ func open_gift(id: String) -> Dictionary:
 		gifts_changed.emit()
 	if reply["code"] != 200 or not reply["data"] is Dictionary:
 		return {}
-	_take_wallet(reply["data"])
+	var data: Dictionary = reply["data"]
+	# Aqui `coins` é quanto o presente trouxe, e não o saldo, como nas outras respostas.
+	_take_wallet(data.merged({"coins": maxi(coins, 0) + int(data.get("coins", 0))}, true))
 	gifts = gifts.filter(func(gift: Dictionary) -> bool: return gift.get("id") != id)
 	gifts_changed.emit()
-	var data: Dictionary = reply["data"]
 	return {
 		"item": str(data.get("item", "")), "coins": int(data.get("coins", 0)),
 		"items": data["items"] if data.get("items") is Array else [], "message": str(data.get("message", "")),
