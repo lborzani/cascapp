@@ -344,6 +344,18 @@ describe('relay', () => {
     guest.close();
   });
 
+  it('libera as listas para a versão web, que as pede de outra origem', async () => {
+    const address = relay.httpServer.address();
+    assert.ok(typeof address === 'object' && address !== null);
+    for (const path of ['/rooms', '/live']) {
+      const response = await fetch(`http://127.0.0.1:${address.port}${path}`, {
+        headers: { origin: 'https://jogar.exemplo' },
+      });
+      assert.equal(response.headers.get('access-control-allow-origin'), '*', path);
+      await response.arrayBuffer();
+    }
+  });
+
   it('publica um health check que identifica o processo', async () => {
     const address = relay.httpServer.address();
     assert.ok(typeof address === 'object' && address !== null);

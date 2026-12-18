@@ -555,6 +555,11 @@ func _show_daily() -> void:
 ## API ou de JSON é silêncio — e não conta como consultada, então a próxima volta
 ## ao menu tenta de novo.
 func _check_update() -> void:
+	# No navegador a versão é a da página: recarregar já traz a nova. A tela de
+	# versão nova ofereceria um APK, e o pacote por OTA nem baixa (o GitHub não
+	# libera o download para outra origem).
+	if OS.has_feature("web"):
+		return
 	var from_notice := _watch_updates()
 	var pending := Prefs.pending_update()
 	if not pending.is_empty():

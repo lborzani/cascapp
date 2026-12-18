@@ -438,7 +438,9 @@ func _on_udp_offered(host: String, port: int, ticket: String) -> void:
 
 
 func _start_live() -> void:
-	if not _live_wanted or _live_offer.is_empty():
+	# O navegador não tem UDP: o canal só gastaria tentativas e erros no console,
+	# e o relay já leva tudo (quem joga do celular manda a cópia, ver `send_live`).
+	if not _live_wanted or _live_offer.is_empty() or OS.has_feature("web"):
 		return
 	if _live == null:
 		_live = LiveLink.new()

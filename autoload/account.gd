@@ -1013,8 +1013,16 @@ func _set_token(value: String, id: String) -> void:
 
 
 ## `{"code": int, "data": Variant}`; `code` 0 quando nem resposta houve.
+##
+## GET vai sem corpo. O PocketBase ignora um `{}` num GET, mas o navegador não o
+## deixa sair: o `fetch` recusa GET com corpo, e na versão web toda leitura da
+## conta (amigos, missões, presentes, saldo) falhava.
 func _call(method: int, path: String, body: Dictionary) -> Dictionary:
-	var reply := await _raw(method, path, "application/json", JSON.stringify(body).to_utf8_buffer())
+	var reply: Dictionary
+	if method == HTTPClient.METHOD_GET or method == HTTPClient.METHOD_HEAD:
+		reply = await _raw(method, path, "", PackedByteArray())
+	else:
+		reply = await _raw(method, path, "application/json", JSON.stringify(body).to_utf8_buffer())
 	var text := (reply["body"] as PackedByteArray).get_string_from_utf8()
 	# 204 (apagar) vem sem corpo, e o parser reclamaria do vazio.
 	return {"code": reply["code"], "data": JSON.parse_string(text) if not text.is_empty() else null}
