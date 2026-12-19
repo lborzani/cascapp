@@ -2,9 +2,5 @@
 
 [ext_resource type="Script" path="res://tests/truco_deck_sheet.gd" id="1_sheet"]
 
-[node name="TrucoDeckSheet" type="Control"]
-layout_mode = 3
-anchors_preset = 15
-anchor_right = 1.0
-anchor_bottom = 1.0
+[node name="TrucoDeckSheet" type="Node"]
 script = ExtResource("1_sheet")
