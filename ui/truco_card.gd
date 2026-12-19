@@ -90,140 +90,65 @@ static func _corner(canvas: CanvasItem, label: String, suit: int, height: float,
 	draw_suit(canvas, suit, at + Vector2(0.0, height * 0.135), height * 0.05, ink)
 
 
-## A figura: uma moldura alta no miolo com o retrato da figura em pé, da
-## cintura para cima. A letra fica só nos cantos — repeti-la no meio era ler
-## "K" duas vezes e não ver rei nenhum.
+## A figura: uma moldura alta no miolo, com um emblema na cor do naipe e o
+## naipe embaixo, separados por um traço. A letra fica só nos cantos.
 ##
-## Um retrato só, e não o busto espelhado do baralho antigo: espremido numa
-## carta de celular, o espelhado virava duas manchas encostadas. Em pé, com
-## rosto de pele, cabelo e o que vai na cabeça em dourado, cada figura se
-## lê de relance — coroa e barba no rei, tiara e cabelo comprido na dama,
-## boné no valete.
+## Emblema e não retrato: rosto, cabelo e barba numa carta de celular viram
+## desenho animado. As três figuras são três coroas, da mais simples à mais
+## cheia — o aro com uma pedra no valete, a tiara na dama, a coroa alta no
+## rei —, e a hierarquia se lê sem olhar o canto.
 static func _face(
 	canvas: CanvasItem, rank: int, suit: int, center: Vector2, rotation: float,
 	height: float, ink: Color, opacity: float
 ) -> void:
 	var panel := Vector2(height * 0.145, height * 0.43)
 	canvas.draw_style_box(
-		AppTheme.box(Color(ink, ink.a * 0.07), int(height * 0.035), Color(ink, ink.a * 0.5), maxi(1, int(height * 0.01))),
+		AppTheme.box(Color(ink, ink.a * 0.06), int(height * 0.035), Color(ink, ink.a * 0.45), maxi(1, int(height * 0.01))),
 		Rect2(-panel, panel * 2.0)
 	)
-	_portrait(canvas, rank, suit, height, panel, ink, opacity)
+	var unit := height * 0.12
+	var at := Vector2(0.0, -height * 0.1)
+	match rank:
+		6:
+			_crown(canvas, at, unit, ink, [0.8, 1.15, 0.8])
+		4:
+			_crown(canvas, at, unit * 0.92, ink, [0.45, 0.7, 0.95, 0.7, 0.45])
+		_:
+			_circlet(canvas, at, unit * 0.9, ink)
+	var rule := maxf(height * 0.008, 1.0)
+	canvas.draw_line(Vector2(-height * 0.07, height * 0.07), Vector2(height * 0.07, height * 0.07), Color(ink, ink.a * 0.5), rule, true)
+	draw_suit(canvas, suit, Vector2(0.0, height * 0.2), height * 0.075, ink)
 	canvas.draw_set_transform(center, rotation, Vector2.ONE)
 
 
-const GOLD := Color("e0a53a")
-const SKIN := Color("f3cda8")
-const HAIR := Color("4a3128")
-
-
-## O retrato, de baixo para cima: tronco na cor do naipe com o naipe no peito,
-## pescoço, cabelo de trás (a dama), rosto, barba (o rei), cabelo da frente e,
-## por cima de tudo, o que vai na cabeça.
-static func _portrait(
-	canvas: CanvasItem, rank: int, suit: int, height: float, panel: Vector2, ink: Color, opacity: float
-) -> void:
-	var paper := Color(AppTheme.PAPER, opacity)
-	var gold := Color(GOLD, opacity)
-	var skin := Color(SKIN, opacity)
-	var hair := Color(HAIR, opacity)
-	var line := maxf(height * 0.009, 1.0)
-	var head := Vector2(0.0, -height * 0.1)
-	var radius := height * 0.095
-	var bottom := panel.y - height * 0.03
-	# A dama: o cabelo comprido fica atrás de tudo e cai até os ombros.
-	if rank == 4:
-		canvas.draw_style_box(
-			AppTheme.box(hair, int(radius * 0.9)),
-			Rect2(head + Vector2(-radius * 1.22, -radius * 1.15), Vector2(radius * 2.44, radius * 3.0))
-		)
-	# O tronco: ombros arredondados descendo até o pé da moldura.
-	var shoulder := radius * 1.2
-	var collar := head.y + radius * 0.85
-	var body := PackedVector2Array([Vector2(-panel.x + height * 0.02, bottom)])
-	for step in 9:
-		var angle := PI + PI * 0.5 * float(step) / 8.0
-		body.append(Vector2(-radius * 0.4, collar + shoulder) + Vector2(cos(angle), sin(angle)) * shoulder)
-	for step in 9:
-		var angle := PI * 1.5 + PI * 0.5 * float(step) / 8.0
-		body.append(Vector2(radius * 0.4, collar + shoulder) + Vector2(cos(angle), sin(angle)) * shoulder)
-	body.append(Vector2(panel.x - height * 0.02, bottom))
-	UnoCardArt.fill(canvas, body, ink)
-	# O pescoço e a gola em V.
-	canvas.draw_rect(Rect2(Vector2(-radius * 0.38, head.y + radius * 0.6), Vector2(radius * 0.76, collar - head.y - radius * 0.55)), skin)
-	UnoCardArt.fill(canvas, PackedVector2Array([
-		Vector2(-radius * 0.55, collar), Vector2(radius * 0.55, collar), Vector2(0.0, collar + radius * 0.8),
-	]), skin)
-	draw_suit(canvas, suit, Vector2(0.0, (collar + radius * 0.8 + bottom) * 0.5), height * 0.055, paper)
-	# O rosto.
-	canvas.draw_circle(head, radius, skin, true, -1.0, true)
-	# O rei: barba cheia do queixo às bochechas, com bigode; a boca fica de fora.
-	if rank == 6:
-		var beard := PackedVector2Array()
-		for step in 13:
-			var angle := PI * float(step) / 12.0
-			beard.append(head + Vector2(cos(angle) * radius * 1.0, radius * 0.15 + sin(angle) * radius * 1.15))
-		UnoCardArt.fill(canvas, beard, hair)
-		canvas.draw_circle(head + Vector2(0.0, radius * 0.52), radius * 0.2, skin, true, -1.0, true)
-		for side: float in [-1.0, 1.0]:
-			canvas.draw_circle(head + Vector2(side * radius * 0.18, radius * 0.3), radius * 0.17, hair, true, -1.0, true)
-	else:
-		canvas.draw_arc(head + Vector2(0.0, radius * 0.3), radius * 0.28, PI * 0.15, PI * 0.85, 8, Color(hair, opacity * 0.8), line, true)
-	# Olhos e bochechas.
-	for side: float in [-1.0, 1.0]:
-		canvas.draw_circle(head + Vector2(side * radius * 0.36, -radius * 0.08), maxf(radius * 0.11, 1.0), hair, true, -1.0, true)
-		if rank != 6:
-			canvas.draw_circle(head + Vector2(side * radius * 0.58, radius * 0.28), radius * 0.14, Color(RED, opacity * 0.25), true, -1.0, true)
-	# O cabelo da frente: uma calota que desce um pouco pelos lados e fecha numa
-	# franja de lado, com a ponta no meio da testa.
-	var fringe := PackedVector2Array()
-	var low := 0.55 if rank == 4 else 0.45
-	for step in 15:
-		var angle := PI - 0.2 + (PI + 0.4) * float(step) / 14.0
-		fringe.append(head + Vector2(cos(angle), sin(angle)) * radius * 1.04)
-	fringe.append(head + Vector2(radius * 0.8, -radius * 0.24))
-	fringe.append(head + Vector2(radius * 0.25, -radius * low))
-	fringe.append(head + Vector2(-radius * 0.8, -radius * 0.24))
-	UnoCardArt.fill(canvas, fringe, hair)
-	var top := head - Vector2(0.0, radius * 1.0)
-	match rank:
-		6:
-			_crown(canvas, top - Vector2(0.0, radius * 0.35), radius * 1.0, gold, 3)
-		4:
-			_crown(canvas, top - Vector2(0.0, radius * 0.1), radius * 0.72, gold, 5)
-		_:
-			_cap(canvas, top + Vector2(0.0, radius * 0.05), radius * 1.15, gold)
-
-
-## Coroa de `points` pontas: três é o rei, cinco (mais baixa) é a dama.
-static func _crown(canvas: CanvasItem, at: Vector2, unit: float, ink: Color, points: int) -> void:
-	var outline := PackedVector2Array([at + Vector2(-unit, unit * 0.55)])
-	var tips: Array[Vector2] = []
-	for index in points:
-		var x := -unit + 2.0 * unit * float(index) / float(points - 1)
-		var tip := at + Vector2(x, -unit * (0.75 if index % 2 == 0 else 0.45))
-		tips.append(tip)
+## Coroa sobre uma base reta: uma ponta por altura em `tips` (em unidades de
+## `unit`, a partir da base), cada uma com uma bolinha na ponta.
+static func _crown(canvas: CanvasItem, at: Vector2, unit: float, ink: Color, tips: Array) -> void:
+	var base := at + Vector2(0.0, unit * 0.45)
+	var count := tips.size()
+	var outline := PackedVector2Array([base + Vector2(-unit, 0.0)])
+	var points: Array[Vector2] = []
+	for index in count:
+		var x := -unit + 2.0 * unit * float(index) / float(count - 1)
+		var tip := base + Vector2(x, -unit * float(tips[index]))
+		points.append(tip)
 		outline.append(tip)
-		if index < points - 1:
-			var next_x := -unit + 2.0 * unit * float(index + 1) / float(points - 1)
-			outline.append(at + Vector2((x + next_x) * 0.5, unit * 0.05))
-	outline.append(at + Vector2(unit, unit * 0.55))
+		if index < count - 1:
+			var next_x := -unit + 2.0 * unit * float(index + 1) / float(count - 1)
+			outline.append(base + Vector2((x + next_x) * 0.5, -unit * 0.32))
+	outline.append(base + Vector2(unit, 0.0))
 	UnoCardArt.fill(canvas, outline, ink)
-	for tip in tips:
-		canvas.draw_circle(tip, unit * 0.14, ink, true, -1.0, true)
+	canvas.draw_rect(Rect2(base + Vector2(-unit, unit * 0.1), Vector2(unit * 2.0, unit * 0.22)), ink)
+	for tip in points:
+		canvas.draw_circle(tip, unit * 0.12, ink, true, -1.0, true)
 
 
-## O boné do valete: copa redonda e a aba para um lado.
-static func _cap(canvas: CanvasItem, at: Vector2, unit: float, ink: Color) -> void:
-	var dome := PackedVector2Array()
-	for step in 13:
-		var angle := PI + PI * float(step) / 12.0
-		dome.append(at + Vector2(cos(angle) * unit * 0.85, sin(angle) * unit * 0.7 + unit * 0.35))
-	UnoCardArt.fill(canvas, dome, ink)
-	canvas.draw_style_box(
-		AppTheme.box(ink, int(unit * 0.15)),
-		Rect2(at + Vector2(-unit * 0.85, unit * 0.25), Vector2(unit * 2.05, unit * 0.3))
-	)
+## O aro do valete: uma faixa com uma pedra redonda no meio (losango
+## confundiria com o naipe de ouros).
+static func _circlet(canvas: CanvasItem, at: Vector2, unit: float, ink: Color) -> void:
+	var band := at + Vector2(0.0, unit * 0.3)
+	canvas.draw_rect(Rect2(band + Vector2(-unit, -unit * 0.16), Vector2(unit * 2.0, unit * 0.36)), ink)
+	canvas.draw_circle(band - Vector2(0.0, unit * 0.48), unit * 0.3, ink, true, -1.0, true)
 
 
 static func draw_back(
