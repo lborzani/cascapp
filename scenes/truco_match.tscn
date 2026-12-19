@@ -1,0 +1,157 @@
+[gd_scene load_steps=8 format=3]
+
+[ext_resource type="Script" path="res://scenes/truco_match.gd" id="1_truco"]
+[ext_resource type="Script" path="res://ui/safe_area_margin.gd" id="2_safe"]
+[ext_resource type="Script" path="res://ui/truco_view.gd" id="3_table"]
+[ext_resource type="Script" path="res://ui/truco_hand.gd" id="4_hand"]
+[ext_resource type="Script" path="res://ui/truco_score.gd" id="5_score"]
+[ext_resource type="Script" path="res://ui/match_bar.gd" id="6_bar"]
+[ext_resource type="Script" path="res://ui/paper_card.gd" id="7_paper"]
+
+[node name="TrucoMatch" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_truco")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0823529, 0.0705882, 0.168627, 1)
+
+[node name="Safe" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_safe")
+
+[node name="Shell" type="VBoxContainer" parent="Safe"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="Bar" type="PanelContainer" parent="Safe/Shell"]
+unique_name_in_owner = true
+layout_mode = 2
+script = ExtResource("6_bar")
+compact = true
+
+[node name="Pad" type="MarginContainer" parent="Safe/Shell"]
+layout_mode = 2
+size_flags_vertical = 3
+theme_override_constants/margin_left = 12
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 12
+theme_override_constants/margin_bottom = 8
+
+[node name="Row" type="VBoxContainer" parent="Safe/Shell/Pad"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="Score" type="Control" parent="Safe/Shell/Pad/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 70)
+layout_mode = 2
+script = ExtResource("5_score")
+
+[node name="Table" type="Control" parent="Safe/Shell/Pad/Row"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 3
+script = ExtResource("3_table")
+
+[node name="Bottom" type="HBoxContainer" parent="Safe/Shell/Pad/Row"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="LocalSlot" type="VBoxContainer" parent="Safe/Shell/Pad/Row/Bottom"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(150, 56)
+layout_mode = 2
+alignment = 1
+
+[node name="Actions" type="HBoxContainer" parent="Safe/Shell/Pad/Row/Bottom"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/separation = 8
+alignment = 2
+
+[node name="Hand" type="Control" parent="Safe/Shell/Pad/Row"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 170)
+layout_mode = 2
+script = ExtResource("4_hand")
+
+[node name="Overlay" type="Control" parent="."]
+unique_name_in_owner = true
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Dim" type="ColorRect" parent="Overlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0, 0, 0, 0.78)
+
+[node name="Center" type="CenterContainer" parent="Overlay"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+
+[node name="Panel" type="PanelContainer" parent="Overlay/Center"]
+custom_minimum_size = Vector2(320, 0)
+layout_mode = 2
+script = ExtResource("7_paper")
+
+[node name="Box" type="VBoxContainer" parent="Overlay/Center/Panel"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="OverlayTitle" type="Label" parent="Overlay/Center/Panel/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Display"
+text = "Fim de partida"
+horizontal_alignment = 1
+
+[node name="OverlaySubtitle" type="Label" parent="Overlay/Center/Panel/Box"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_type_variation = &"Subtitle"
+horizontal_alignment = 1
+autowrap_mode = 3
+
+[node name="AgainButton" type="Button" parent="Overlay/Center/Panel/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(220, 50)
+layout_mode = 2
+theme_type_variation = &"PrimaryButton"
+text = "Jogar de novo"
+
+[node name="OverlayLeaveButton" type="Button" parent="Overlay/Center/Panel/Box"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 44)
+layout_mode = 2
+theme_type_variation = &"GhostButton"
+text = "Sair"

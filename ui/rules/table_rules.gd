@@ -29,6 +29,8 @@ static func for_game(id: StringName, options: Dictionary) -> Array[Dictionary]:
 			return _monopoly(options)
 		&"uno":
 			return _uno(options)
+		&"truco":
+			return _truco(options)
 		&"pool":
 			return _pool(options)
 		&"bowling":
@@ -97,6 +99,17 @@ static func _uno(options: Dictionary) -> Array[Dictionary]:
 		_row("Empilhar +2 e +4", "sempre"),
 		_row("Duvidar do +4 e errar", "+%d cartas" % UnoRules.CHALLENGE_PENALTY),
 		_row("Esquecer o UNO", "+%d cartas" % UnoRules.CATCH_PENALTY),
+	]
+
+
+static func _truco(options: Dictionary) -> Array[Dictionary]:
+	var seats := int(options.get("players", 2))
+	return [
+		_row("Mesa", "duplas" if seats >= 4 else "mano a mano"),
+		_row("Partida", "%d pontos" % TrucoRules.TARGET),
+		_row("Truco, seis, nove, doze", "3, 6, 9, 12"),
+		_row("Mão de onze", "vale %d, sem truco" % TrucoRules.ELEVEN_VALUE),
+		_row("Baralho", "sem 8, 9 e 10; manilha pela vira"),
 	]
 
 

@@ -327,7 +327,7 @@ func _meta_text(id: StringName) -> String:
 		return "Em manutenção"
 	var span := Game.players_range(id)
 	var players := (
-		"%d a %d jogadores" % [int(span[0]), int(span[1])] if not span.is_empty()
+		choices_text(id) + " jogadores" if not span.is_empty()
 		else "%d jogadores" % Game.players_of(id)
 	)
 	var category := ""
@@ -335,6 +335,14 @@ func _meta_text(id: StringName) -> String:
 		if entry["id"] == Game.category_of(id):
 			category = String(entry["label"]).to_lower()
 	return players if category.is_empty() else "%s · %s" % [players, category]
+
+
+## "2 a 6" onde a mesa é um intervalo, "2 ou 4" onde ela é uma lista curta.
+static func choices_text(id: StringName) -> String:
+	var choices := Game.players_choices(id)
+	if choices.size() == 2 and int(choices[1]) - int(choices[0]) > 1:
+		return "%d ou %d" % [int(choices[0]), int(choices[1])]
+	return "%d a %d" % [int(choices[0]), int(choices[choices.size() - 1])]
 
 
 ## Os botões saem das listas do catálogo, e não desenhados um a um: acrescentar um
@@ -366,20 +374,18 @@ func _clear(group: Node) -> void:
 
 func _build_players() -> void:
 	_clear(_players)
-	var span := Game.players_range(game_id)
-	if span.is_empty():
-		return
-	for count in range(int(span[0]), int(span[1]) + 1):
+	for count: int in Game.players_choices(game_id):
 		_players.add_child(_chip(str(count), _select_players.bind(count)))
-	_select_players(Game.players_of(game_id))
+	if not Game.players_choices(game_id).is_empty():
+		_select_players(Game.players_of(game_id))
 
 
 func _select_players(count: int) -> void:
 	Game.table_size = count
-	var span := Game.players_range(game_id)
-	if span.is_empty():
+	var choices := Game.players_choices(game_id)
+	if choices.is_empty():
 		return
-	_mark(_players, count - int(span[0]))
+	_mark(_players, choices.find(count))
 
 
 func _build_clock() -> void:
