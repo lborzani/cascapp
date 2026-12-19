@@ -50,30 +50,98 @@ static func draw_card(
 	var ink := Color(ink_of(card_code), opacity)
 	var suit := TrucoRules.suit_of(card_code)
 	var label := TrucoRules.rank_label(card_code)
-	var corner := Vector2(-half.x + height * 0.13, -half.y + height * 0.14)
-	_text(canvas, label, height * 0.2, ink, corner)
-	draw_suit(canvas, suit, corner + Vector2(0.0, height * 0.16), height * 0.075, ink)
-	var far := -corner
-	_text(canvas, label, height * 0.2, ink, far - Vector2(0.0, height * 0.02))
-	draw_suit(canvas, suit, far - Vector2(0.0, height * 0.17), height * 0.075, ink)
-
 	var rank := TrucoRules.rank_of(card_code)
+
+	# O canto é o que se lê: o valor grande e o naipe logo embaixo. O de baixo é o
+	# mesmo canto girado meia volta, como num baralho de verdade — de qualquer lado
+	# que a carta seja olhada, o valor está em pé.
+	_corner(canvas, label, suit, height, half, ink)
+	canvas.draw_set_transform(center, rotation + PI, Vector2.ONE)
+	_corner(canvas, label, suit, height, half, ink)
+	canvas.draw_set_transform(center, rotation, Vector2.ONE)
+
 	if rank >= 4 and rank <= 6:
-		# Figura: a letra grande sobre um naipe claro. Sem retrato — retrato pequeno
-		# num celular é mancha, e a letra é o que se lê.
-		draw_suit(canvas, suit, Vector2(0.0, height * 0.02), height * 0.3, Color(ink, opacity * 0.16))
-		_text(canvas, label, height * 0.4, ink, Vector2(0.0, height * 0.02))
+		_face(canvas, rank, label, height, ink)
+	elif rank == 7:
+		# O ás: o naipe grande, com um anel fino em volta.
+		canvas.draw_arc(Vector2(0.0, height * 0.01), height * 0.2, 0.0, TAU, 48, Color(ink, ink.a * 0.35), maxf(height * 0.012, 1.0), true)
+		draw_suit(canvas, suit, Vector2(0.0, height * 0.0), height * 0.12, ink)
 	else:
-		draw_suit(canvas, suit, Vector2(0.0, height * 0.02), height * 0.22, ink)
+		# Número: o naipe do meio menor que o valor do canto, para não competir.
+		draw_suit(canvas, suit, Vector2(0.0, -height * 0.01), height * 0.13, ink)
 
 	if manilha:
-		var tag := Vector2(0.0, -half.y + height * 0.02)
-		canvas.draw_circle(tag, height * 0.075, Color(MANILHA_MARK, opacity), true, -1.0, true)
-		canvas.draw_arc(tag, height * 0.075, 0.0, TAU, 20, Color(BLACK, opacity), maxf(height * 0.012, 1.0), true)
-		_star(canvas, tag, height * 0.05, Color(BLACK, opacity))
+		# No canto de cima à direita, o único que o valor não ocupa.
+		var tag := Vector2(half.x - height * 0.11, -half.y + height * 0.11)
+		canvas.draw_circle(tag, height * 0.07, Color(MANILHA_MARK, opacity), true, -1.0, true)
+		canvas.draw_arc(tag, height * 0.07, 0.0, TAU, 20, Color(BLACK, opacity), maxf(height * 0.012, 1.0), true)
+		_star(canvas, tag, height * 0.047, Color(BLACK, opacity))
 	if dim:
 		UnoCardArt.round_rect(canvas, Vector2.ZERO, half, Color(VEIL, VEIL.a * opacity))
 	canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## O valor e o naipe no canto de cima à esquerda, na transformada corrente.
+static func _corner(canvas: CanvasItem, label: String, suit: int, height: float, half: Vector2, ink: Color) -> void:
+	var at := Vector2(-half.x + height * 0.105, -half.y + height * 0.125)
+	# O "Q" e o "J" são mais largos que os números: um pouco menores, para caber.
+	var span := height * (0.21 if label.length() == 1 and label.is_valid_int() else 0.19)
+	_text(canvas, label, span, ink, at)
+	draw_suit(canvas, suit, at + Vector2(0.0, height * 0.135), height * 0.05, ink)
+
+
+## A figura: um painel na cor do naipe, com o desenho da figura sobre a letra.
+## Desenho de silhueta e não retrato — um retrato do tamanho de uma carta na mesa
+## de um celular é uma mancha, e a silhueta se lê de longe.
+static func _face(canvas: CanvasItem, rank: int, label: String, height: float, ink: Color) -> void:
+	var panel := Vector2(height * 0.15, height * 0.25)
+	canvas.draw_style_box(
+		AppTheme.box(Color(ink, ink.a * 0.1), int(height * 0.04), Color(ink, ink.a * 0.45), maxi(1, int(height * 0.012))),
+		Rect2(-panel, panel * 2.0)
+	)
+	var mark := Vector2(0.0, -height * 0.09)
+	var unit := height * 0.105
+	match rank:
+		6:
+			_crown(canvas, mark, unit, ink, 3)
+		4:
+			_crown(canvas, mark, unit * 0.85, ink, 5)
+		_:
+			_cap(canvas, mark, unit, ink)
+	_text(canvas, label, height * 0.27, ink, Vector2(0.0, height * 0.11))
+
+
+## Coroa de `points` pontas: três é o rei, cinco (mais baixa) é a dama.
+static func _crown(canvas: CanvasItem, at: Vector2, unit: float, ink: Color, points: int) -> void:
+	var outline := PackedVector2Array([at + Vector2(-unit, unit * 0.55)])
+	var tips: Array[Vector2] = []
+	for index in points:
+		var x := -unit + 2.0 * unit * float(index) / float(points - 1)
+		var tip := at + Vector2(x, -unit * (0.75 if index % 2 == 0 else 0.45))
+		tips.append(tip)
+		outline.append(tip)
+		if index < points - 1:
+			var next_x := -unit + 2.0 * unit * float(index + 1) / float(points - 1)
+			outline.append(at + Vector2((x + next_x) * 0.5, unit * 0.05))
+	outline.append(at + Vector2(unit, unit * 0.55))
+	UnoCardArt.fill(canvas, outline, ink)
+	for tip in tips:
+		canvas.draw_circle(tip, unit * 0.14, ink, true, -1.0, true)
+
+
+## O chapéu do valete: copa, aba e uma pena.
+static func _cap(canvas: CanvasItem, at: Vector2, unit: float, ink: Color) -> void:
+	var dome := PackedVector2Array()
+	for step in 13:
+		var angle := PI + PI * float(step) / 12.0
+		dome.append(at + Vector2(cos(angle) * unit * 0.7, sin(angle) * unit * 0.6 + unit * 0.25))
+	UnoCardArt.fill(canvas, dome, ink)
+	canvas.draw_rect(Rect2(at + Vector2(-unit, unit * 0.22), Vector2(unit * 2.0, unit * 0.28)), ink)
+	var feather := PackedVector2Array()
+	for step in 9:
+		var t := float(step) / 8.0
+		feather.append(at + Vector2(unit * (0.35 + t * 0.6), unit * (0.1 - t * 0.95)))
+	canvas.draw_polyline(feather, ink, maxf(unit * 0.18, 1.0), true)
 
 
 static func draw_back(
