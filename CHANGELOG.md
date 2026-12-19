@@ -7,6 +7,12 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.3
+
+- Jogo novo: Truco Paulista. Jogue mano a mano ou em duplas, contra o computador ou online com os amigos. Cadeira vazia vira bot.
+- Vale tudo do truco de verdade: vira e manilha, truco, seis, nove e doze, mão de onze e mão de ferro. A partida vai a 12 pontos.
+- O baralho do truco usa o verso que você escolheu na loja.
+
 ## 1.99.2
 
 - Eventos: missões por tempo limitado, com prêmios que não estão à venda. Quando um começar, chega um aviso no celular e ele aparece na tela inicial. O primeiro é o de Natal.
