@@ -132,7 +132,7 @@ func _ink() -> Color:
 func _players_text() -> String:
 	var span := Game.players_range(game_id)
 	if not span.is_empty():
-		return "%d a %d" % [int(span[0]), int(span[1])]
+		return GameSheet.choices_text(game_id)
 	var seats := Game.players_of(game_id)
 	if game_id == Game.LUDO:
 		return "até %d" % seats
@@ -197,6 +197,18 @@ static func draw_art(
 					AppTheme.box(Color(ink, ink.a * (0.6 + 0.4 * index)), int(unit * 0.22)),
 					Rect2(-unit * 0.6, -unit * 0.9, unit * 1.2, unit * 1.8)
 				)
+			canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		"truco":
+			# Três cartas em leque, a do meio na frente — a mão do truco.
+			for index: int in [0, 2, 1]:
+				var tilt := (index - 1) * 0.38
+				canvas.draw_set_transform(center + Vector2((index - 1) * unit * 0.55, unit * 0.1 + absf(index - 1) * unit * 0.12), tilt, Vector2.ONE)
+				canvas.draw_style_box(
+					AppTheme.box(Color(ink, ink.a * (1.0 if index == 1 else 0.7)), int(unit * 0.2)),
+					Rect2(-unit * 0.52, -unit * 0.82, unit * 1.04, unit * 1.64)
+				)
+				if index == 1:
+					TrucoCardArt.draw_suit(canvas, TrucoRules.Suit.PAUS, Vector2(0.0, -unit * 0.06), unit * 0.3, hole)
 			canvas.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		"monopoly":
 			# Três prédios de alturas diferentes, no mesmo chão.

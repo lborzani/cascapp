@@ -19,6 +19,9 @@ static func current() -> Dictionary:
 		"format": Game.pool_format,
 		"sevens": Game.uno_sevens,
 	}
+	if online:
+		# A mesa de quem abriu a sala, e não a escolhida neste aparelho.
+		options["players"] = Net.seats
 	if online and Game.game_id == Game.UNO:
 		options["sevens"] = Game.uno_sevens_of(Net.option)
 	return options

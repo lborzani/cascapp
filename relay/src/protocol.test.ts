@@ -84,7 +84,7 @@ describe('parseClientMessage host', () => {
  */
 describe('cleanGame', () => {
   it('deixa passar os identificadores do catálogo', () => {
-    for (const id of ['chess', 'checkers', 'battleship', 'ludo', 'monopoly', 'uno']) {
+    for (const id of ['chess', 'checkers', 'battleship', 'ludo', 'monopoly', 'uno', 'truco']) {
       assert.equal(cleanGame(id), id);
     }
   });

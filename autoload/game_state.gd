@@ -15,6 +15,7 @@ const BATTLESHIP := &"battleship"
 const LUDO := &"ludo"
 const MONOPOLY := &"monopoly"
 const UNO := &"uno"
+const TRUCO := &"truco"
 const POOL := &"pool"
 const BOWLING := &"bowling"
 const KART := &"kart"
@@ -200,6 +201,31 @@ const GAMES := [
 		"clock": false,
 		"players": 4,
 		"players_range": [UnoRules.MIN_SEATS, UnoRules.MAX_SEATS],
+		"bot_levels": false,
+		"visible": true,
+	},
+	# Truco paulista: mano a mano ou em duplas.
+	#
+	# Sem "mesmo aparelho", pelo motivo do Uno: mão oculta num aparelho só pede uma
+	# cortina de "passe o celular" a cada carta.
+	#
+	# `players_choices` porque a mesa não é um intervalo: três não fecham duplas.
+	# O menu oferece os dois tamanhos que existem, e não o 3 no meio deles.
+	#
+	# `bot_levels` falso: o adversário é `TrucoRules.best_move()`, um punhado de
+	# regras de mesa (pedir com mão boa, guardar a carta quando o parceiro já leva)
+	# sem profundidade de busca para regular.
+	{
+		"id": TRUCO,
+		"title": "Truco",
+		"category": CAT_CARDS,
+		"icon": Board.Kind.CARD,
+		"scene": "res://scenes/truco_match.tscn",
+		"modes": [Mode.ONLINE, Mode.SOLO],
+		"clock": false,
+		"players": 4,
+		"players_range": [TrucoRules.MIN_SEATS, TrucoRules.MAX_SEATS],
+		"players_choices": TrucoRules.SEAT_CHOICES,
 		"bot_levels": false,
 		"visible": true,
 	},
@@ -407,7 +433,8 @@ func set_format(value: int, id: StringName = game_id) -> void:
 ## - **Uno**: a semente do baralho nos 30 bits de baixo, e a regra da casa do 0 e
 ##   do 7 no bit 30. É o único que usa o campo para **duas** respostas, e elas
 ##   viajam juntas de propósito — separá-las em dois campos seria admitir um
-##   estado em que o baralho chegou e a regra não.
+##   estado em que o baralho chegou e a regra não;
+## - **Truco**: só a semente do baralho, que é rembaralhado a cada mão.
 ##
 ## A semente é sorteada aqui, e não na cena da partida: quando a cena abre, quem
 ## entrou já precisa tê-la recebido, e o `welcome` sai desta tela.
@@ -417,6 +444,9 @@ func host_option(id: StringName = game_id) -> int:
 		# semeado em zero é as 108 cartas na ordem de fábrica.
 		var packed := (randi() & 0x3FFFFFFF) | 1
 		return packed | UNO_SEVENS_BIT if uno_sevens else packed
+	if id == TRUCO:
+		# Só a semente do baralho: o tamanho da mesa já viaja na capacidade da sala.
+		return (randi() & 0x3FFFFFFF) | 1
 	if id == POOL:
 		# Sem semente: a sinuca é o único jogo do app sem sorteio nenhum. A mesa
 		# nasce sempre igual e a única entrada é a tacada.
@@ -431,6 +461,10 @@ func host_option(id: StringName = game_id) -> int:
 ## `static` porque quem lê é a cena da partida **e** o teste de regras, e o teste
 ## roda sem autoload. Pelo mesmo motivo elas não consultam nada deste arquivo.
 static func uno_seed_of(option: int) -> int:
+	return (option & 0x3FFFFFFF) | 1
+
+
+static func truco_seed_of(option: int) -> int:
 	return (option & 0x3FFFFFFF) | 1
 
 
@@ -453,7 +487,10 @@ func players_of(id: StringName = game_id) -> int:
 	var entry := entry_of(id)
 	var span: Array = entry.get("players_range", [])
 	if not span.is_empty() and table_size > 0:
-		return clampi(table_size, int(span[0]), int(span[1]))
+		var count := clampi(table_size, int(span[0]), int(span[1]))
+		# Uma mesa de outro jogo (um Uno de 3) não vira um tamanho que este não tem.
+		var choices: Array = entry.get("players_choices", [])
+		return count if choices.is_empty() or choices.has(count) else int(entry.get("players", 2))
 	return int(entry.get("players", 2))
 
 
@@ -461,6 +498,21 @@ func players_of(id: StringName = game_id) -> int:
 ## pergunta onde há o que responder.
 func players_range(id: StringName = game_id) -> Array:
 	return entry_of(id).get("players_range", [])
+
+
+## Os tamanhos de mesa que o menu oferece, em ordem. Quase sempre é o intervalo
+## inteiro; o truco declara só os que existem (2 e 4) em `players_choices`.
+func players_choices(id: StringName = game_id) -> Array:
+	var entry := entry_of(id)
+	var listed: Array = entry.get("players_choices", [])
+	if not listed.is_empty():
+		return listed
+	var span: Array = entry.get("players_range", [])
+	var counts := []
+	if not span.is_empty():
+		for count in range(int(span[0]), int(span[1]) + 1):
+			counts.append(count)
+	return counts
 
 
 ## O bot deste jogo tem níveis para escolher. Falso onde ele é uma heurística
@@ -714,6 +766,12 @@ func make_ruleset(id: StringName = game_id) -> Ruleset:
 			uno.seats = players_of(UNO)
 			uno.sevens = uno_sevens
 			return uno
+		TRUCO:
+			# A semente vem do `welcome` ou de um sorteio local; quem a preenche é
+			# `truco_match.gd`, como no Uno.
+			var truco := TrucoRules.new()
+			truco.seats = TrucoRules.clamp_seats(players_of(TRUCO))
+			return truco
 		MONOPOLY:
 			var monopoly := MonopolyRules.new()
 			monopoly.seats = players_of(MONOPOLY)

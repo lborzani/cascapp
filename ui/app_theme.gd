@@ -83,6 +83,7 @@ const GAME_COLORS := {
 	"battleship": Color("39c6ff"),
 	"ludo": Color("ffc229"),
 	"uno": Color("ff4d7d"),
+	"truco": Color("e0a96d"),
 	"monopoly": Color("2ed3b7"),
 	"pool": Color("59d36b"),
 	"bowling": Color("4f8bff"),

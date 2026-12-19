@@ -167,6 +167,11 @@ jobs:
           godot --headless --path . res://tests/uno_probe.tscn
           godot --headless --path . res://tests/uno_scene_probe.tscn
 
+      - name: Truco
+        run: |
+          godot --headless --path . res://tests/truco_probe.tscn
+          godot --headless --path . res://tests/truco_scene_probe.tscn
+
       # A sinuca é o único jogo do app com física, e é a suíte que mais se paga:
       # o que ela persegue não é o que uma tacada faz, é que a mesa **para**, que
       # as bolas ficam no pano, e que a mesma tacada dá a mesma mesa bit a bit —
@@ -204,6 +209,7 @@ jobs:
           godot --headless --path . --script res://tests/ludo_net_smoke.gd
           godot --headless --path . --script res://tests/ludo_bots_smoke.gd
           godot --headless --path . --script res://tests/uno_net_smoke.gd
+          godot --headless --path . --script res://tests/truco_net_smoke.gd
           godot --headless --path . --script res://tests/bowling_net_smoke.gd
           godot --headless --path . --script res://tests/monopoly_net_smoke.gd
 
@@ -273,6 +279,7 @@ jobs:
           godot --headless --path . --script res://tests/ludo_net_smoke.gd
           godot --headless --path . --script res://tests/ludo_bots_smoke.gd
           godot --headless --path . --script res://tests/uno_net_smoke.gd
+          godot --headless --path . --script res://tests/truco_net_smoke.gd
           godot --headless --path . --script res://tests/bowling_net_smoke.gd
           godot --headless --path . --script res://tests/monopoly_net_smoke.gd
           godot --headless --path . --script res://tests/rejoin_smoke.gd
