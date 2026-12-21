@@ -32,6 +32,10 @@ var _options := {}
 var _sent := 0
 var _bad_sender := 0
 var _kinds := {}
+## Por aparelho, os sinais recebidos: `[assento, id]`.
+var _signals := {}
+var _signal_sent_at := 0.0
+var _second_signal := true
 
 
 func _initialize() -> void:
@@ -64,6 +68,8 @@ func _spawn(index: int) -> Node:
 		_options[index] = link.option
 	)
 	link.move_received.connect(func(data: Dictionary): _apply(index, data))
+	_signals[index] = []
+	link.truco_signal_received.connect(func(seat: int, id: int): _signals[index].append([seat, id]))
 	_links.append(link)
 	return link
 
@@ -119,8 +125,15 @@ func _process(delta: float) -> bool:
 					return false
 			var game_over := _rules.winner(_states[0]) >= 0
 			if _sent >= MOVES or game_over:
-				_report()
-				return true
+				# Sinais: um de verdade, um bot falso (o 1 não dirige bots e não há
+				# bot) e um índice que não é número. Só o primeiro pode chegar.
+				_links[0].send_truco_signal(0)
+				_second_signal = _links[0].send_truco_signal(1)
+				_links[1]._send({"t": "sinal", "g": 2, "b": 3})
+				_links[2]._send({"t": "sinal", "g": "x"})
+				_signal_sent_at = _elapsed
+				_phase = 6
+				return false
 			var owner := TrucoRules.turn_of(_states[0])
 			var state: MatchState = _states[owner]
 			var move := _rules.best_move(state, _rules.generate_moves(state), 0.3)
@@ -129,6 +142,10 @@ func _process(delta: float) -> bool:
 			_rules.apply_move(state, move)
 			_links[owner].send_move({"p": move.path, "pr": 0}, ply)
 			_sent += 1
+		6:
+			if _elapsed - _signal_sent_at >= 1.5:
+				_report()
+				return true
 	return false
 
 
@@ -158,6 +175,10 @@ func _report() -> void:
 	for index in range(1, SEATS):
 		_check(_snapshot(_states[index]) == first, "o assento %d chegou à mesma partida (mãos, placar, vira, vez)" % index)
 	_check(_bad_sender == 0, "todo lance chegou carimbado com o assento da vez")
+	_check(_signals[0].is_empty(), "quem fez o sinal não o recebe de volta")
+	for index in range(1, SEATS):
+		_check(_signals[index] == [[0, 0]], "o assento %d recebeu só o sinal de verdade: %s" % [index, _signals[index]])
+	_check(not _second_signal, "o segundo sinal seguido espera")
 	_check(TrucoRules.hand_number(_states[0]) >= 1, "a partida passou de uma mão para outra")
 	for link in _links:
 		link.leave()

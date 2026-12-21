@@ -153,6 +153,15 @@ signal seat_swapped(seat: int)
 ## `{"seat", "kind", "id", "text"}` (ver `ChatLog`), e o histórico inteiro está
 ## em [member chat].
 signal chat_received(entry: Dictionary)
+## Um sinal do truco (ver `TrucoRules.SIGNALS`) que `seat` fez, por um índice
+## ainda não conferido: a tela confere e decide quem vê. Não vem para quem
+## mandou, nem para quem assiste.
+signal truco_signal_received(seat: int, id: int)
+
+## Espera entre dois sinais deste aparelho, e o intervalo mínimo aceito de um
+## mesmo assento ao receber. Sinal é um por mão; o teto só barra a enxurrada.
+const SIGNAL_COOLDOWN_MS := 1500
+const SIGNAL_GAP_MS := 1000
 
 const HOST_SIDE := Board.Side.WHITE
 
@@ -248,6 +257,9 @@ var _ready_seats := {}
 ## O chat desta sala. Um novo a cada saída ([method leave]); a revanche, que é a
 ## mesma sala, continua a conversa.
 var chat := ChatLog.new()
+var _last_signal := -SIGNAL_COOLDOWN_MS
+## Por assento, quando chegou o último sinal aceito.
+var _signal_at := {}
 
 
 ## Resolvido por caminho, e não pelo identificador do autoload `Pairing`: este
@@ -295,6 +307,8 @@ func leave() -> void:
 	queue_names = PackedStringArray()
 	queue_position = -1
 	chat = ChatLog.new()
+	_last_signal = -SIGNAL_COOLDOWN_MS
+	_signal_at = {}
 
 
 ## Uma reação, uma frase pronta ou um texto digitado, pelos índices de
@@ -337,6 +351,50 @@ func _say(body: Dictionary) -> bool:
 		_send(ChatLog.wire(entry))
 	chat_received.emit(entry)
 	return true
+
+
+## Um sinal do truco para a mesa. `bot_seat` é o bot em nome de quem este
+## aparelho fala, e só vale de quem dirige os bots. Falso quando nada saiu: sem
+## conexão, espectador ou ainda na espera do [constant SIGNAL_COOLDOWN_MS] (que
+## não vale para o bot, que faz um sinal por mão).
+func send_truco_signal(id: int, bot_seat := -1) -> bool:
+	if not connected or is_spectator:
+		return false
+	var message := {"t": "sinal", "g": id}
+	if bot_seat >= 0:
+		message["b"] = bot_seat
+	else:
+		var now := Time.get_ticks_msec()
+		if now - _last_signal < SIGNAL_COOLDOWN_MS:
+			return false
+		_last_signal = now
+	_send(message)
+	return true
+
+
+## O sinal que chegou, com o remetente de verdade: o `from` do servidor, ou o bot
+## em nome de quem o dono dos bots falou.
+func _take_signal(message: Dictionary, from_seat: int) -> void:
+	if is_spectator:
+		return
+	var id: Variant = message.get("g")
+	if typeof(id) != TYPE_INT and typeof(id) != TYPE_FLOAT:
+		return
+	var seat := from_seat
+	if message.has("b"):
+		var bot: Variant = message["b"]
+		if typeof(bot) != TYPE_INT and typeof(bot) != TYPE_FLOAT:
+			return
+		seat = int(bot)
+		if from_seat != bot_driver() or not bot_seats.has(seat):
+			return
+	if seat < 0 or seat == local_seat:
+		return
+	var now := Time.get_ticks_msec()
+	if _signal_at.has(seat) and now - int(_signal_at[seat]) < SIGNAL_GAP_MS:
+		return
+	_signal_at[seat] = now
+	truco_signal_received.emit(seat, int(id))
 
 
 ## `clocks` é `[brancas, pretas]` em segundos, ou vazio sem relógio.
@@ -683,6 +741,8 @@ func _handle_message(message: Dictionary, from_seat: int) -> void:
 			draw_message.emit(str(message.get("t")), int(message.get("n", -1)), from_seat)
 		"bye":
 			_drop_seat(from_seat)
+		"sinal":
+			_take_signal(message, from_seat)
 		"chat":
 			# Para todos, quem assiste inclusive; e de todos, a plateia inclusive.
 			var entry := chat.receive(from_seat, message, Time.get_ticks_msec())

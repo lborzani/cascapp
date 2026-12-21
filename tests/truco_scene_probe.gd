@@ -24,6 +24,7 @@ func _ready() -> void:
 	await _probe_opening(2)
 	await _probe_opening(4)
 	await _probe_bot_truco()
+	await _probe_signals()
 	await _probe_full_game(2)
 	await _probe_full_game(4)
 	Engine.time_scale = 1.0
@@ -87,6 +88,34 @@ func _probe_opening(seats: int) -> void:
 	_check(raise.visible and raise.text == "Truco!", "o botão de truco aparece")
 	_check(not scene._actions[TrucoRules.ACCEPT].visible, "aceitar não aparece sem pedido")
 	_check(not scene.get_node("%Overlay").visible, "sem painel de fim")
+	await _close(scene)
+
+
+## O botão de sinal só na mesa de quatro; o parceiro vê sempre, o adversário às vezes.
+func _probe_signals() -> void:
+	print("sinais:")
+	var duel := await _open(2)
+	_check(duel._signal_button == null, "mano a mano: sem botão de sinal")
+	await _close(duel)
+
+	var scene := await _open(4)
+	_check(scene._signal_button != null and scene._signal_button.visible, "duplas: o botão de sinal aparece")
+	_check(scene._signal_button.get_popup().item_count == TrucoRules.SIGNALS.size(), "e lista os seis sinais")
+	scene._send_signal(0)
+	_check(scene.shown_signals.back() == "😉 Zap", "quem manda vê o próprio sinal")
+	scene.shown_signals.clear()
+	scene._on_signal(2, 1)
+	_check(scene.shown_signals == ["🤨 Copas"], "o parceiro vê o sinal")
+	scene.shown_signals.clear()
+	scene._on_signal(2, 99)
+	scene._on_signal(2, -1)
+	_check(scene.shown_signals.is_empty(), "índice fora da lista não aparece")
+	scene._chance.seed = 7
+	for _try in 200:
+		scene._on_signal(1, 4)
+	var caught: int = scene.shown_signals.size()
+	_check(caught > 25 and caught < 80, "o adversário pega uns 25%% (%d de 200)" % caught)
+	_check(caught == 0 or scene.shown_signals[0] == "Pegou! 😬 Três", "e vê que pegou")
 	await _close(scene)
 
 

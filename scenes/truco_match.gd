@@ -42,6 +42,12 @@ var _bot_pending := false
 var _tags: Array[PlayerTag] = []
 var _actions := {}
 var _chance := RandomNumberGenerator.new()
+## O botão de sinal ao parceiro. Só existe na mesa de quatro, para quem joga.
+var _signal_button: Button = null
+## O que a tela mostrou de sinais, na ordem: a prova para os testes.
+var shown_signals: Array[String] = []
+## Quanto o sinal fica à vista sobre a etiqueta.
+const SIGNAL_TIME := 2.2
 
 @onready var _table: TrucoView = %Table
 @onready var _hand: TrucoHand = %Hand
@@ -83,6 +89,7 @@ func _ready() -> void:
 		Net.sync_received.connect(_apply_sync)
 		Net.names_changed.connect(_refresh)
 		Net.bots_changed.connect(_adopt_bot_seats)
+		Net.truco_signal_received.connect(_on_signal)
 		# Revanche é de dois; numa mesa de quatro, quem quer jogar de novo abre
 		# outra sala — a mesma decisão do Uno.
 		%AgainButton.visible = false
@@ -477,6 +484,69 @@ func _build_actions() -> void:
 				button.theme_type_variation = &"Button"
 		row.add_child(button)
 		_actions[kind] = button
+	if _rules.players() == 4 and not (Game.mode == Game.Mode.ONLINE and Net.is_spectator):
+		_build_signal_button(row)
+
+
+## O botão "Sinal" abre a lista dos seis. Um `MenuButton`, porque o menu nativo
+## já resolve posição, toque fora e fechamento.
+func _build_signal_button(row: HBoxContainer) -> void:
+	var button := MenuButton.new()
+	button.text = "Sinal"
+	button.custom_minimum_size = Vector2(92, 50)
+	button.focus_mode = Control.FOCUS_NONE
+	button.flat = false
+	button.theme_type_variation = &"Button"
+	var menu := button.get_popup()
+	for id in TrucoRules.SIGNALS.size():
+		menu.add_item("%s  %s" % TrucoRules.SIGNALS[id], id)
+	menu.id_pressed.connect(_send_signal)
+	row.add_child(button)
+	_signal_button = button
+
+
+func _send_signal(id: int) -> void:
+	if not TrucoRules.is_signal(id) or _abandoned or _rules.winner(_state) >= 0:
+		return
+	if Game.mode == Game.Mode.ONLINE and not Net.send_truco_signal(id):
+		return
+	Sound.play(Sound.Cue.TAP)
+	_pop_signal(Game.local_seat, "%s %s" % TrucoRules.SIGNALS[id])
+
+
+## Sinal de outro assento. O parceiro vê sempre; o adversário só se pegar
+## ([constant TrucoRules.SIGNAL_CATCH]), num sorteio deste aparelho.
+func _on_signal(seat: int, id: int) -> void:
+	if not TrucoRules.is_signal(id) or _rules.players() != 4 or seat < 0 or seat >= 4:
+		return
+	var text := "%s %s" % TrucoRules.SIGNALS[id]
+	if seat == (Game.local_seat + 2) % 4:
+		_pop_signal(seat, text)
+	elif not _is_local_team(seat) and _chance.randf() < TrucoRules.SIGNAL_CATCH:
+		_pop_signal(seat, "Pegou! %s" % text)
+
+
+## O sinal sobe da etiqueta de quem fez e some, como a reação do chat.
+func _pop_signal(seat: int, text: String) -> void:
+	shown_signals.append(text)
+	var spot := chat_spot(seat)
+	if not spot.has_area():
+		return
+	var label := Label.new()
+	label.text = text
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.add_theme_font_override("font", AppTheme.font(700))
+	label.add_theme_font_size_override("font_size", 22)
+	label.add_theme_constant_override("outline_size", 8)
+	label.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.75))
+	label.z_index = 85
+	add_child(label)
+	label.reset_size()
+	label.global_position = Vector2(spot.get_center().x - label.size.x * 0.5, spot.position.y - label.size.y)
+	var tween := label.create_tween()
+	tween.tween_property(label, "position:y", label.position.y - 24.0, SIGNAL_TIME).set_ease(Tween.EASE_OUT)
+	tween.parallel().tween_property(label, "modulate:a", 0.0, SIGNAL_TIME * 0.4).set_delay(SIGNAL_TIME * 0.6)
+	tween.tween_callback(label.queue_free)
 
 
 ## O botão de truco: a placa coral do "UNO!", porque é o grito do jogo.
@@ -496,6 +566,8 @@ func _refresh_actions() -> void:
 		button.visible = _can_act() and move != null
 		if button.visible:
 			button.text = _action_label(kind)
+	if _signal_button != null:
+		_signal_button.visible = not _abandoned and _rules.winner(_state) < 0
 
 
 func _action_label(kind: int) -> String:
