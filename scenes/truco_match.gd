@@ -48,6 +48,10 @@ var _signal_button: Button = null
 var shown_signals: Array[String] = []
 ## Quanto o sinal fica à vista sobre a etiqueta.
 const SIGNAL_TIME := 2.2
+var _heard_hand := -1
+var _heard_signals := {}
+## A última mão em que os bots já fizeram sinal.
+var _bots_signalled := -1
 
 @onready var _table: TrucoView = %Table
 @onready var _hand: TrucoHand = %Hand
@@ -316,7 +320,9 @@ func _run_bot() -> void:
 	if not _is_bot(seat) or not _drives_bots():
 		_bot_pending = false
 		return
-	var choice := _rules.best_move(_state, _rules.generate_moves(_state), _chance.randf())
+	var choice := _rules.best_move(
+		_state, _rules.generate_moves(_state), _chance.randf(), partner_signal(seat)
+	)
 	_bot_pending = false
 	if choice != null:
 		_play(choice)
@@ -429,6 +435,8 @@ func _refresh() -> void:
 	_refresh_actions()
 	_refresh_status()
 	_drain_incoming()
+	if not _busy:
+		_bots_signal()
 	if (
 		_is_bot(TrucoRules.turn_of(_state)) and _drives_bots() and not _bot_pending
 		and not _busy and not _link_down and not _abandoned
@@ -511,7 +519,46 @@ func _send_signal(id: int) -> void:
 	if Game.mode == Game.Mode.ONLINE and not Net.send_truco_signal(id):
 		return
 	Sound.play(Sound.Cue.TAP)
+	_heard()[Game.local_seat] = id
 	_pop_signal(Game.local_seat, "%s %s" % TrucoRules.SIGNALS[id])
+
+
+## Os sinais desta mão, por assento. Zera quando a mão muda.
+##
+## ponytail: a mão é a do estado local. Um sinal que chega enquanto este aparelho
+## ainda não aplicou o último lance da mão anterior cai na mão velha e se perde;
+## o sinal é feito no começo da mão, então a janela é curta.
+func _heard() -> Dictionary:
+	var hand := TrucoRules.hand_number(_state)
+	if hand != _heard_hand:
+		_heard_hand = hand
+		_heard_signals = {}
+	return _heard_signals
+
+
+## O sinal que o parceiro de `seat` fez nesta mão, ou `TrucoRules.NO_SIGNAL`.
+func partner_signal(seat: int) -> int:
+	if _rules.players() != 4:
+		return TrucoRules.NO_SIGNAL
+	return int(_heard().get((seat + 2) % 4, TrucoRules.NO_SIGNAL))
+
+
+## No começo de cada mão, cada bot faz o sinal honesto da mão dele. Só quem
+## dirige os bots manda; a tela daqui mostra pelo mesmo caminho de quem recebe.
+func _bots_signal() -> void:
+	if _rules.players() != 4 or _bot_seats.is_empty() or not _drives_bots():
+		return
+	if _abandoned or _link_down or _rules.winner(_state) >= 0:
+		return
+	var hand := TrucoRules.hand_number(_state)
+	if hand == _bots_signalled:
+		return
+	_bots_signalled = hand
+	for bot in _bot_seats:
+		var id := TrucoRules.signal_for(_state, bot)
+		if Game.mode == Game.Mode.ONLINE:
+			Net.send_truco_signal(id, bot)
+		_on_signal(bot, id)
 
 
 ## Sinal de outro assento. O parceiro vê sempre; o adversário só se pegar
@@ -519,6 +566,7 @@ func _send_signal(id: int) -> void:
 func _on_signal(seat: int, id: int) -> void:
 	if not TrucoRules.is_signal(id) or _rules.players() != 4 or seat < 0 or seat >= 4:
 		return
+	_heard()[seat] = id
 	var text := "%s %s" % TrucoRules.SIGNALS[id]
 	if seat == (Game.local_seat + 2) % 4:
 		_pop_signal(seat, text)
@@ -711,6 +759,8 @@ func _restart() -> void:
 	_state = _rules.initial_state()
 	_busy = false
 	_bot_pending = false
+	_bots_signalled = -1
+	_heard_hand = -1
 	_table.frozen = PackedInt32Array()
 	%Overlay.visible = false
 	_refresh()

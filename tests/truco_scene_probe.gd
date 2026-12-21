@@ -118,6 +118,32 @@ func _probe_signals() -> void:
 	_check(caught == 0 or scene.shown_signals[0] == "Pegou! 😬 Três", "e vê que pegou")
 	await _close(scene)
 
+	print("sinais do bot:")
+	Game.start_solo(Game.TRUCO)
+	Game.table_size = 4
+	scene = MATCH_SCENE.instantiate()
+	scene._chance.seed = 3
+	add_child(scene)
+	await get_tree().process_frame
+	var state: MatchState = scene._state
+	var honest := "%s %s" % TrucoRules.SIGNALS[TrucoRules.signal_for(state, 2)]
+	_check(scene.shown_signals.has(honest), "o bot parceiro faz o sinal da mão dele: %s" % honest)
+	var partner_count := 0
+	for text: String in scene.shown_signals:
+		if not text.begins_with("Pegou!"):
+			partner_count += 1
+	_check(partner_count == 1, "só o sinal do parceiro aparece sem ser pego")
+	_check(scene._heard().size() == 3, "os três bots fizeram sinal nesta mão")
+	var before: int = scene.shown_signals.size()
+	scene._refresh()
+	_check(scene.shown_signals.size() == before, "e não repetem na mesma mão")
+	scene._send_signal(0)
+	_check(scene.partner_signal(2) == 0, "o bot parceiro ouve o sinal do humano")
+	_check(scene.partner_signal(0) == TrucoRules.signal_for(state, 2), "e o humano tem o do bot")
+	scene._state.meta[TrucoRules.HAND_NO] = TrucoRules.hand_number(state) + 1
+	_check(scene.partner_signal(2) == TrucoRules.NO_SIGNAL, "na mão seguinte o sinal zera")
+	await _close(scene)
+
 
 ## O bot pede truco: a mão apaga, as respostas aparecem, e aceitar devolve a vez.
 func _probe_bot_truco() -> void:
