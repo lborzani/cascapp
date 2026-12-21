@@ -188,15 +188,25 @@ jobs:
           export CASCAPP_RELAY_SECRET=segredo-da-ci
           # O superusuário que o `shop_probe` usa para editar o catálogo como o painel admin.
           export CASCAPP_PB_SUPERUSER=probe@ci.test:senha-da-ci-123
-          /tmp/pb/pocketbase superuser upsert probe@ci.test senha-da-ci-123 --dir /tmp/pb/data
-          /tmp/pb/pocketbase serve --http 127.0.0.1:18091 --dir /tmp/pb/data --migrationsDir pocketbase/pb_migrations --hooksDir pocketbase/pb_hooks > pb.log 2>&1 &
-          timeout 30 bash -c 'until curl -sf 127.0.0.1:18091/api/health >/dev/null; do sleep 0.5; done'
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/account_probe.tscn
+          # Cada suíte com um servidor, um banco e um `user://` novos. Com um só para
+          # todas, o limite de contas por minuto que as primeiras gastavam deixava o
+          # `gifts_probe` parado meio minuto esperando a janela andar.
+          suite() {
+            dir=$(mktemp -d)
+            /tmp/pb/pocketbase superuser upsert probe@ci.test senha-da-ci-123 --dir "$dir/pb"
+            /tmp/pb/pocketbase serve --http 127.0.0.1:18091 --dir "$dir/pb" --migrationsDir pocketbase/pb_migrations --hooksDir pocketbase/pb_hooks >> pb.log 2>&1 &
+            servidor=$!
+            timeout 30 bash -c 'until curl -sf 127.0.0.1:18091/api/health >/dev/null; do sleep 0.5; done'
+            XDG_DATA_HOME="$dir" CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . "res://tests/$1.tscn"
+            kill "$servidor"
+            wait "$servidor" || true
+          }
           node --test pocketbase/eventos.test.js pocketbase/loja.test.js pocketbase/missoes.test.js pocketbase/presentes.test.js pocketbase/report.test.js
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/shop_probe.tscn
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/missions_probe.tscn
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/gifts_probe.tscn
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/games_probe.tscn
+          suite account_probe
+          suite shop_probe
+          suite missions_probe
+          suite gifts_probe
+          suite games_probe
 
   rede:
     name: Partidas em rede (Godot headless)
