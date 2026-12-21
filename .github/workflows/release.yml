@@ -48,13 +48,7 @@ jobs:
           version: ${{ env.GODOT_VERSION }}
 
       - name: Importar e conferir os scripts
-        run: |
-          godot --headless --path . --import 2>&1 | tee import.log
-          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" import.log; then
-            echo "::error::erro de script durante a importação"
-            grep -E "SCRIPT ERROR|Parse Error|Failed to load script" import.log
-            exit 1
-          fi
+        uses: ./.github/actions/importar
 
       # As mesmas suítes do CI, menos as de rede: aqui elas exigiriam subir o
       # relay para provar de novo o que a esteira de CI já provou naquele commit.
