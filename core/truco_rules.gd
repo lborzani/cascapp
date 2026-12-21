@@ -687,6 +687,55 @@ func outcome(state: MatchState) -> Outcome:
 	return Outcome.WHITE_WINS if team == 0 else Outcome.BLACK_WINS
 
 
+# --- sinais -------------------------------------------------------------------
+
+
+## Os sinais que um jogador faz ao parceiro, na mesa de quatro: `[emoji, nome]`.
+## Viajam pelo índice, então a lista só cresce no fim. Os quatro primeiros são as
+## manilhas, da mais forte à mais fraca (o índice é `PAUS - naipe`).
+const SIGNALS := [
+	["😉", "Zap"],
+	["🤨", "Copas"],
+	["😏", "Espadilha"],
+	["😛", "Pica-fumo"],
+	["😬", "Três"],
+	["😐", "Nada"],
+]
+const SIGNAL_THREE := 4
+const SIGNAL_NOTHING := 5
+## Sem sinal do parceiro nesta mão.
+const NO_SIGNAL := -1
+## Chance de um adversário pegar o sinal que não era para ele.
+const SIGNAL_CATCH := 0.25
+
+
+## O sinal honesto da mão de `seat`: a manilha mais forte dela, senão um três,
+## senão nada.
+static func signal_for(state: MatchState, seat: int) -> int:
+	var manilha := manilha_of(state)
+	var best_suit := -1
+	var three := false
+	for card_code in hand_of(state, seat):
+		if rank_of(card_code) == manilha:
+			best_suit = maxi(best_suit, suit_of(card_code))
+		elif RANKS[rank_of(card_code)] == "3":
+			three = true
+	if best_suit >= 0:
+		return Suit.PAUS - best_suit
+	return SIGNAL_THREE if three else SIGNAL_NOTHING
+
+
+static func is_signal(id: int) -> bool:
+	return id >= 0 and id < SIGNALS.size()
+
+
+## Quanto o sinal do parceiro vale para o bot: o peso da carta que ele anuncia.
+static func signal_weight(id: int) -> float:
+	if id >= 0 and id < SIGNAL_THREE:
+		return 3.0 + (Suit.PAUS - id) * 0.5
+	return 2.2 if id == SIGNAL_THREE else 0.0
+
+
 # --- bot ----------------------------------------------------------------------
 
 
@@ -738,7 +787,7 @@ static func hand_power(state: MatchState, seat: int) -> float:
 ## blefe e a hesitação: o bot não pode ser previsível a ponto de "pediu truco =
 ## tem manilha". Em rede só o aparelho que dirige os bots sorteia, e o que viaja é
 ## o lance — então o sorteio fora do estado não diverge ninguém.
-func best_move(state: MatchState, moves: Array[Move], chance := 0.5) -> Move:
+func best_move(state: MatchState, moves: Array[Move], chance := 0.5, partner_signal := NO_SIGNAL) -> Move:
 	if moves.is_empty():
 		return null
 	var seat := turn_of(state)
@@ -754,8 +803,12 @@ func best_move(state: MatchState, moves: Array[Move], chance := 0.5) -> Move:
 			return _find(moves, ELEVEN_PLAY if power >= 4.2 else ELEVEN_RUN)
 		return _find(moves, ELEVEN_PLAY if power >= 3.0 else ELEVEN_RUN)
 
+	# O sinal do parceiro conta como a carta que ele anunciou, com o desconto de
+	# quem não viu a mão (o mesmo 0,8 da mão de onze).
+	var told := signal_weight(partner_signal) * 0.8 if seats_of(state) == 4 else 0.0
+
 	if phase == Phase.RAISE:
-		var power := hand_power(state, seat) + (chance - 0.5)
+		var power := hand_power(state, seat) + told + (chance - 0.5)
 		var asked := float(proposed_of(state))
 		# Quanto mais a mão vale, mais mão é preciso para aceitar — e muito mais para
 		# aumentar: um bot que sobe a aposta com qualquer coisa leva toda mão ao doze.
@@ -768,7 +821,7 @@ func best_move(state: MatchState, moves: Array[Move], chance := 0.5) -> Move:
 	# Pedir antes de jogar: com mão boa, ou num blefe raro.
 	var raise := _find(moves, RAISE)
 	if raise != null:
-		var power := hand_power(state, seat)
+		var power := hand_power(state, seat) + told
 		var behind := score_of(state, 1 - team_of(seat)) - score_of(state, team_of(seat))
 		var bold := 4.3 + float(value_of(state)) * 0.3 - clampf(behind * 0.08, 0.0, 0.6)
 		if power >= bold and chance < 0.75:

@@ -26,6 +26,7 @@ func _ready() -> void:
 	_probe_round()
 	_probe_truco()
 	_probe_counter_raise()
+	_probe_signals()
 	_probe_eleven()
 	_probe_iron_hand()
 	_probe_clone_isolation()
@@ -225,6 +226,54 @@ func _probe_truco() -> void:
 	_check(C.score_of(state, team) == 3, "correu do seis: quem pediu leva os três que valia")
 	_check(C.hand_number(state) == hands + 1, "e a mão seguinte começa")
 	_check(C.last_hand(state)[2] == C.End.RAN, "o resumo diz que correram")
+
+
+func _probe_signals() -> void:
+	print("sinais:")
+	var C := TrucoRules
+	# Vira 7 de ouros: a manilha é a dama (índice 4).
+	var vira := C.card(0, 3)
+	var rig := _rig(4, [
+		[C.card(0, 9), C.card(0, 8), C.card(0, 7)],   # 3 de ouros, sem manilha
+		[C.card(1, 6), C.card(1, 3), C.card(1, 1)],   # nada
+		[C.card(0, 4), C.card(2, 0), C.card(2, 2)],   # pica-fumo
+		[C.card(3, 4), C.card(2, 4), C.card(3, 0)],   # zap e copas
+	], vira, 0)
+	var rules: TrucoRules = rig["rules"]
+	var state: MatchState = rig["state"]
+	_check(C.signal_for(state, 3) == 0, "zap e copas na mão: o sinal é o zap")
+	_check(C.signal_for(state, 2) == 3, "só o pica-fumo: o sinal é o pica-fumo")
+	_check(C.signal_for(state, 0) == C.SIGNAL_THREE, "sem manilha e com um 3: o sinal é o três")
+	_check(C.signal_for(state, 1) == C.SIGNAL_NOTHING, "mão fraca: o sinal é nada")
+	_check(C.SIGNALS[0][1] == "Zap" and C.SIGNALS.size() == 6, "seis sinais, o zap primeiro")
+	_check(not C.is_signal(-1) and not C.is_signal(6) and C.is_signal(5), "índice fora da lista não é sinal")
+
+	var three_vira := _rig(4, [
+		[C.card(3, 9), C.card(0, 0), C.card(0, 1)],
+		[C.card(1, 0), C.card(1, 1), C.card(1, 2)],
+		[C.card(2, 0), C.card(2, 1), C.card(2, 2)],
+		[C.card(3, 0), C.card(3, 1), C.card(3, 2)],
+	], C.card(0, 8), 0)
+	_check(C.signal_for(three_vira["state"], 0) == 0, "vira 2: o 3 de paus é o zap, não o três")
+
+	# O time 0 pede truco e o assento 1, de mão fraca, responde. O parceiro dele é o 3.
+	rules.apply_move(state, _find(rules, state, C.RAISE))
+	var moves := rules.generate_moves(state)
+	var plain := rules.best_move(state, moves, 0.5)
+	_check(C.kind_of(plain) == C.RUN, "mão fraca, sem sinal: corre")
+	_check(C.kind_of(rules.best_move(state, moves, 0.5, C.NO_SIGNAL)) == C.RUN, "sem sinal é o mesmo que hoje")
+	_check(C.kind_of(rules.best_move(state, moves, 0.5, 0)) == C.ACCEPT, "mão fraca, parceiro com zap: aceita")
+	_check(C.kind_of(rules.best_move(state, moves, 0.5, C.SIGNAL_NOTHING)) == C.RUN, "parceiro sem nada: corre")
+
+	var duel := _rig(2, [
+		[C.card(0, 9), C.card(0, 8), C.card(0, 7)],
+		[C.card(1, 6), C.card(1, 3), C.card(1, 1)],
+	], vira, 0)
+	var duel_rules: TrucoRules = duel["rules"]
+	var duel_state: MatchState = duel["state"]
+	duel_rules.apply_move(duel_state, _find(duel_rules, duel_state, C.RAISE))
+	var duel_moves := duel_rules.generate_moves(duel_state)
+	_check(C.kind_of(duel_rules.best_move(duel_state, duel_moves, 0.5, 0)) == C.RUN, "mano a mano: sinal não conta")
 
 
 func _probe_counter_raise() -> void:
