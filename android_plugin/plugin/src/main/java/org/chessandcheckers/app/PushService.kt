@@ -56,6 +56,8 @@ class PushService : FirebaseMessagingService() {
         const val PREFS = "cascapp_push"
         const val KEY_TOKEN = "token"
         const val EXTRA_CHAT = "org.chessandcheckers.app.CHAT"
+        /** O violeta do logo (`AppTheme.GAME_COLORS`), no círculo atrás do ícone das notificações. */
+        const val COLOR = 0xFF9B7BFF.toInt()
         private const val CHANNEL = "friend-messages"
         private const val CHANNEL_ONLINE = "friends-online"
 
@@ -90,7 +92,14 @@ class PushService : FirebaseMessagingService() {
                 @Suppress("DEPRECATION")
                 Notification.Builder(context)
             }
-            builder.setSmallIcon(Icon.createWithResource(context, R.drawable.cascapp_message))
+            // Sem amigo é aviso do próprio app (evento, presente do cascapp).
+            val icon = when {
+                online -> R.drawable.cascapp_online
+                friend.isEmpty() -> R.drawable.cascapp_notice
+                else -> R.drawable.cascapp_message
+            }
+            builder.setSmallIcon(Icon.createWithResource(context, icon))
+                .setColor(COLOR)
                 .setContentTitle(title)
                 .setContentText(body)
                 .setContentIntent(open)

@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ícone pequeno dos avisos do próprio app (evento, presente do cascapp): o C e
+     a bola do logo. Em branco (o Android pinta os ícones da barra de status). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M17.09,19.21A9.7,9.7 0 1,1 17.09,4.79A2.1,2.1 0 0,1 14.28,7.91A5.5,5.5 0 1,0 14.28,16.09A2.1,2.1 0 0,1 17.09,19.21zM16,12a3.4,3.4 0 1,0 6.8,0a3.4,3.4 0 1,0 -6.8,0z" />
+</vector>

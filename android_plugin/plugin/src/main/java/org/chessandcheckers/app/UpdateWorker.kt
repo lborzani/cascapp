@@ -128,6 +128,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
             }
             val icon = Icon.createWithResource(context, R.drawable.cascapp_update)
             builder.setSmallIcon(icon)
+                .setColor(PushService.COLOR)
                 .setContentTitle("Versão $version disponível")
                 .setContentText("Toque para atualizar: o app baixa e abre na versão nova.")
                 .setContentIntent(open)
