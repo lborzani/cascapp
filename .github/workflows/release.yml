@@ -48,13 +48,7 @@ jobs:
           version: ${{ env.GODOT_VERSION }}
 
       - name: Importar e conferir os scripts
-        run: |
-          godot --headless --path . --import 2>&1 | tee import.log
-          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" import.log; then
-            echo "::error::erro de script durante a importação"
-            grep -E "SCRIPT ERROR|Parse Error|Failed to load script" import.log
-            exit 1
-          fi
+        uses: ./.github/actions/importar
 
       # As mesmas suítes do CI, menos as de rede: aqui elas exigiriam subir o
       # relay para provar de novo o que a esteira de CI já provou naquele commit.
@@ -103,44 +97,15 @@ jobs:
           fi
           echo "version=$preset" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-          # Wrapper e dependências do Gradle: o plugin e o export do Godot
-          # baixavam tudo do zero a cada release.
-          cache: gradle
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006"
-
       - name: Instalar o Godot
         uses: ./.github/actions/godot
         with:
           version: ${{ env.GODOT_VERSION }}
 
-      # O `.aar` só muda quando muda `android_plugin/` (o Stockfish e a versão
-      # do NDK moram em `build_stockfish.sh`, lá dentro): a chave é o hash da pasta.
-      - name: Cache do plugin Android
-        id: plugin
-        uses: actions/cache@v5
+      - name: Preparar o Android
+        uses: ./.github/actions/android
         with:
-          path: android_plugin/plugin/build/outputs/aar/ChessAndCheckersPlugins.release.aar
-          key: plugin-aar-${{ hashFiles('android_plugin/**') }}
-
-      - name: Construir o plugin Android
-        if: steps.plugin.outputs.cache-hit != 'true'
-        run: |
-          chmod +x ./gradlew
-          ./build_stockfish.sh
-          ./gradlew :plugin:assembleRelease --no-daemon
-        working-directory: android_plugin
-
-      - name: Pôr o plugin no projeto
-        run: |
-          cp plugin/build/outputs/aar/ChessAndCheckersPlugins.release.aar ../android/plugins/
-        working-directory: android_plugin
+          godot-version: ${{ env.GODOT_VERSION }}
 
       # Fora da área de trabalho de propósito: em `$RUNNER_TEMP` o arquivo não
       # tem como entrar num artefato, num `git add -A` ou num cache. E `600`
@@ -156,18 +121,6 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.jks"
           chmod 600 "$RUNNER_TEMP/release.jks"
-
-      - name: Apontar o SDK do Android para o Godot
-        run: |
-          minor=$(echo "$GODOT_VERSION" | cut -d. -f1,2)
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-$minor.tres <<TRES
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          TRES
 
       - name: Importar
         run: godot --headless --path . --import

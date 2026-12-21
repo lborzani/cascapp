@@ -1,0 +1,73 @@
+name: Preparar o Android
+description: JDK, SDK e o plugin Android do projeto, prontos para o Godot exportar.
+
+# Uma ação só para o APK de depuração e o assinado, e não por elegância: os dois
+# precisam da **mesma chave** de cache. O cache gravado por uma tag só é lido
+# por ela mesma, e cada release recompilava tudo; o que qualquer tag ou branch lê
+# é o da `main`, e quem o grava é a esteira de CI.
+
+inputs:
+  godot-version:
+    description: "Versão do Godot como aparece no lançamento, por exemplo 4.7.1-stable."
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # O Godot chama o Gradle, que precisa de um JDK 17 — o mesmo da build do
+    # plugin logo abaixo, para os dois não compilarem contra bibliotecas
+    # diferentes. O cache guarda o wrapper e as dependências do Gradle.
+    - uses: actions/setup-java@v5
+      with:
+        distribution: temurin
+        java-version: 17
+        cache: gradle
+
+    # O `.aar` é saída de build e não está versionado; o `.gdap` ao lado dele
+    # está, porque é configuração. Ele só muda quando muda `android_plugin/` (o
+    # Stockfish e a versão do NDK moram em `build_stockfish.sh`, lá dentro): a
+    # chave é o hash da pasta, e qualquer mudança no Kotlin recompila.
+    - name: Cache do plugin Android
+      id: plugin
+      uses: actions/cache@v5
+      with:
+        path: android_plugin/plugin/build/outputs/aar/ChessAndCheckersPlugins.release.aar
+        key: plugin-aar-${{ hashFiles('android_plugin/**') }}
+
+    # O NDK só serve para compilar o Stockfish do plugin.
+    - uses: android-actions/setup-android@v3
+      with:
+        packages: "platform-tools platforms;android-35 build-tools;35.0.0${{ steps.plugin.outputs.cache-hit != 'true' && ' ndk;27.1.12297006' || '' }}"
+
+    - name: Construir o plugin Android
+      if: steps.plugin.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: android_plugin
+      run: |
+        chmod +x ./gradlew
+        ./build_stockfish.sh
+        ./gradlew :plugin:assembleRelease --no-daemon
+
+    - name: Pôr o plugin no projeto
+      shell: bash
+      run: cp android_plugin/plugin/build/outputs/aar/ChessAndCheckersPlugins.release.aar android/plugins/
+
+    # O Godot procura o SDK nos ajustes do **editor**, que numa máquina de CI
+    # não existem. O arquivo é escrito à mão com os dois caminhos, que é mais
+    # curto que abrir o editor para clicar neles.
+    #
+    # O nome do arquivo carrega a versão **menor** do Godot — `4.7.1-stable`
+    # grava em `editor_settings-4.7.tres`. Com outro nome o Godot não reclama:
+    # ele cria o dele, vazio, e a exportação falha dizendo que não achou o SDK.
+    - name: Apontar o SDK do Android para o Godot
+      shell: bash
+      run: |
+        minor=$(echo "${{ inputs.godot-version }}" | cut -d. -f1,2)
+        mkdir -p ~/.config/godot
+        cat > ~/.config/godot/editor_settings-$minor.tres <<TRES
+        [gd_resource type="EditorSettings" format=3]
+
+        [resource]
+        export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+        export/android/java_sdk_path = "$JAVA_HOME"
+        TRES

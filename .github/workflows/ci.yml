@@ -2,11 +2,11 @@ name: CI
 
 # O que roda a cada empurrão e a cada proposta de junção.
 #
-# Quatro tarefas, na ordem em que o erro costuma aparecer: o relay e o canal UDP têm suíte
-# própria e são os mais rápidos; os testes do jogo abrem as cenas de verdade
-# com os autoloads de verdade; e o APK só é montado depois que todos passaram,
-# porque exportar código quebrado é gastar dez minutos para produzir um pacote
-# que ninguém deveria instalar.
+# Tudo em paralelo: o relay e o canal UDP têm suíte própria; os testes do jogo
+# abrem as cenas de verdade com os autoloads de verdade, em três tarefas; e o APK
+# de depuração é montado sem esperar por eles. Um APK de commit vermelho pode
+# existir, e por isso o que vale para instalar é a esteira inteira verde. Quem
+# publica é `release.yml`, e lá a publicação espera os testes.
 #
 # A versão do Godot está escrita **uma vez**, aqui. Ela tem de ser a mesma do
 # `config/features` no `project.godot` — uma máquina de CI com outra versão
@@ -76,69 +76,25 @@ jobs:
 
       - run: docker build -t cascapp-live .
 
-  jogo:
-    name: Testes do jogo (Godot headless)
+  # As suítes do jogo em três tarefas paralelas. Cada uma repete ~30 s de preparo
+  # (Godot e importação); em série, a fila inteira passava de cinco minutos.
+  telas:
+    name: Regras e telas (Godot headless)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
-
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: relay/package-lock.json
 
       - name: Instalar o Godot
         uses: ./.github/actions/godot
         with:
           version: ${{ env.GODOT_VERSION }}
 
-      # A importação é o primeiro teste, e não uma preparação para ele: é aqui
-      # que um erro de sintaxe aparece. Sem esta verificação o erro não falha
-      # nada — a cena simplesmente não carrega, o processo não termina, e o
-      # trabalho morre no tempo limite meia hora depois.
       - name: Importar e conferir os scripts
-        run: |
-          godot --headless --path . --import 2>&1 | tee import.log
-          if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" import.log; then
-            echo "::error::erro de script durante a importação"
-            grep -E "SCRIPT ERROR|Parse Error|Failed to load script" import.log
-            exit 1
-          fi
+        uses: ./.github/actions/importar
 
       - name: Regras (perft, damas, QR, prefs)
         run: godot --headless --path . --script res://tests/test_runner.gd
-
-      # O mesmo motor do APK: Stockfish 15.1 sem a rede embutida, com a
-      # avaliação clássica (`android_plugin/build_stockfish.sh`). O do apt é
-      # outra versão, com rede, e não pegaria o app esquecendo o `Use NNUE`.
-      - name: Stockfish (UCI)
-        run: |
-          curl -fsSL https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_15.1.tar.gz | tar xz -C /tmp
-          make -C /tmp/Stockfish-sf_15.1/src -j"$(nproc)" build ARCH=x86-64-modern EXTRACXXFLAGS=-DNNUE_EMBEDDING_OFF > /tmp/sf-build.log 2>&1 || { tail -30 /tmp/sf-build.log; exit 1; }
-          STOCKFISH=/tmp/Stockfish-sf_15.1/src/stockfish godot --headless --path . --script res://tests/stockfish_probe.gd
-
-      # A conta anônima e a loja contra um PocketBase de verdade, na mesma versão
-      # do servidor (lida do Dockerfile) e com as mesmas migrations. Fora daqui o
-      # `Account` não liga: sem `CASCAPP_PB_URL`, nenhuma suíte cria conta.
-      - name: Contas (PocketBase)
-        run: |
-          pb=$(grep -oP '(?<=^ARG PB_VERSION=).+' pocketbase/Dockerfile)
-          wget -q "https://github.com/pocketbase/pocketbase/releases/download/v${pb}/pocketbase_${pb}_linux_amd64.zip" -O /tmp/pb.zip
-          unzip -q /tmp/pb.zip pocketbase -d /tmp/pb
-          export CASCAPP_RELAY_SECRET=segredo-da-ci
-          # O superusuário que o `shop_probe` usa para editar o catálogo como o painel admin.
-          export CASCAPP_PB_SUPERUSER=probe@ci.test:senha-da-ci-123
-          /tmp/pb/pocketbase superuser upsert probe@ci.test senha-da-ci-123 --dir /tmp/pb/data
-          /tmp/pb/pocketbase serve --http 127.0.0.1:18091 --dir /tmp/pb/data --migrationsDir pocketbase/pb_migrations --hooksDir pocketbase/pb_hooks > pb.log 2>&1 &
-          timeout 30 bash -c 'until curl -sf 127.0.0.1:18091/api/health >/dev/null; do sleep 0.5; done'
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/account_probe.tscn
-          node --test pocketbase/eventos.test.js pocketbase/loja.test.js pocketbase/missoes.test.js pocketbase/presentes.test.js pocketbase/report.test.js
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/shop_probe.tscn
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/missions_probe.tscn
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/gifts_probe.tscn
-          CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . res://tests/games_probe.tscn
 
       # Tema e componentes base: fontes embarcadas com os acentos do português,
       # contraste dos pares de texto, as variações que as telas pedem, e a
@@ -192,6 +148,86 @@ jobs:
       # Som: barramentos e música só no cardápio.
       - name: Som
         run: godot --headless --fixed-fps 60 --path . res://tests/sound_probe.tscn
+
+  contas:
+    name: Contas e Stockfish (Godot headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Instalar o Godot
+        uses: ./.github/actions/godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+
+      - name: Importar e conferir os scripts
+        uses: ./.github/actions/importar
+
+      # O mesmo motor do APK: Stockfish 15.1 sem a rede embutida, com a
+      # avaliação clássica (`android_plugin/build_stockfish.sh`). O do apt é
+      # outra versão, com rede, e não pegaria o app esquecendo o `Use NNUE`.
+      - name: Stockfish (UCI)
+        run: |
+          curl -fsSL https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_15.1.tar.gz | tar xz -C /tmp
+          make -C /tmp/Stockfish-sf_15.1/src -j"$(nproc)" build ARCH=x86-64-modern EXTRACXXFLAGS=-DNNUE_EMBEDDING_OFF > /tmp/sf-build.log 2>&1 || { tail -30 /tmp/sf-build.log; exit 1; }
+          STOCKFISH=/tmp/Stockfish-sf_15.1/src/stockfish godot --headless --path . --script res://tests/stockfish_probe.gd
+
+      # A conta anônima e a loja contra um PocketBase de verdade, na mesma versão
+      # do servidor (lida do Dockerfile) e com as mesmas migrations. Fora daqui o
+      # `Account` não liga: sem `CASCAPP_PB_URL`, nenhuma suíte cria conta.
+      - name: Contas (PocketBase)
+        run: |
+          pb=$(grep -oP '(?<=^ARG PB_VERSION=).+' pocketbase/Dockerfile)
+          wget -q "https://github.com/pocketbase/pocketbase/releases/download/v${pb}/pocketbase_${pb}_linux_amd64.zip" -O /tmp/pb.zip
+          unzip -q /tmp/pb.zip pocketbase -d /tmp/pb
+          export CASCAPP_RELAY_SECRET=segredo-da-ci
+          # O superusuário que o `shop_probe` usa para editar o catálogo como o painel admin.
+          export CASCAPP_PB_SUPERUSER=probe@ci.test:senha-da-ci-123
+          # Cada suíte com um servidor, um banco e um `user://` novos. Com um só para
+          # todas, o limite de contas por minuto que as primeiras gastavam deixava o
+          # `gifts_probe` parado meio minuto esperando a janela andar.
+          suite() {
+            dir=$(mktemp -d)
+            /tmp/pb/pocketbase superuser upsert probe@ci.test senha-da-ci-123 --dir "$dir/pb"
+            /tmp/pb/pocketbase serve --http 127.0.0.1:18091 --dir "$dir/pb" --migrationsDir pocketbase/pb_migrations --hooksDir pocketbase/pb_hooks >> pb.log 2>&1 &
+            servidor=$!
+            timeout 30 bash -c 'until curl -sf 127.0.0.1:18091/api/health >/dev/null; do sleep 0.5; done'
+            XDG_DATA_HOME="$dir" CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . "res://tests/$1.tscn"
+            kill "$servidor"
+            wait "$servidor" || true
+          }
+          node --test pocketbase/eventos.test.js pocketbase/loja.test.js pocketbase/missoes.test.js pocketbase/presentes.test.js pocketbase/report.test.js
+          suite account_probe
+          suite shop_probe
+          suite missions_probe
+          suite gifts_probe
+          suite games_probe
+
+  rede:
+    name: Partidas em rede (Godot headless)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: relay/package-lock.json
+
+      - name: Instalar o Godot
+        uses: ./.github/actions/godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+
+      - name: Importar e conferir os scripts
+        uses: ./.github/actions/importar
 
       # A partida sem internet, pelo Bluetooth falso (`tests/fake_ble.gd`). Com
       # `ble://` as mesmas suítes do relay rodam contra o relay em miniatura que o
@@ -287,59 +323,20 @@ jobs:
 
   apk:
     name: APK de depuração
-    needs: [relay, live, jogo]
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
-
-      # O Godot chama o Gradle, que precisa de um JDK 17 — o mesmo da build do
-      # plugin logo abaixo, para os dois não compilarem contra bibliotecas
-      # diferentes.
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006"
 
       - name: Instalar o Godot
         uses: ./.github/actions/godot
         with:
           version: ${{ env.GODOT_VERSION }}
 
-      # O `.aar` é saída de build e não está versionado; o `.gdap` ao lado dele
-      # está, porque é configuração. Reconstruir aqui é o que garante que o
-      # Kotlin do plugin ainda compila — um plugin quebrado só apareceria no
-      # aparelho, na primeira vez que alguém apontasse a câmera para um QR.
-      - name: Construir o plugin Android
-        run: |
-          chmod +x ./gradlew
-          ./build_stockfish.sh
-          ./gradlew :plugin:assembleRelease --no-daemon
-          cp plugin/build/outputs/aar/ChessAndCheckersPlugins.release.aar ../android/plugins/
-        working-directory: android_plugin
-
-      # O Godot procura o SDK nos ajustes do **editor**, que numa máquina de CI
-      # não existem. O arquivo é escrito à mão com os dois caminhos, que é mais
-      # curto que abrir o editor para clicar neles.
-      #
-      # O nome do arquivo carrega a versão **menor** do Godot — `4.7.1-stable`
-      # grava em `editor_settings-4.7.tres`. Com outro nome o Godot não reclama:
-      # ele cria o dele, vazio, e a exportação falha dizendo que não achou o SDK.
-      - name: Apontar o SDK do Android para o Godot
-        run: |
-          minor=$(echo "$GODOT_VERSION" | cut -d. -f1,2)
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-$minor.tres <<TRES
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          TRES
+      - name: Preparar o Android
+        uses: ./.github/actions/android
+        with:
+          godot-version: ${{ env.GODOT_VERSION }}
 
       - name: Importar
         run: godot --headless --path . --import

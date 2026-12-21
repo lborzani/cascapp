@@ -1,0 +1,19 @@
+name: Importar e conferir os scripts
+description: Importa o projeto no Godot e falha se algum script tiver erro.
+
+# A importação é o primeiro teste, e não uma preparação para ele: é aqui que um
+# erro de sintaxe aparece. Sem esta verificação o erro não falha nada — a cena
+# simplesmente não carrega, o processo não termina, e o trabalho morre no tempo
+# limite meia hora depois.
+
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        godot --headless --path . --import 2>&1 | tee import.log
+        if grep -qE "SCRIPT ERROR|Parse Error|Failed to load script" import.log; then
+          echo "::error::erro de script durante a importação"
+          grep -E "SCRIPT ERROR|Parse Error|Failed to load script" import.log
+          exit 1
+        fi
