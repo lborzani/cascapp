@@ -58,6 +58,8 @@ class PushService : FirebaseMessagingService() {
         const val EXTRA_CHAT = "org.chessandcheckers.app.CHAT"
         /** O violeta do logo (`AppTheme.GAME_COLORS`), no círculo atrás do ícone das notificações. */
         const val COLOR = 0xFF9B7BFF.toInt()
+        private const val GROUP = "cascapp"
+        private const val SUMMARY_ID = 0xC46
         private const val CHANNEL = "friend-messages"
         private const val CHANNEL_ONLINE = "friends-online"
 
@@ -105,7 +107,42 @@ class PushService : FirebaseMessagingService() {
                 .setContentIntent(open)
                 .setAutoCancel(true)
             // Uma notificação por amigo: a nova substitui a anterior dele.
-            manager.notify(id, builder.build())
+            post(context, manager, id, builder)
         }
+
+        /**
+         * Mostra a notificação no grupo do app. Da segunda em diante vai junto o
+         * resumo do grupo, com o ícone do cascapp: sem ele, o Android agrupa por
+         * conta própria e, com ícones diferentes, põe um genérico.
+         */
+        fun post(context: Context, manager: NotificationManager, id: Int, builder: Notification.Builder) {
+            val child = builder.setGroup(GROUP).build()
+            manager.notify(id, child)
+            if (!othersInGroup(manager, id)) return
+            val summary = if (Build.VERSION.SDK_INT >= 26) {
+                Notification.Builder(context, child.channelId)
+                    .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            } else {
+                @Suppress("DEPRECATION")
+                Notification.Builder(context)
+            }
+            summary.setSmallIcon(Icon.createWithResource(context, R.drawable.cascapp_notice))
+                .setColor(COLOR)
+                .setGroup(GROUP)
+                .setGroupSummary(true)
+                .setAutoCancel(true)
+            manager.notify(SUMMARY_ID, summary.build())
+        }
+
+        /** Tira a notificação `id` e, se era a última do grupo, o resumo também. */
+        fun cancel(manager: NotificationManager, id: Int) {
+            manager.cancel(id)
+            if (!othersInGroup(manager, id)) manager.cancel(SUMMARY_ID)
+        }
+
+        // Sem contar `id`: mostrar e tirar são assíncronos, e a lista pode não
+        // ter mudado ainda.
+        private fun othersInGroup(manager: NotificationManager, id: Int): Boolean =
+            manager.activeNotifications.any { it.notification.group == GROUP && it.id != id && it.id != SUMMARY_ID }
     }
 }

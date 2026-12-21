@@ -63,7 +63,7 @@ class GodotAppPlugin(godot: Godot) : GodotPlugin(godot) {
         val prefs = host.getSharedPreferences(UpdateWorker.PREFS, Context.MODE_PRIVATE)
         prefs.edit().putString(UpdateWorker.KEY_URL, url).putString(UpdateWorker.KEY_INSTALLED, installed).apply()
         if (UpdateWorker.compare(prefs.getString(UpdateWorker.KEY_NOTIFIED, "") ?: "", installed) <= 0) {
-            host.getSystemService(NotificationManager::class.java).cancel(UpdateWorker.NOTIFICATION_ID)
+            PushService.cancel(host.getSystemService(NotificationManager::class.java), UpdateWorker.NOTIFICATION_ID)
         }
         val work = PeriodicWorkRequestBuilder<UpdateWorker>(CHECK_HOURS, TimeUnit.HOURS)
             .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())

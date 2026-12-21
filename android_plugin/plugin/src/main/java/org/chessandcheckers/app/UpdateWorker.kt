@@ -134,7 +134,7 @@ class UpdateWorker(context: Context, params: WorkerParameters) : Worker(context,
                 .setContentIntent(open)
                 .setAutoCancel(true)
                 .addAction(Notification.Action.Builder(icon, "Atualizar", open).build())
-            manager.notify(NOTIFICATION_ID, builder.build())
+            PushService.post(context, manager, NOTIFICATION_ID, builder)
             return true
         }
     }
