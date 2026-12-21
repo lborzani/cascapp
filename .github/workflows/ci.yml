@@ -318,53 +318,15 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
-      # O Godot chama o Gradle, que precisa de um JDK 17 — o mesmo da build do
-      # plugin logo abaixo, para os dois não compilarem contra bibliotecas
-      # diferentes.
-      - uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
-
-      - uses: android-actions/setup-android@v3
-        with:
-          packages: "platform-tools platforms;android-35 build-tools;35.0.0 ndk;27.1.12297006"
-
       - name: Instalar o Godot
         uses: ./.github/actions/godot
         with:
           version: ${{ env.GODOT_VERSION }}
 
-      # O `.aar` é saída de build e não está versionado; o `.gdap` ao lado dele
-      # está, porque é configuração. Reconstruir aqui é o que garante que o
-      # Kotlin do plugin ainda compila — um plugin quebrado só apareceria no
-      # aparelho, na primeira vez que alguém apontasse a câmera para um QR.
-      - name: Construir o plugin Android
-        run: |
-          chmod +x ./gradlew
-          ./build_stockfish.sh
-          ./gradlew :plugin:assembleRelease --no-daemon
-          cp plugin/build/outputs/aar/ChessAndCheckersPlugins.release.aar ../android/plugins/
-        working-directory: android_plugin
-
-      # O Godot procura o SDK nos ajustes do **editor**, que numa máquina de CI
-      # não existem. O arquivo é escrito à mão com os dois caminhos, que é mais
-      # curto que abrir o editor para clicar neles.
-      #
-      # O nome do arquivo carrega a versão **menor** do Godot — `4.7.1-stable`
-      # grava em `editor_settings-4.7.tres`. Com outro nome o Godot não reclama:
-      # ele cria o dele, vazio, e a exportação falha dizendo que não achou o SDK.
-      - name: Apontar o SDK do Android para o Godot
-        run: |
-          minor=$(echo "$GODOT_VERSION" | cut -d. -f1,2)
-          mkdir -p ~/.config/godot
-          cat > ~/.config/godot/editor_settings-$minor.tres <<TRES
-          [gd_resource type="EditorSettings" format=3]
-
-          [resource]
-          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
-          export/android/java_sdk_path = "$JAVA_HOME"
-          TRES
+      - name: Preparar o Android
+        uses: ./.github/actions/android
+        with:
+          godot-version: ${{ env.GODOT_VERSION }}
 
       - name: Importar
         run: godot --headless --path . --import
