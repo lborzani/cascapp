@@ -62,7 +62,7 @@ static func set_player_name(value: String) -> void:
 			_file().erase_section_key(SECTION, NAME_KEY)
 	else:
 		_file().set_value(SECTION, NAME_KEY, clean)
-	_file().save(PATH)
+	_save()
 
 
 ## Som e vibração, os dois **ligados** por padrão.
@@ -83,7 +83,7 @@ static func haptics_on() -> bool:
 
 static func set_sound(value: bool) -> void:
 	_file().set_value(SECTION, SOUND_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 ## Mostrar as casas para onde a peça escolhida pode ir. **Ligado** por padrão:
@@ -103,7 +103,7 @@ static func opponent_board_on() -> bool:
 
 static func set_opponent_board(value: bool) -> void:
 	_file().set_value(SECTION, OPPONENT_BOARD_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 static func show_targets() -> bool:
@@ -112,7 +112,7 @@ static func show_targets() -> bool:
 
 static func set_show_targets(value: bool) -> void:
 	_file().set_value(SECTION, TARGETS_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 static func premove_on() -> bool:
@@ -121,12 +121,12 @@ static func premove_on() -> bool:
 
 static func set_premove(value: bool) -> void:
 	_file().set_value(SECTION, PREMOVE_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 static func set_haptics(value: bool) -> void:
 	_file().set_value(SECTION, HAPTICS_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 ## A música da tela inicial, **ligada** por padrão. Separada do som porque quem
@@ -137,7 +137,7 @@ static func music_on() -> bool:
 
 static func set_music(value: bool) -> void:
 	_file().set_value(SECTION, MUSIC_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 ## A regra da casa do 0 e do 7, no Uno. **Ligada** por padrão.
@@ -157,7 +157,7 @@ static func sevens_on() -> bool:
 
 static func set_sevens(value: bool) -> void:
 	_file().set_value(SECTION, SEVENS_KEY, value)
-	_file().save(PATH)
+	_save()
 
 
 ## Os jogos que o jogador marcou com a estrela, como `String` e não `StringName`.
@@ -193,7 +193,7 @@ static func toggle_favorite(id: StringName) -> bool:
 	else:
 		list.remove_at(at)
 	_file().set_value(SECTION, FAVORITES_KEY, list)
-	_file().save(PATH)
+	_save()
 	return now
 
 
@@ -213,19 +213,19 @@ static func last_mode(id: StringName) -> int:
 
 static func remember_mode(id: StringName, mode: int) -> void:
 	_file().set_value(MODES_SECTION, String(id), mode)
-	_file().save(PATH)
+	_save()
 
 
 static func forget_modes() -> void:
 	if _file().has_section(MODES_SECTION):
 		_file().erase_section(MODES_SECTION)
-		_file().save(PATH)
+		_save()
 
 
 static func forget_favorites() -> void:
 	if _file().has_section_key(SECTION, FAVORITES_KEY):
 		_file().erase_section_key(SECTION, FAVORITES_KEY)
-		_file().save(PATH)
+		_save()
 
 
 ## O jogador já viu a tela de boas-vindas.
@@ -241,7 +241,7 @@ static func welcomed() -> bool:
 
 static func set_welcomed() -> void:
 	_file().set_value(SECTION, WELCOMED_KEY, true)
-	_file().save(PATH)
+	_save()
 
 
 ## Desfaz a marca. Não há caminho no app que chegue aqui — quem chama é o teste
@@ -254,7 +254,7 @@ static func set_welcomed() -> void:
 static func forget_welcome() -> void:
 	if _file().has_section_key(SECTION, WELCOMED_KEY):
 		_file().erase_section_key(SECTION, WELCOMED_KEY)
-		_file().save(PATH)
+		_save()
 
 
 ## Quando começou a partida que está em curso, e de que sala ela é.
@@ -290,7 +290,7 @@ static func match_start(code: String, now: int) -> int:
 static func restart_match(code: String, now: int) -> int:
 	_file().set_value(MATCH_SECTION, MATCH_CODE_KEY, code)
 	_file().set_value(MATCH_SECTION, MATCH_START_KEY, now)
-	_file().save(PATH)
+	_save()
 	return now
 
 
@@ -315,7 +315,7 @@ static func remember_rejoin(code: String, game: StringName, key: String, now: in
 	_file().set_value(REJOIN_SECTION, "game", String(game))
 	_file().set_value(REJOIN_SECTION, "key", key)
 	_file().set_value(REJOIN_SECTION, "at", now)
-	_file().save(PATH)
+	_save()
 
 
 ## A partida para onde dá para voltar, ou vazio. `{code, game, key, at}`.
@@ -347,7 +347,7 @@ static func forget_rejoin() -> void:
 	if not _file().has_section(REJOIN_SECTION):
 		return
 	_file().erase_section(REJOIN_SECTION)
-	_file().save(PATH)
+	_save()
 
 
 # --- conta ---------------------------------------------------------------------
@@ -365,7 +365,7 @@ static func account_seed() -> String:
 
 static func set_account_seed(seed: String) -> void:
 	_file().set_value(ACCOUNT_SECTION, "seed", seed)
-	_file().save(PATH)
+	_save()
 
 
 ## Foto escolhida que a conta ainda não recebeu (servidor fora na hora).
@@ -375,7 +375,7 @@ static func avatar_pending() -> bool:
 
 static func set_avatar_pending(pending: bool) -> void:
 	_file().set_value(ACCOUNT_SECTION, "avatar_pending", pending)
-	_file().save(PATH)
+	_save()
 
 
 # --- histórico de partidas ----------------------------------------------------
@@ -402,7 +402,7 @@ static func record_game(game: Dictionary) -> void:
 	if games.size() > HISTORY_LIMIT:
 		games.resize(HISTORY_LIMIT)
 	_file().set_value(HISTORY_SECTION, HISTORY_KEY, games)
-	_file().save(PATH)
+	_save()
 
 
 ## A partida `at` já passou pela análise e deu o que tinha para o treino.
@@ -438,14 +438,14 @@ static func _flag_game(at: int, flag: String) -> void:
 		if int(game.get("at", -1)) == at:
 			game[flag] = true
 	_file().set_value(HISTORY_SECTION, HISTORY_KEY, games)
-	_file().save(PATH)
+	_save()
 
 
 ## Só para os testes, como `forget_favorites()`.
 static func forget_history() -> void:
 	if _file().has_section(HISTORY_SECTION):
 		_file().erase_section(HISTORY_SECTION)
-		_file().save(PATH)
+		_save()
 
 
 # --- moedas -------------------------------------------------------------------
@@ -472,7 +472,7 @@ static func queue_reward(reward: Dictionary) -> bool:
 	queue.append(reward)
 	_file().set_value(WALLET_SECTION, REWARDS_KEY, queue)
 	_file().set_value(WALLET_SECTION, LAST_REWARD_KEY, reward["key"])
-	_file().save(PATH)
+	_save()
 	return true
 
 
@@ -480,7 +480,7 @@ static func queue_reward(reward: Dictionary) -> bool:
 static func drop_reward(key: String) -> void:
 	var queue := pending_rewards().filter(func(entry: Dictionary) -> bool: return entry["key"] != key)
 	_file().set_value(WALLET_SECTION, REWARDS_KEY, queue)
-	_file().save(PATH)
+	_save()
 
 
 ## O visual equipado (`Cosmetics`), cópia do que a conta disse por último. Vale
@@ -491,7 +491,7 @@ static func look() -> Dictionary:
 
 static func set_look(value: Dictionary) -> void:
 	_file().set_value(WALLET_SECTION, "look", value)
-	_file().save(PATH)
+	_save()
 
 
 ## Os jogos fora do ar e o recado de cada um, como o servidor disse por último
@@ -503,14 +503,14 @@ static func games_off() -> Dictionary:
 
 static func set_games_off(off: Dictionary) -> void:
 	_file().set_value("games", "off", off)
-	_file().save(PATH)
+	_save()
 
 
 ## Só para os testes.
 static func forget_rewards() -> void:
 	if _file().has_section(WALLET_SECTION):
 		_file().erase_section(WALLET_SECTION)
-		_file().save(PATH)
+		_save()
 
 
 # --- treino -------------------------------------------------------------------
@@ -528,14 +528,14 @@ static func training() -> Array:
 
 static func set_training(deck: Array) -> void:
 	_file().set_value(TRAINING_SECTION, TRAINING_KEY, deck)
-	_file().save(PATH)
+	_save()
 
 
 ## Só para os testes, como `forget_history()`.
 static func forget_training() -> void:
 	if _file().has_section(TRAINING_SECTION):
 		_file().erase_section(TRAINING_SECTION)
-		_file().save(PATH)
+		_save()
 
 
 ## Arquivo carregado uma vez por execução. Ausente é o caso normal na primeira
@@ -544,8 +544,17 @@ static func forget_training() -> void:
 static func _file() -> ConfigFile:
 	if _config == null:
 		_config = ConfigFile.new()
-		_config.load(PATH)
+		if _config.load(PATH) == ERR_FILE_NOT_FOUND:
+			_config.load(PATH + ".new")
 	return _config
+
+
+## Grava ao lado e troca. Por cima, o app morto no meio da gravação deixava o
+## arquivo pela metade, e iam junto o histórico, o nome e os prêmios na fila. No
+## Android a troca é atômica; onde não é, [method _file] acha a cópia pronta.
+static func _save() -> void:
+	if _file().save(PATH + ".new") == OK:
+		DirAccess.rename_absolute(PATH + ".new", PATH)
 
 
 ## Só para os testes: obriga a próxima leitura a voltar ao disco.
@@ -568,7 +577,7 @@ static func update_checked_at() -> int:
 
 static func set_update_checked(now: int) -> void:
 	_file().set_value(UPDATE_SECTION, "checked_at", now)
-	_file().save(PATH)
+	_save()
 
 
 static func pending_update() -> Dictionary:
@@ -579,7 +588,7 @@ static func pending_update() -> Dictionary:
 ## `{}` esquece.
 static func set_pending_update(offer: Dictionary) -> void:
 	_file().set_value(UPDATE_SECTION, "pending", offer)
-	_file().save(PATH)
+	_save()
 
 
 ## A última versão aberta neste aparelho, para "Novidades" aparecer uma vez por
@@ -590,7 +599,7 @@ static func seen_version() -> String:
 
 static func set_seen_version(version: String) -> void:
 	_file().set_value(UPDATE_SECTION, "seen", version)
-	_file().save(PATH)
+	_save()
 
 
 ## O dia (`AAAA-MM-DD`) em que o menu pediu, pela última vez, para proteger a
@@ -601,4 +610,4 @@ static func protect_nudged() -> String:
 
 static func set_protect_nudged(day: String) -> void:
 	_file().set_value(SECTION, "protect_nudged", day)
-	_file().save(PATH)
+	_save()

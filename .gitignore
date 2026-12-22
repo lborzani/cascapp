@@ -21,6 +21,7 @@
 # exportar — ver a seção de release no README.
 *.jks
 *.keystore
+*.b64
 
 # Relay (Node/TypeScript)
 relay/node_modules/

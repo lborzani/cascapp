@@ -18,6 +18,7 @@ onRecordCreate((e) => {
   e.record.set("daily_day", "")
   e.record.set("earned_day", "")
   e.record.set("earned_today", 0)
+  e.record.set("reward_keys", [])
   e.next()
 }, "users")
 
@@ -91,7 +92,9 @@ routerAdd("POST", "/api/cascapp/daily", (e) => {
   return e.json(200, reply)
 }, $apis.requireAuth("users"))
 
-// Uma partida terminada: `{game, result: "win"|"draw"|"loss"}`. Paga dentro do
+// Uma partida terminada: `{game, result: "win"|"draw"|"loss", key}`. A `key` é a
+// partida no aparelho: a mesma de novo é o app repetindo um pedido cuja resposta se
+// perdeu, e volta a carteira com `granted` 0. App antigo não a manda. Paga dentro do
 // teto do dia; acima dele, `granted` 0. Também avança as missões
 // (`missoes.pb.js`), com ou sem teto, e devolve em `missions_done` as que
 // acabaram de completar.
@@ -104,6 +107,12 @@ routerAdd("POST", "/api/cascapp/reward", (e) => {
   let reply = null
   e.app.runInTransaction((tx) => {
     const user = tx.findRecordById("users", e.auth.id)
+    const key = String(body.key || "").slice(0, 80)
+    const keys = loja.jsonOf(user, "reward_keys", [])
+    if (key && keys.includes(key)) {
+      reply = Object.assign(loja.wallet(user), { granted: 0, missions_done: [] })
+      return
+    }
     const earned = user.getString("earned_day") === today ? user.getInt("earned_today") : 0
     const granted = loja.rewardFor(String(body.game || ""), String(body.result || ""), earned)
     if (granted === null) {
@@ -112,6 +121,9 @@ routerAdd("POST", "/api/cascapp/reward", (e) => {
     user.set("coins", user.getInt("coins") + granted)
     user.set("earned_day", today)
     user.set("earned_today", earned + granted)
+    if (key) {
+      user.set("reward_keys", keys.concat(key).slice(-loja.REWARD_KEYS))
+    }
     const data = missoes.load(tx)
     const state = loja.jsonOf(user, "missions_state", {})
     const live = missoes.liveMissions(data.missions, data.events, user.id, today, now, state)

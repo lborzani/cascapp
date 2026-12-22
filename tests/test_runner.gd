@@ -1450,6 +1450,19 @@ func _test_history() -> void:
 	_equals(Prefs.pending_uploads().map(func(g: Dictionary) -> int: return g["at"]), [900], "a que subiu sai da fila")
 	Prefs.forget()
 	_equals(Prefs.pending_uploads().size(), 1, "a fila sobrevive a fechar o app")
+
+	# O app morreu no meio da gravação: a cópia nova ficou pela metade.
+	var half := FileAccess.open(Prefs.PATH + ".new", FileAccess.WRITE)
+	half.store_string("[player]\nname=\"pela met")
+	half.close()
+	Prefs.forget()
+	_equals(Prefs.pending_uploads().size(), 1, "a gravação interrompida não leva o arquivo bom")
+	# Morreu entre a cópia pronta e a troca, num sistema em que ela não é atômica.
+	DirAccess.rename_absolute(Prefs.PATH, Prefs.PATH + ".new")
+	Prefs.forget()
+	_equals(Prefs.pending_uploads().size(), 1, "sem o arquivo, vale a cópia pronta")
+	Prefs.mark_uploaded(900)
+	_check(FileAccess.file_exists(Prefs.PATH) and not FileAccess.file_exists(Prefs.PATH + ".new"), "e a próxima gravação fecha a troca")
 	Prefs.forget_history()
 
 	print("histórico de todos os jogos")

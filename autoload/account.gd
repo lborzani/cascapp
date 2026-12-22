@@ -47,6 +47,9 @@ const TIMEOUT_SECONDS := 8.0
 const UPLOAD_SECONDS := 180.0
 ## A foto deste aparelho, já comprimida. Vale antes de a conta ter recebido.
 const AVATAR_CACHE := "user://avatar.webp"
+const AUTH_PATH := "/api/collections/users/auth-with-password"
+## Um dia, com folga sobre a validade do token do PocketBase (7 dias por padrão).
+const TOKEN_RENEW_S := 24 * 3600
 
 var token := ""
 ## Só para os testes: troca o id do aparelho, para cada execução ter a própria
@@ -100,6 +103,9 @@ var _rewarding := false
 ## O `updated` da carteira aplicada por último (ver `_take_wallet`).
 var _wallet_at := ""
 var _busy := false
+## Quando o token chegou, no relógio do aparelho (ver [method _raw]).
+var _token_at := 0
+var _renewing := false
 var _local_texture: Texture2D = null
 ## Nome do arquivo → foto de outra conta (`null` enquanto baixa).
 var _remote := {}
@@ -572,7 +578,8 @@ func reward(game: StringName, result: String, key: String) -> int:
 
 ## Sobe a fila de prêmios, da mais antiga para a mais nova. 200 pagou; 400 é
 ## pedido que o servidor nunca vai aceitar e sai da fila. Qualquer outra resposta
-## para tudo, e a próxima entrada ou partida tenta de novo.
+## para tudo, e a próxima entrada ou partida tenta de novo. A `key` vai junto: se
+## a resposta se perdeu, o servidor reconhece a partida e não paga de novo.
 func push_rewards() -> int:
 	if not signed_in() or _rewarding:
 		return 0
@@ -584,7 +591,9 @@ func push_rewards() -> int:
 		if queue.is_empty():
 			break
 		var entry: Dictionary = queue[0]
-		var reply := await _call(HTTPClient.METHOD_POST, "/api/cascapp/reward", {"game": entry["game"], "result": entry["result"]})
+		var reply := await _call(HTTPClient.METHOD_POST, "/api/cascapp/reward", {
+			"game": entry["game"], "result": entry["result"], "key": str(entry["key"]),
+		})
 		if reply["code"] == 200 and reply["data"] is Dictionary:
 			granted += int(reply["data"].get("granted", 0))
 			_take_wallet(reply["data"])
@@ -799,10 +808,8 @@ func _take_wallet(record: Dictionary) -> void:
 
 ## A foto nova do jogador, já no formato do avatar.
 func set_avatar(webp: PackedByteArray) -> void:
-	var file := FileAccess.open(AVATAR_CACHE, FileAccess.WRITE)
-	file.store_buffer(webp)
-	file.close()
-	_local_texture = null
+	if not _store_avatar(webp):
+		return
 	Prefs.set_avatar_pending(true)
 	avatar_changed.emit()
 	push_avatar()
@@ -889,11 +896,20 @@ func _fetch_own_avatar() -> void:
 	var reply := await _raw(HTTPClient.METHOD_GET, avatar_url(user_id, avatar_file).trim_prefix(base_url()), "", PackedByteArray())
 	if reply["code"] != 200 or Avatar.decode(reply["body"]) == null:
 		return
+	if _store_avatar(reply["body"]):
+		avatar_changed.emit()
+
+
+## Falso quando o aparelho não deixou gravar (sem espaço): fica a foto de antes.
+func _store_avatar(webp: PackedByteArray) -> bool:
 	var file := FileAccess.open(AVATAR_CACHE, FileAccess.WRITE)
-	file.store_buffer(reply["body"])
+	if file == null:
+		push_warning("Foto não gravada: %s" % error_string(FileAccess.get_open_error()))
+		return false
+	file.store_buffer(webp)
 	file.close()
 	_local_texture = null
-	avatar_changed.emit()
+	return true
 
 
 # --- conta protegida por e-mail ---------------------------------------------------
@@ -1016,7 +1032,7 @@ func _create(credentials: Dictionary) -> bool:
 ## resposta (rede, servidor fora do ar).
 func _authenticate(credentials: Dictionary) -> int:
 	var reply := await _call(
-		HTTPClient.METHOD_POST, "/api/collections/users/auth-with-password",
+		HTTPClient.METHOD_POST, AUTH_PATH,
 		{"identity": credentials["email"], "password": credentials["password"]}
 	)
 	var data: Variant = reply["data"]
@@ -1037,6 +1053,7 @@ func _authenticate(credentials: Dictionary) -> int:
 func _set_token(value: String, id: String) -> void:
 	var before := signed_in()
 	token = value
+	_token_at = int(Time.get_unix_time_from_system())
 	user_id = id
 	if signed_in() != before:
 		signed_in_changed.emit(signed_in())
@@ -1051,7 +1068,42 @@ func _call(method: int, path: String, body: Dictionary) -> Dictionary:
 
 
 ## `{"code": int, "body": PackedByteArray}`, para corpo que não é JSON (a foto).
+##
+## O token vence, e o app pode ficar aberto por mais tempo que isso. Ele é trocado
+## antes de vencer, e não só no 401: nas coleções o PocketBase trata o token
+## vencido como visitante e responde 400, que as filas leem como "nunca vai
+## entrar" e jogam a partida fora. O 401 cobre o token que o servidor derrubou.
 func _raw(method: int, path: String, content_type: String, body: PackedByteArray, seconds := TIMEOUT_SECONDS) -> Dictionary:
+	if not signed_in() or path == AUTH_PATH:
+		return await _request(method, path, content_type, body, seconds)
+	var used := token
+	if absi(int(Time.get_unix_time_from_system()) - _token_at) > TOKEN_RENEW_S and not await _renew(used):
+		return {"code": 0, "body": PackedByteArray()}
+	used = token
+	var reply := await _request(method, path, content_type, body, seconds)
+	if reply["code"] == 401 and await _renew(used):
+		reply = await _request(method, path, content_type, body, seconds)
+	return reply
+
+
+## Troca o token `old`. Um pedido por vez: quem chega com a troca em curso espera
+## e usa o token que ela trouxe.
+func _renew(old: String) -> bool:
+	while _renewing:
+		await get_tree().process_frame
+	if token != old:
+		return signed_in()
+	_renewing = true
+	var code := await _authenticate(_credentials())
+	_renewing = false
+	if code == 400 and token == old:
+		# A conta não existe mais: a próxima entrada cria outra.
+		_set_token("", "")
+		_retry.start()
+	return code == 200
+
+
+func _request(method: int, path: String, content_type: String, body: PackedByteArray, seconds: float) -> Dictionary:
 	var http := HTTPRequest.new()
 	http.timeout = seconds
 	# O Godot manda o corpo inteiro de uma vez, parando quem o chamou. Com vídeo são

@@ -43,6 +43,9 @@ const REWARDS = { win: 25, draw: 15, loss: 10 }
 // total do dia. Para fechar de vez, o relay arbitra o prêmio online, como já
 // faz com o Elo do xadrez (`relay/src/ratings.ts`).
 const REWARD_CAP = 300
+// Quantas partidas já pagas a conta lembra. O app sobe a fila em ordem e para na
+// primeira sem resposta, então a repetida é sempre uma das últimas.
+const REWARD_KEYS = 20
 const GAMES = ["chess", "checkers", "battleship", "ludo", "monopoly", "uno", "truco", "pool", "bowling", "kart", "volley"]
 // Os onze encaixes da loja de antes, os seis de roupa do avatar e as quatro
 // cores, com folga. O mesmo número do `LOOK_SLOTS` de `core/cosmetics.gd`.
@@ -107,4 +110,4 @@ function wallet(record) {
   }
 }
 
-module.exports = { catalogOf, loadCatalog, DAILY, REWARDS, REWARD_CAP, GAMES, LOOK_SLOTS, brDay, rewardFor, lookProblem, jsonOf, wallet }
+module.exports = { catalogOf, loadCatalog, DAILY, REWARDS, REWARD_CAP, REWARD_KEYS, GAMES, LOOK_SLOTS, brDay, rewardFor, lookProblem, jsonOf, wallet }

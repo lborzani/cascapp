@@ -182,6 +182,21 @@ func _ready() -> void:
 	await _as(device)
 	_equals((await Account.friend_requests())["incoming"], [], "e o pedido some de quem ia receber")
 
+	print("sessão vencida com o app aberto")
+	Account.token = "token.que.venceu"
+	_equals(await Account.friends(), [], "a rota que responde 401 entra de novo e repete o pedido")
+	_check(Account.token != "token.que.venceu", "com um token novo")
+	# Nas coleções o PocketBase trata o token vencido como visitante e responde 400,
+	# que a fila lê como "nunca vai entrar": sem renovar antes, a partida se perdia.
+	Account.token = "token.que.venceu"
+	Account._token_at = 0
+	Prefs.forget_history()
+	Prefs.record_game(MatchLog.entry(&"uno", false, "solo", 0, "Contra o bot (Fácil)", [["1:00", "duração"]], 1, 1234))
+	await Account.push_matches()
+	var kept: Variant = (await Account._call(HTTPClient.METHOD_GET, "/api/collections/matches/records", {}))["data"]
+	_equals(kept.get("totalItems") if kept is Dictionary else -1, 1.0, "a partida sobe com o token renovado")
+	Prefs.forget_history()
+
 	print("partidas e perfil do amigo")
 	await _as(other_device)
 	Prefs.forget_history()

@@ -59,7 +59,17 @@ func _ready() -> void:
 	_equals(reward["data"].get("granted"), 10.0, "perder paga 10")
 	reward = await _post("/api/cascapp/reward", {"game": "chess", "result": "draw"})
 	_equals(reward["data"].get("granted"), 15.0, "empatar paga 15")
-	var paid := 25
+	# A resposta se perdeu no caminho e o app manda a mesma partida de novo.
+	reward = await _post("/api/cascapp/reward", {"game": "uno", "result": "loss", "key": "perdida"})
+	_equals(reward["data"].get("granted"), 10.0, "a partida com chave paga uma vez")
+	reward = await _post("/api/cascapp/reward", {"game": "uno", "result": "loss", "key": "perdida"})
+	_equals(reward["code"], 200, "a mesma partida de novo responde")
+	_equals(reward["data"].get("granted"), 0.0, "e não paga outra vez")
+	_equals(reward["data"].get("coins"), 85.0, "com o saldo de uma vez só")
+	Prefs.queue_reward({"game": "uno", "result": "loss", "key": "perdida"})
+	_equals(await Account.push_rewards(), 0, "o app manda a chave da partida")
+	_equals(Prefs.pending_rewards(), [], "e a tira da fila")
+	var paid := 35
 	# O app salva a conta enquanto o prêmio sobe (nome, foto, aviso de online). Essa
 	# gravação lê o usuário fora da transação do prêmio e não pode desfazê-lo.
 	for i in 20:
@@ -93,8 +103,8 @@ func _ready() -> void:
 	_equals((record.get("owned") as Array).size(), 2, "com dois itens")
 
 	print("o app não escreve a carteira")
-	for field: String in ["coins", "owned", "daily_day", "earned_day", "earned_today"]:
-		var value: Variant = 99999 if field in ["coins", "earned_today"] else (["ball_galaxy"] if field == "owned" else "2000-01-01")
+	for field: String in ["coins", "owned", "daily_day", "earned_day", "earned_today", "reward_keys"]:
+		var value: Variant = 99999 if field in ["coins", "earned_today"] else (["ball_galaxy"] if field in ["owned", "reward_keys"] else "2000-01-01")
 		var forged := await Account._call(HTTPClient.METHOD_PATCH, me, {field: value})
 		_check(forged["code"] != 200, "%s recusado (HTTP %d)" % [field, forged["code"]])
 	var after: Dictionary = (await Account._call(HTTPClient.METHOD_GET, me, {}))["data"]
