@@ -540,7 +540,7 @@ func _probe_rules_docs() -> void:
 			continue
 		_check(not doc.title.is_empty() and not doc.objective.is_empty(), "%s tem título e objetivo" % id)
 		if doc.formats.is_empty():
-			_check(doc.steps.size() >= 3, "%s tem passos" % id)
+			_check(doc.steps.size() >= 3 or _cards_ok(doc.cards), "%s tem passos" % id)
 			continue
 		for block in doc.formats:
 			_check(
@@ -550,6 +550,15 @@ func _probe_rules_docs() -> void:
 	var pool := GameRulesDoc.load_for(&"pool")
 	_equals(pool.formats.size(), 2, "a sinuca tem os dois formatos")
 	_check(GameRulesDoc.load_for(&"nao-existe") == null, "jogo sem regras devolve nada, e não erro")
+
+
+## Cartão sem frase ou com desenho que ninguém desenha sai em branco na folha, calado.
+func _cards_ok(cards: Array[GameRulesCard]) -> bool:
+	for card in cards:
+		if card.title.is_empty() or card.text.is_empty() or not RuleArt.exists(card.art):
+			printerr("  cartão incompleto: %s" % card.art)
+			return false
+	return cards.size() >= 3
 
 
 func _probe_table_rules() -> void:

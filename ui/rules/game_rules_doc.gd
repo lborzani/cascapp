@@ -20,6 +20,8 @@ extends Resource
 ## página numera.
 @export var steps := PackedStringArray()
 ## O que não é passo: faltas, empates, exceções, avisos.
+## Os cartões ilustrados, no lugar dos passos em texto.
+@export var cards: Array[GameRulesCard] = []
 @export var notes := PackedStringArray()
 ## Um formato por bloco, quando o jogo tem mais de um. Vazio no resto.
 @export var formats: Array[GameRulesFormat] = []

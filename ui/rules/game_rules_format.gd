@@ -11,4 +11,6 @@ extends Resource
 @export var title := ""
 @export_multiline var objective := ""
 @export var steps := PackedStringArray()
+## Os cartões ilustrados, no lugar dos passos em texto.
+@export var cards: Array[GameRulesCard] = []
 @export var notes := PackedStringArray()

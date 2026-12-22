@@ -1,10 +1,47 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
 [ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="serve"]
+script = ExtResource("2_card")
+art = &"volley_serve"
+title = "Saque"
+text = "BATER saca. O direcional mira."
+
+[sub_resource type="Resource" id="landing"]
+script = ExtResource("2_card")
+art = &"volley_landing"
+title = "Corra até o círculo"
+text = "É onde a bola vai cair."
+
+[sub_resource type="Resource" id="touches"]
+script = ExtResource("2_card")
+art = &"volley_touches"
+title = "Até três toques"
+text = "BATER perto da bola: passe, levantamento e ataque."
+
+[sub_resource type="Resource" id="spike"]
+script = ExtResource("2_card")
+art = &"volley_spike"
+title = "Cortada"
+text = "PULAR e, no ar, BATER."
+
+[sub_resource type="Resource" id="dive"]
+script = ExtResource("2_card")
+art = &"volley_dive"
+title = "Mergulho"
+text = "Bola longe e baixa? BATER."
+
+[sub_resource type="Resource" id="block"]
+script = ExtResource("2_card")
+art = &"volley_block"
+title = "Bloqueio"
+text = "PULAR colado na rede, na frente de quem corta."
 
 [resource]
 script = ExtResource("1_doc")
 title = "Vôlei"
-objective = "Derrubar a bola na areia do outro lado antes de o outro time chegar ao limite de pontos."
-steps = PackedStringArray("Escolha até quantos pontos vai a partida e o nível dos bots. Você joga em dupla com um bot, à esquerda, e o anel verde marca você.", "Aperte BATER para sacar. O direcional escolhe onde a bola cai.", "O círculo vermelho mostra onde a bola vai cair. Corra até ele.", "Aperte BATER perto da bola. O primeiro toque do time é o passe, o segundo levanta e o terceiro manda para o outro lado.", "Aperte PULAR e, no ar, BATER para cortar. O direcional mira: para a rede vai funda, para trás vai curta.", "Bola longe e quase no chão? BATER mergulha.", "Para bloquear, pule colado na rede, na frente de quem corta.")
-notes = PackedStringArray("Todo rali vale um ponto, e quem pontua saca. A dupla se reveza no saque.", "Ganha quem chega primeiro ao limite, sem precisar abrir dois pontos.", "A bola não vai para fora nem para na rede: o ponto só sai quando ela cai na areia.", "O bloqueio não conta como toque.", "Sair no meio da partida não dá prêmio.")
+objective = "Faça a bola cair na areia do outro lado."
+cards = Array[ExtResource("2_card")]([SubResource("serve"), SubResource("landing"), SubResource("touches"), SubResource("spike"), SubResource("dive"), SubResource("block")])
+notes = PackedStringArray("Você: joga à esquerda, com o anel verde. Sua dupla é um bot.", "Pontos: todo rali vale um, e quem pontua saca. A dupla se reveza no saque.", "Fim: ganha quem chega primeiro ao limite, sem precisar abrir dois pontos.", "Mira da cortada: para a rede vai funda, para trás vai curta.", "Bola dentro: ela não vai para fora nem para na rede. O ponto só sai na areia.", "Bloqueio: não conta como toque.", "Sair no meio: a partida não dá prêmio.")

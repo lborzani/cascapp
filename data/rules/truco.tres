@@ -1,11 +1,44 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
-[ext_resource type="Script" path="res://ui/rules/game_rules_format.gd" id="1_acxvm"]
-[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="2_j3xcg"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="vira"]
+script = ExtResource("2_card")
+art = &"truco_vira"
+title = "A vira"
+text = "Cada um recebe 3 cartas. Uma vira na mesa."
+
+[sub_resource type="Resource" id="tricks"]
+script = ExtResource("2_card")
+art = &"truco_tricks"
+title = "Três vazas"
+text = "A carta mais forte leva. Ganhe duas."
+
+[sub_resource type="Resource" id="order"]
+script = ExtResource("2_card")
+art = &"truco_order"
+title = "A força das cartas"
+text = "Da mais fraca à mais forte. Não há 8, 9 nem 10."
+wide = true
+
+[sub_resource type="Resource" id="manilha"]
+script = ExtResource("2_card")
+art = &"truco_manilha"
+title = "A manilha"
+text = "É a seguinte à vira e vence todas. O naipe desempata."
+wide = true
+
+[sub_resource type="Resource" id="raise"]
+script = ExtResource("2_card")
+art = &"truco_raise"
+title = "Truco!"
+text = "Peça na sua vez. O outro aceita, corre ou aumenta."
+wide = true
 
 [resource]
-script = ExtResource("2_j3xcg")
+script = ExtResource("1_doc")
 title = "Truco"
-objective = "Fazer 12 pontos primeiro. Em duplas, quem senta à sua frente é o seu parceiro."
-steps = PackedStringArray("Cada um recebe 3 cartas e uma carta é virada na mesa: a vira. O baralho não tem 8, 9 nem 10.", "A ordem das cartas, da mais fraca para a mais forte: 4, 5, 6, 7, Q, J, K, A, 2, 3.", "A manilha é a carta logo acima da vira (vira 7, manilha é a dama; vira 3, manilha é o 4). As quatro manilhas vencem todas as outras, nesta ordem: ouros, espadas, copas e paus, o zap.", "Cada mão tem até três vazas: cada um joga uma carta, e a mais forte leva. Quem fizer duas vazas leva a mão, que vale 1 ponto.", "Na sua vez, antes de jogar, você pode pedir truco: a mão passa a valer 3. O outro time aceita, corre ou aumenta para 6, e assim até 9 e 12.")
-notes = PackedStringArray("Quem corre do pedido dá ao outro time o que a mão valia antes dele.", "Empate na vaza: se for na primeira, leva quem fizer a segunda; se você fez a primeira e a segunda empatou, a mão é sua; uma vaza para cada e a terceira empatada, leva quem fez a primeira. Três empates, ninguém pontua.", "Mão de onze: o time que chega a 11 vê as cartas (em duplas, as do parceiro também) e decide se joga. Jogando, a mão vale 3; correndo, o outro time leva 1. Na mão de onze não se pede truco.", "Mão de ferro: os dois times com 11 jogam a mão valendo 1, sem truco, e quem levar ganha a partida.", "Cartas comuns do mesmo valor empatam, seja qual for o naipe. Só a manilha olha o naipe.")
+objective = "Faça 12 pontos primeiro."
+cards = Array[ExtResource("2_card")]([SubResource("vira"), SubResource("tricks"), SubResource("order"), SubResource("manilha"), SubResource("raise")])
+notes = PackedStringArray("Correr: o outro time leva o que a mão valia antes do pedido.", "Vaza empatada: se for a primeira, decide a seguinte. Nas outras, leva quem fez a primeira. Três empates, ninguém pontua.", "Mão de onze: com 11 pontos, o time vê as cartas (as do parceiro também) e escolhe. Jogar vale 3, correr dá 1 ao outro. Não há truco.", "Mão de ferro: 11 a 11, sem truco. Quem levar a mão ganha a partida.", "Vira 3: a ordem dá a volta, e a manilha é o 4.", "Naipe: só conta na manilha. Cartas comuns de mesmo valor empatam.", "Duplas: seu parceiro senta à sua frente.")

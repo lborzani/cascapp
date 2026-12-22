@@ -18,14 +18,19 @@ extends BottomSheet
 
 ## Largura máxima do texto. Deitada, a tela tem o dobro disso, e uma linha de
 ## regra da largura da tela é uma linha que ninguém acompanha até o fim.
-const MAX_WIDTH := 620.0
+const MAX_WIDTH := 880.0
+## Dali para cima (deitado) cabem quatro cartões por linha; abaixo, dois.
+const WIDE_SCREEN := 700.0
 
 var doc: GameRulesDoc = null
 var format := 0
 
+var _id: StringName = &""
+
 var _title: Label = null
 var _segments: SegmentedControl = null
 var _content: VBoxContainer = null
+var _grid: GridContainer = null
 
 
 ## Abre as regras de `id` por cima de `host`. `chosen_format` é o formato que
@@ -33,6 +38,7 @@ var _content: VBoxContainer = null
 static func open(host: Node, id: StringName, chosen_format := 0) -> RulesPage:
 	var page := RulesPage.new()
 	host.add_child(page)
+	page._id = id
 	page.show_rules(GameRulesDoc.load_for(id), chosen_format)
 	return page
 
@@ -108,7 +114,7 @@ func show_rules(rules: GameRulesDoc, chosen_format := 0) -> void:
 	if doc == null:
 		_title.text = "Sem regras"
 		_segments.visible = false
-		_fill("", PackedStringArray(), PackedStringArray())
+		_fill("", PackedStringArray(), [], PackedStringArray())
 		return
 	_title.text = doc.title.to_upper()
 	var labels := PackedStringArray()
@@ -128,13 +134,15 @@ func _on_format(index: int) -> void:
 
 func _refresh() -> void:
 	if doc.formats.is_empty():
-		_fill(doc.objective, doc.steps, doc.notes)
+		_fill(doc.objective, doc.steps, doc.cards, doc.notes)
 		return
 	var block: GameRulesFormat = doc.formats[format]
-	_fill(block.objective, block.steps, block.notes)
+	_fill(block.objective, block.steps, block.cards, block.notes)
 
 
-func _fill(objective: String, steps: PackedStringArray, notes: PackedStringArray) -> void:
+func _fill(
+	objective: String, steps: PackedStringArray, cards: Array[GameRulesCard], notes: PackedStringArray
+) -> void:
 	for child in _content.get_children():
 		_content.remove_child(child)
 		child.queue_free()
@@ -143,6 +151,11 @@ func _fill(objective: String, steps: PackedStringArray, notes: PackedStringArray
 		var goal := _paragraph(objective, &"Subtitle")
 		goal.add_theme_color_override("font_color", AppTheme.TEXT)
 		_content.add_child(goal)
+
+	if not cards.is_empty():
+		_add_cards(cards)
+		_add_details(notes)
+		return
 
 	if not steps.is_empty():
 		_content.add_child(_heading("Como se joga"))
@@ -153,6 +166,116 @@ func _fill(objective: String, steps: PackedStringArray, notes: PackedStringArray
 		_content.add_child(_heading("Vale saber"))
 		for note in notes:
 			_content.add_child(_numbered(0, note))
+
+
+## Os cartões em meias linhas: dois comuns ou um largo. Em pé cabe uma meia por
+## linha; deitado, duas.
+func _add_cards(cards: Array[GameRulesCard]) -> void:
+	_grid = GridContainer.new()
+	_grid.columns = _halves()
+	_grid.add_theme_constant_override("h_separation", AppTheme.SPACE_S)
+	_grid.add_theme_constant_override("v_separation", AppTheme.SPACE_S)
+	_content.add_child(_grid)
+	var pair: HBoxContainer = null
+	for card in cards:
+		if card.wide:
+			_grid.add_child(_card(card))
+			pair = null
+			continue
+		if pair == null:
+			pair = HBoxContainer.new()
+			pair.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			pair.add_theme_constant_override("separation", AppTheme.SPACE_S)
+			_grid.add_child(pair)
+			pair.add_child(_card(card))
+		else:
+			pair.add_child(_card(card))
+			pair = null
+
+
+func _halves() -> int:
+	return 2 if size.x >= WIDE_SCREEN else 1
+
+
+func _card(card: GameRulesCard) -> Control:
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# O dedo que arrasta em cima do cartão rola a folha.
+	panel.mouse_filter = Control.MOUSE_FILTER_PASS
+	var style := AppTheme.box(AppTheme.SURFACE_HIGH, AppTheme.RADIUS)
+	style.set_content_margin_all(0)
+	style.content_margin_bottom = AppTheme.SPACE_S
+	panel.add_theme_stylebox_override("panel", style)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", AppTheme.SPACE_XS)
+	panel.add_child(column)
+	column.add_child(RuleArt.new(
+		card.art, AppTheme.GAME_COLORS.get(String(_id), AppTheme.SURFACE_TOP), card.wide
+	))
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", AppTheme.SPACE_S)
+	margin.add_theme_constant_override("margin_right", AppTheme.SPACE_S)
+	column.add_child(margin)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", 0)
+	margin.add_child(words)
+	var title := _paragraph(card.title, &"")
+	title.add_theme_font_override("font", AppTheme.display(700))
+	title.add_theme_color_override("font_color", AppTheme.ACCENT)
+	words.add_child(title)
+	var text := _paragraph(card.text, &"")
+	text.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
+	text.add_theme_constant_override("line_spacing", -2)
+	words.add_child(text)
+	return panel
+
+
+## Os casos raros, fechados: quem está aprendendo não precisa deles, e quem os procura
+## no meio de uma discussão sabe que procura.
+func _add_details(notes: PackedStringArray) -> void:
+	if notes.is_empty():
+		return
+	var toggle := Button.new()
+	toggle.name = "Details"
+	toggle.theme_type_variation = &"GhostButton"
+	toggle.text = "Ver detalhes"
+	_content.add_child(toggle)
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	list.visible = false
+	_content.add_child(list)
+	for note in notes:
+		list.add_child(_note(note))
+	toggle.pressed.connect(func() -> void:
+		list.visible = not list.visible
+		toggle.text = "Esconder detalhes" if list.visible else "Ver detalhes"
+		if list.visible:
+			# O botão fica no pé da folha: sem rolar, a lista abriria fora da vista.
+			await get_tree().process_frame
+			(_content.get_parent() as ScrollContainer).scroll_vertical = int(toggle.position.y)
+	)
+
+
+## "Nome: regra", com o nome em cima.
+func _note(note: String) -> Control:
+	var block := VBoxContainer.new()
+	block.add_theme_constant_override("separation", 0)
+	var parts := note.split(": ", true, 1)
+	if parts.size() > 1:
+		var title := _paragraph(parts[0], &"")
+		title.add_theme_font_override("font", AppTheme.font(700))
+		title.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
+		block.add_child(title)
+	var text := _paragraph(parts[-1].left(1).to_upper() + parts[-1].substr(1), &"Subtitle")
+	text.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
+	block.add_child(text)
+	return block
+
+
+func _notification(what: int) -> void:
+	# Virar o aparelho com a folha aberta.
+	if what == NOTIFICATION_RESIZED and is_instance_valid(_grid):
+		_grid.columns = _halves()
 
 
 func _heading(text: String) -> Label:
