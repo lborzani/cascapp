@@ -19,7 +19,7 @@ text = "É onde a bola vai cair."
 script = ExtResource("2_card")
 art = &"volley_touches"
 title = "Até três toques"
-text = "BATER perto da bola: passe, levantamento e ataque."
+text = "Passe, levantamento e ataque. Você e a dupla se alternam."
 
 [sub_resource type="Resource" id="spike"]
 script = ExtResource("2_card")
@@ -42,6 +42,6 @@ text = "PULAR colado na rede, na frente de quem corta."
 [resource]
 script = ExtResource("1_doc")
 title = "Vôlei"
-objective = "Faça a bola cair na areia do outro lado."
+objective = "Faça a bola cair no chão do outro lado."
 cards = Array[ExtResource("2_card")]([SubResource("serve"), SubResource("landing"), SubResource("touches"), SubResource("spike"), SubResource("dive"), SubResource("block")])
-notes = PackedStringArray("Você: joga à esquerda, com o anel verde. Sua dupla é um bot.", "Pontos: todo rali vale um, e quem pontua saca. A dupla se reveza no saque.", "Fim: ganha quem chega primeiro ao limite, sem precisar abrir dois pontos.", "Mira da cortada: para a rede vai funda, para trás vai curta.", "Bola dentro: ela não vai para fora nem para na rede. O ponto só sai na areia.", "Bloqueio: não conta como toque.", "Sair no meio: a partida não dá prêmio.")
+notes = PackedStringArray("Você: joga à esquerda, com o anel verde. Sua dupla é um bot.", "Pontos: todo rali vale um, e quem pontua saca. A dupla se reveza no saque.", "Fim: ganha quem chega primeiro ao limite, sem precisar abrir dois pontos.", "Mira da cortada: para a rede vai funda, para trás vai curta.", "Dois toques: ninguém toca duas vezes seguidas. Depois do seu, a bola é da dupla.", "Bola dentro: ela não vai para fora nem para na rede. O ponto só sai no chão.", "Bloqueio: não conta como toque.", "Cenário: muda a cada partida, só no visual.", "Sair no meio: a partida não dá prêmio.")

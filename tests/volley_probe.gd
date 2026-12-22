@@ -74,12 +74,14 @@ func _test_net() -> void:
 func _test_context() -> void:
 	print("o golpe sai do contexto")
 	var sim := _with_ball(Vector3(-3.0, 1.0, 0.0))
+	sim.add(0, Vector2(-3.0, 0.0))
+	var turn := 0
 	for wanted: Array in [[Kind.PASS, "1º toque é passe"], [Kind.SET, "2º é levantamento"], [Kind.OVER, "3º vai para o outro lado"]]:
 		sim.ball = Vector3(-3.0, 1.0, 0.0)
 		sim.ball_vel = Vector3.ZERO
-		sim.athletes[0].pos = Vector3(-3.0, 0.0, 0.0)
 		sim.since_touch = 99.0
-		sim.athletes[0].hit = true
+		sim.athletes[turn].hit = true
+		turn = 1 - turn
 		_equals(_hit_of(sim, 1), wanted[0], wanted[1])
 		if wanted[0] != Kind.OVER:
 			_check(sim.landing().x < 0.0, "e fica no lado do time")
@@ -94,13 +96,15 @@ func _test_context() -> void:
 	_equals(_hit_of(sim, 1), Kind.SPIKE, "no ar é cortada, mesmo no 1º toque")
 	_check(sim.ball_vel.length() > 12.0 and sim.time_to_land() < 0.6, "rápida (%.1f m/s, cai em %.2f s)" % [sim.ball_vel.length(), sim.time_to_land()])
 
-	print("passar, levantar e cortar sozinho")
+	print("passar, levantar e cortar em dupla")
 	sim = VolleySim.new()
 	var me := sim.add(0, Vector2(-3.5, 0.0))
+	var mate := sim.add(0, Vector2(-2.5, 0.5))
 	sim.throw_ball(Vector3(5.0, 2.2, 0.0), Vector2(-4.0, 1.0), 4.0)
 	var kinds := []
 	for i in 600:
-		_play(sim, me)
+		me.stick = Vector2.ZERO
+		_play(sim, mate if sim.touches == 1 else me)
 		sim.step()
 		for event in sim.events:
 			if event["type"] == "hit":
@@ -110,7 +114,7 @@ func _test_context() -> void:
 	_equals(kinds, [Kind.PASS, Kind.SET, Kind.SPIKE], "dá para fazer a jogada inteira")
 
 
-## Quem joga sozinho: corre para a queda, bate no chão até o 2º toque e depois corta.
+## Quem está na vez: corre para a queda, bate no chão até o 2º toque e depois corta.
 func _play(sim: VolleySim, me: VolleySim.Athlete) -> void:
 	var to := sim.landing() - Vector2(me.pos.x, me.pos.z)
 	me.stick = to.limit_length(1.0) if to.length() > 0.15 else Vector2.ZERO
@@ -326,6 +330,36 @@ func _test_touches() -> void:
 	sim.athletes[0].buffer = 1.0
 	sim.step()
 	_equals(sim.touches, 3, "não existe quarto toque")
+	# Quem aperta BATER sem parar, com a bola sempre voltando para ele.
+	sim = _with_ball(Vector3(-3.0, 1.0, 0.0))
+	for i in 300:
+		sim.athletes[0].hit = true
+		sim.ball = Vector3(-3.0, 1.0, 0.0)
+		sim.ball_vel = Vector3.ZERO
+		sim.step()
+	_equals(sim.touches, 1, "a mesma pessoa não toca duas vezes seguidas")
+	_check(sim.athletes[0].dive <= 0.0 and sim.athletes[0].down <= 0.0, "nem se joga numa bola que não pode tocar")
+	sim.add(0, Vector2(-3.0, 0.3))
+	for who: int in [1, 0]:
+		sim.ball = Vector3(-3.0, 1.0, 0.0)
+		sim.ball_vel = Vector3.ZERO
+		sim.since_touch = 99.0
+		sim.athletes[who].hit = true
+		sim.step()
+	_equals([sim.touches, sim.last], [3, 0], "depois da dupla, pode de novo")
+	# Em cima da rede, do lado deles: tocar ali daria um toque a mais quando ela cruzasse.
+	sim = _with_ball(Vector3(0.1, 1.5, 0.0))
+	sim.athletes[0].pos = Vector3(-0.5, 0.0, 0.0)
+	sim.athletes[0].hit = true
+	sim.step()
+	_equals(sim.touches, 0, "a bola do lado de lá é deles")
+	# O próprio saque ainda não passou.
+	sim = _court()
+	sim.start_match(5, 0)
+	sim.phase = VolleySim.Phase.RALLY
+	sim.live = true
+	sim.last = 0
+	_check(not sim.may_touch(0) and not sim.may_touch(1) and sim.may_touch(2), "o saque é do outro time")
 
 
 func _test_block() -> void:
@@ -412,6 +446,9 @@ func _test_matches() -> void:
 	var blocks := 0
 	var wins := {}
 	var points := {}
+	# Os toques desde que a bola chegou ao lado de quem toca: quem, em ordem.
+	var chain := []
+	var broken := 0
 	for game in 50:
 		# Níveis diferentes em 45, nas três combinações; iguais no resto.
 		var pair: Array = [[1, 0], [2, 1], [2, 0]][game % 3] if game < 45 else [game % 3, game % 3]
@@ -431,6 +468,16 @@ func _test_matches() -> void:
 			rally = rally + VolleySim.DT if sim.live else 0.0
 			longest = maxf(longest, rally)
 			for event in sim.events:
+				if event["type"] == "hit":
+					var who: int = event["who"]
+					if event["kind"] in [Kind.SERVE, Kind.BLOCK]:
+						chain = []
+					else:
+						if not chain.is_empty() and sim.athletes[chain[-1]].team != sim.athletes[who].team:
+							chain = []
+						broken += int(not chain.is_empty() and chain[-1] == who)
+						chain.append(who)
+						broken += int(chain.size() > 3)
 				rallies += int(event["type"] == "point")
 				spikes += int(event["type"] == "hit" and event["kind"] == Kind.SPIKE)
 				blocks += int(event["type"] == "hit" and event["kind"] == Kind.BLOCK)
@@ -444,6 +491,7 @@ func _test_matches() -> void:
 			var sum: Array = points.get(key, [0, 0])
 			points[key] = [sum[0] + sim.score[strong_team], sum[1] + sim.score[1 - strong_team]]
 	_equals(ended, 50, "todas terminam")
+	_equals(broken, 0, "em nenhuma alguém toca duas vezes seguidas, nem o time quatro")
 	_check(longest < 60.0, "nenhum rali passa de 60 s (o maior, %.0f s)" % longest)
 	print("      %.1f s por ponto, contando a volta; %.1f cortadas e %.2f bloqueios por ponto" % [ticks * VolleySim.DT / rallies, float(spikes) / rallies, float(blocks) / rallies])
 	for key: String in wins:

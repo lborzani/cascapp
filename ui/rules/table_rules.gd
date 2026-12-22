@@ -50,7 +50,7 @@ static func for_game(id: StringName, options: Dictionary) -> Array[Dictionary]:
 		&"volley":
 			return [
 				_row("Vence quem fizer", "%d pontos" % int(options.get("points", 5))),
-				_row("Toques por time", "até 3"),
+				_row("Toques por time", "até 3, alternando"),
 				_row("Vantagem de dois pontos", "não precisa"),
 				_row("Sua dupla", "um bot, do Médio para cima"),
 			]

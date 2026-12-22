@@ -22,8 +22,8 @@ extends RefCounted
 ##
 ## A partida ([method start_match]) é uma sequência de ralis: saque, jogo, ponto e
 ## a volta aos lugares. Todo golpe cai dentro da quadra e o terceiro toque sempre
-## passa a rede; por isso o ponto é sempre de quem fez a bola cair do outro lado, e
-## não há toque a mais para apitar. Sem partida ([member goal] 0), só a bola e os
+## passa a rede; por isso o ponto é sempre de quem fez a bola cair do outro lado. Quem
+## tocou espera a dupla ([method may_touch]): o golpe a mais não sai, e não há o que apitar. Sem partida ([member goal] 0), só a bola e os
 ## jogadores andam: é como as provas isolam um golpe.
 
 enum Kind { NONE, PASS, SET, OVER, SPIKE, SERVE, BLOCK }
@@ -62,7 +62,7 @@ const DIVE_REACH := 1.0
 const DIVE_HIGH := 1.3
 ## Quanto o aperto espera pela bola (s): perdoa apertar um pouco antes.
 const BUFFER := 0.12
-## Quem tocou não toca de novo antes disto (s): o golpe não sai duas vezes.
+## A dupla de quem tocou não toca antes disto (s): os dois juntos valem um golpe.
 const RETOUCH := 0.25
 
 ## O mergulho: só com a bola a menos de `DIVE_TIME` s da areia e até `DIVE_MAX` m.
@@ -460,7 +460,7 @@ func _press(a: Athlete) -> void:
 	a.buffer = BUFFER
 	a.swing = Kind.SPIKE if a.airborne() else _ground_kind()
 	a.swing_time = 0.0
-	if a.airborne() or not live or time_to_land() > DIVE_TIME:
+	if a.airborne() or not live or time_to_land() > DIVE_TIME or not may_touch(athletes.find(a)):
 		return
 	var to := landing() - Vector2(a.pos.x, a.pos.z)
 	if landing().x * a.side() < 0.0 or to.length() <= REACH or to.length() > DIVE_MAX:
@@ -480,8 +480,7 @@ func _strike(index: int) -> void:
 	var a := athletes[index]
 	if not live or (a.buffer <= 0.0 and a.dive <= 0.0):
 		return
-	# Os dois do time não batem juntos na mesma bola, e o terceiro toque já foi.
-	if touches >= 3 or (last >= 0 and athletes[last].team == a.team and since_touch < RETOUCH) or not reaches(a):
+	if not may_touch(index) or not reaches(a):
 		return
 	var diving := a.dive > 0.0
 	var kind := Kind.SPIKE if a.airborne() else _ground_kind()
@@ -520,10 +519,21 @@ static func _aim(side: float, ahead: float, across: float) -> Vector2:
 	return Vector2(-side * (3.6 + 2.0 * ahead), across * 2.6)
 
 
+## A regra deixa `index` tocar agora: até três toques por time, e nunca a mesma pessoa
+## duas vezes seguidas. Do próprio time sem toque contado só vem o saque, que é do outro
+## lado. O bloqueio não conta: a bola volta para eles, e quem bloqueou pode tocar depois.
+func may_touch(index: int) -> bool:
+	if touches >= 3:
+		return false
+	if last < 0 or athletes[last].team != athletes[index].team:
+		return true
+	return last != index and touches > 0 and since_touch >= RETOUCH
+
+
 ## A bola está ao alcance de `a` agora.
 func reaches(a: Athlete) -> bool:
-	# A bola do outro lado não é dele.
-	if ball.x * a.side() < -0.2:
+	# A bola do outro lado não é dele: nem um pouco, porque a conta de toques zera na rede.
+	if ball.x * a.side() < 0.0:
 		return false
 	var flat := Vector2(ball.x - a.pos.x, ball.z - a.pos.z).length()
 	var height := ball.y - a.pos.y

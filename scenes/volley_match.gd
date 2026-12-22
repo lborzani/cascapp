@@ -124,6 +124,9 @@ func _physics_process(_delta: float) -> void:
 	var hit := pad.take_hit()
 	var jump := pad.take_jump()
 	if not autopilot:
+		# O segundo toque seguido não sai: diz por quê, em vez de parecer que falhou.
+		if hit and sim.live and sim.last == 0 and sim.touches in [1, 2] and sim.since_touch >= VolleySim.RETOUCH and sim.reaches(me):
+			_say("Agora é a dupla!")
 		me.stick = pad.stick
 		me.hit = hit
 		me.jump = jump

@@ -157,8 +157,8 @@ func _first(sim: VolleySim, index: int) -> int:
 func _mine(sim: VolleySim, index: int) -> bool:
 	if _claim == index:
 		return true
-	# Era do outro: só se ele já não chega, e eu sim.
-	return not _arrives(sim, _claim) and _arrives(sim, index)
+	# Era do outro: só se ele já não chega, e eu sim. Quem acabou de tocar não toca de novo.
+	return sim.last != index and not _arrives(sim, _claim) and _arrives(sim, index)
 
 
 func _distance(sim: VolleySim, index: int) -> float:
