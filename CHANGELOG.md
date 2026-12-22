@@ -7,6 +7,15 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.7
+
+- Partidas online mais firmes: se a internet cair e voltar, a mesa se acerta sozinha em todos os jogos. Na sinuca, a partida não volta mais atrás.
+- Batalha naval: fechou o app no meio da partida? Volte e a sua frota e os tiros estão lá.
+- Se o outro jogador vai embora enquanto você está sem internet, o jogo avisa quando você volta, em vez de deixar você esperando.
+- Metrópole até a falência: os bots agora negociam entre si para fechar cores. As partidas têm fim, e eles jogam melhor.
+- Seu histórico, seu nome e seus prêmios ficam guardados mesmo se o app fechar de repente.
+- Quando alguém sai de uma mesa de três ou mais, um bot assume o lugar e a partida segue sem travar.
+
 ## 1.99.6
 
 - Jogo novo: Vôlei de praia. Jogue em dupla com um bot contra outros dois, com o seu avatar, em três níveis.

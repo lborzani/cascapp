@@ -2,7 +2,11 @@ extends Node
 
 ## Teste do menu e da tela de pareamento, com os autoloads de verdade.
 ##
-##   godot --headless --path . res://tests/pairing_probe.tscn
+##   node tools/test.mjs pairing
+##
+## Precisa de um relay em `CHESS_RELAY_URL`. Sem ele não roda: abriria salas, uma
+## delas pública, no relay de produção. A esteira de release o chama assim, e lá
+## quem responde por ele é a CI do mesmo commit.
 ##
 ## Existe por causa do que as rodadas de teste em aparelho encontraram: a tela
 ## abria, o QR aparecia, e nenhum caminho conectava. As causas eram invisíveis
@@ -23,6 +27,10 @@ var _failures := 0
 
 
 func _ready() -> void:
+	if not OS.has_environment(RelayBridge.URL_ENV):
+		print("PULADO — sem %s" % RelayBridge.URL_ENV)
+		get_tree().quit()
+		return
 	await _probe_game_picker()
 	await _probe_favorite()
 	await _probe_tile_star()
