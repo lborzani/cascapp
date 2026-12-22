@@ -88,6 +88,7 @@ const GAME_COLORS := {
 	"pool": Color("59d36b"),
 	"bowling": Color("4f8bff"),
 	"kart": Color("ff5c4a"),
+	"volley": Color("f7a8c4"),
 }
 
 ## Casas do último lance, sólidas e em dois tons como no protótipo: um limão

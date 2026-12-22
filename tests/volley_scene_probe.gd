@@ -1,0 +1,154 @@
+extends SceneTree
+
+## A cena do vôlei, sem tela.
+##
+##   godot --headless --fixed-fps 60 --path . --script res://tests/volley_scene_probe.gd
+##
+## O que se cobra: a câmera mostra a quadra, a rede e o alto do arco em 16:9 e em
+## 20:9, sem os controles por cima de quem joga; o controle anda, pula e bate com
+## dois dedos; a máquina lança bolas; e a pergunta de sair para tudo.
+
+const ShotStage := preload("res://tests/shot_stage.gd")
+
+var _failures := 0
+
+
+func _initialize() -> void:
+	create_timer(120.0).timeout.connect(func() -> void:
+		printerr("FALHOU: passou do prazo")
+		quit(1))
+	_run()
+
+
+func _run() -> void:
+	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 720)]:
+		_check(await _probe_camera(size) == true, "câmera %s conferida" % size)
+	_check(await _probe_play() == true, "jogo conferido")
+	if _failures == 0:
+		print("OK — cena do vôlei.")
+	else:
+		printerr("%d teste(s) falharam." % _failures)
+	quit(1 if _failures > 0 else 0)
+
+
+func _probe_camera(size: Vector2i) -> bool:
+	print("a câmera em %dx%d" % [size.x, size.y])
+	var stage := ShotStage.make(root, size)
+	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
+	stage.add_child(scene)
+	await _frames(3)
+	var camera: Camera3D = scene.camera
+	var view := Vector2(stage.size_2d_override)
+	var scale := view.x / camera.get_viewport().get_visible_rect().size.x
+	var see := func(at: Vector3) -> Vector2: return camera.unproject_position(at) * scale
+	var screen := Rect2(Vector2.ZERO, view)
+	var x := VolleySim.HALF_X
+	var z := VolleySim.HALF_Z
+	var corners := true
+	for spot: Vector3 in [Vector3(-x, 0, z), Vector3(x, 0, z), Vector3(-x, 0, -z), Vector3(x, 0, -z)]:
+		corners = corners and screen.grow(-20.0).has_point(see.call(spot))
+	_check(corners, "a quadra inteira aparece")
+	_check(absf(see.call(Vector3(0, 1, 0)).x - view.x / 2.0) < 1.0, "a rede fica no meio")
+	var top: float = see.call(Vector3(0.0, VolleySim.PASS_PEAK + VolleySim.BALL_R, -z)).y
+	_check(top > 0.0, "o alto do arco cabe na tela (a %.0f do topo)" % top)
+	var edge: float = see.call(Vector3(-x - VolleySim.APRON_X, 1.0, z + VolleySim.APRON_Z)).x
+	_check(edge > 0.0, "e quem sai pelo canto de perto continua na tela (a %.0f da borda)" % edge)
+	# Quem está dentro da quadra, dos pés à cabeça, contra cada controle.
+	var circles := [[scene.pad._stick_home(), VolleyPad.STICK_R]]
+	for button: Array in scene.pad._buttons().values():
+		circles.append(button)
+	var gap := 999.0
+	for i in 25:
+		for j in 7:
+			var foot := Vector3(lerpf(-x, x, i / 24.0), 0.0, lerpf(-z, z, j / 6.0))
+			for height: float in [0.0, 0.6, 1.2, 1.9]:
+				for circle: Array in circles:
+					gap = minf(gap, (see.call(foot + Vector3.UP * height) as Vector2).distance_to(circle[0]) - float(circle[1]))
+	_check(gap > 0.0, "nenhum controle cobre quem está na quadra (folga de %.0f)" % gap)
+	stage.free()
+	return true
+
+
+func _probe_play() -> bool:
+	print("o jogo")
+	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
+	root.add_child(scene)
+	await _frames(3)
+	var sim: VolleySim = scene.sim
+	var me: VolleySim.Athlete = scene.me
+	var pad: VolleyPad = scene.pad
+	_check(root.get_node("Game").games_in(&"esporte").has(&"volley"), "está no catálogo do build de teste")
+	scene._wait = 0.0
+	await _frames(2)
+	_check(sim.live and sim.landing().x < 0.0, "a máquina lança para o meu lado")
+	scene._wait = 99.0
+
+	print("dois dedos")
+	sim.live = false
+	var from := me.pos
+	_touch(0, Vector2(120, 300), true)
+	_drag(0, Vector2(120, 250))
+	await _frames(20)
+	_check(me.pos.z < from.z - 1.0 and absf(me.pos.x - from.x) < 0.1, "o polegar para cima leva ao fundo da tela")
+	_touch(1, pad._buttons()["jump"][0], true)
+	await _frames(3)
+	_check(me.airborne() and pad.stick.y < -0.9, "PULAR pula sem soltar o direcional")
+	_touch(1, pad._buttons()["jump"][0], false)
+	_touch(0, Vector2(120, 250), false)
+	_check(pad.stick == Vector2.ZERO, "levantar o polegar para")
+	await _frames(60)
+	# Apertar e soltar entre dois ticks: o aperto não se perde.
+	sim.throw_ball(me.pos + Vector3(0.3, 1.2, 0.0), Vector2(me.pos.x, me.pos.z), 1.5)
+	_touch(1, pad._buttons()["hit"][0], true)
+	_touch(1, pad._buttons()["hit"][0], false)
+	await _frames(2)
+	_equals(sim.touches, 1, "um toque rápido no BATER bate na bola")
+
+	print("o desenho e a pergunta de sair")
+	await _frames(5)
+	var drawn: Vector3 = scene.players[0].position
+	_check(drawn.distance_to(me.pos) < 0.2, "o avatar está onde a conta diz")
+	_check(scene._marker.visible, "e o círculo marca a queda")
+	scene.go_back()
+	await _frames(2)
+	var held := sim.ball
+	await _frames(20)
+	_check(sim.ball == held, "a bola para no ar")
+	scene._leave._dismiss()
+	await _frames(20)
+	_check(sim.ball != held, "e continuar a solta")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func _touch(index: int, at: Vector2, pressed: bool) -> void:
+	var event := InputEventScreenTouch.new()
+	event.index = index
+	event.position = at
+	event.pressed = pressed
+	root.push_input(event, true)
+
+
+func _drag(index: int, at: Vector2) -> void:
+	var event := InputEventScreenDrag.new()
+	event.index = index
+	event.position = at
+	root.push_input(event, true)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await physics_frame
+
+
+func _equals(got: Variant, wanted: Variant, label: String) -> void:
+	_check(got == wanted, label if got == wanted else "%s (obtido %s, esperado %s)" % [label, got, wanted])
+
+
+func _check(condition: bool, label: String) -> void:
+	if condition:
+		print("  ok  ", label)
+	else:
+		_failures += 1
+		printerr("  FALHOU  ", label)
