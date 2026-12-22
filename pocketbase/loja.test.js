@@ -17,6 +17,10 @@ test("prêmio por desfecho, dentro do teto do dia", () => {
   assert.strictEqual(loja.rewardFor("bowling", "win", 0), 25)
   assert.strictEqual(loja.rewardFor("chess", "draw", 0), 15)
   assert.strictEqual(loja.rewardFor("uno", "loss", 0), 10)
+  // O kart paga por posição: 1º é "win", 2º e 3º "draw", do 4º ao 6º "loss".
+  assert.strictEqual(loja.rewardFor("kart", "win", 0), 25)
+  assert.strictEqual(loja.rewardFor("kart", "draw", 0), 15)
+  assert.strictEqual(loja.rewardFor("kart", "loss", 0), 10)
   assert.strictEqual(loja.rewardFor("uno", "win", loja.REWARD_CAP - 7), 7)
   assert.strictEqual(loja.rewardFor("uno", "win", loja.REWARD_CAP), 0)
   assert.strictEqual(loja.rewardFor("xadrez", "win", 0), null)

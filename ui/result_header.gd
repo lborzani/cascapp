@@ -25,6 +25,10 @@ var mood := Mood.WIN:
 		if _badge != null:
 			_badge.queue_redraw()
 
+## A posição de chegada, nos jogos que têm uma (o kart). Do 2º em diante o selo a
+## escreve no lugar do "=" e da taça: 2º lugar não é empate.
+var place := 0
+
 ## A chuva de confete da camada onde o cartão mora, quando o cabeçalho foi
 ## montado por `attach()`.
 var confetti: Confetti = null
@@ -195,6 +199,10 @@ func _draw_badge() -> void:
 	var ink := AppTheme.ACCENT_INK if mood == Mood.WIN else AppTheme.TEXT_DIM
 	_badge.draw_circle(center + Vector2(0.0, EDGE), radius, edge)
 	_badge.draw_circle(center, radius, fill)
+	if place > 1:
+		var face := AppTheme.display(700)
+		_badge.draw_string(face, Vector2(0.0, center.y + 14.0), "%dº" % place, HORIZONTAL_ALIGNMENT_CENTER, BADGE, 40, ink)
+		return
 	if mood == Mood.DRAW:
 		for dy: float in [-7.0, 7.0]:
 			_badge.draw_line(center + Vector2(-16.0, dy), center + Vector2(16.0, dy), ink, 6.0, true)

@@ -7,6 +7,13 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.4
+
+- Jogo novo: Kart. Corra três voltas com o seu avatar contra cinco bots, em três níveis.
+- Três pistas: as ruas da Metrópole, a orla e um salão de jogos gigante, com peças de xadrez do tamanho de prédios.
+- Segure DRIFT na curva para juntar faíscas e solte para ganhar um turbo.
+- Quanto melhor a sua posição na chegada, mais moedas.
+
 ## 1.99.3
 
 - Jogo novo: Truco Paulista. Jogue mano a mano ou em duplas, contra o computador ou online com os amigos. Cadeira vazia vira bot.

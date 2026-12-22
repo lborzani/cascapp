@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="GameRulesDoc" format=3]
+
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+
+[resource]
+script = ExtResource("1_doc")
+title = "Kart"
+objective = "Chegar na frente dos outros cinco karts depois de três voltas."
+steps = PackedStringArray("Escolha a pista e o nível dos bots. Você larga em último.", "Espere a contagem: 3, 2, 1, Vai!", "Segure ▲ para acelerar e gire o volante da esquerda para virar. ▼ freia e dá ré.", "Na curva, segure DRIFT enquanto vira. O kart escorrega e solta faíscas.", "Quando as faíscas ficarem azuis, solte o DRIFT e ganhe um turbo. Laranjas, o turbo dura mais.", "Complete as três voltas. A posição e a volta ficam no canto de cima.")
+notes = PackedStringArray("Cortar caminho não conta: a volta só vale passando pela pista inteira.", "Bater na mureta tira velocidade. Quem cai da pista volta para o meio dela.", "Quem está atrás corre um pouco mais. Quem lidera nunca recebe essa ajuda.", "O 1º lugar ganha mais moedas, depois o 2º e o 3º. Do 4º ao 6º também ganham.", "Sair no meio da corrida não dá prêmio.")

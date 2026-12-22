@@ -79,11 +79,62 @@ func _run() -> void:
 	_touch(0, buttons["gas"][0], false)
 	_check(not pad.gas, "levantar o dedo solta tudo")
 
+	print("a pergunta de sair para a corrida")
+	pad.gas = true
+	await _frames(60)
+	scene.go_back()
+	await _frames(2)
+	var held_at := kart.global_position
+	var held_time: float = scene.race.time
+	await _frames(30)
+	_check(kart.global_position.is_equal_approx(held_at), "o kart fica onde estava")
+	_check(is_equal_approx(scene.race.time, held_time), "e o tempo também")
+	scene._leave._dismiss()
+	await _frames(30)
+	_check(scene.race.time > held_time and not kart.global_position.is_equal_approx(held_at), "continuar solta os dois")
+	scene.queue_free()
+	await process_frame
+	await _probe_app()
+
 	if _failures == 0:
 		print("OK — cena do kart.")
 	else:
 		printerr("%d teste(s) falharam." % _failures)
 	quit(1 if _failures > 0 else 0)
+
+
+## Do catálogo ao prêmio. `Game` pelo nó: um `--script` não conhece os autoloads.
+func _probe_app() -> void:
+	print("no app")
+	var game := root.get_node("Game")
+	_check(game.games_in(&"esporte").has(&"kart"), "o kart está no catálogo, em Esporte")
+	game.start_solo(&"kart")
+	game.set_format(2, &"kart")
+	var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
+	root.add_child(scene)
+	await process_frame
+	_equals(scene.track, "salao", "a corrida abre na pista escolhida")
+	_check(game.match_started_at > 0, "e conta como partida")
+	game.match_started_at = 0  # daqui em diante nada entra no histórico do aparelho
+	scene._count = 0.0
+	# Na ordem de `ResultHeader.Mood`: 0 vitória, 1 empate, 2 derrota.
+	var paid := []
+	for place in range(1, 7):
+		scene.race = KartRace.new(scene.curve.get_baked_length(), scene.racers)
+		for i in place:
+			scene.race.racers[i if i < place - 1 else scene.player].finish = 100.0 + i
+		scene.race.time = 110.0
+		scene._show_result()
+		paid.append([scene._result_header.place, scene._result_header.mood])
+	_equals(paid, [[1, 0], [2, 1], [3, 1], [4, 2], [5, 2], [6, 2]], "1º paga vitória, 2º e 3º empate, o resto derrota")
+	scene._again()
+	_check(not scene._result.visible and scene._count > 0.0, "correr de novo volta para a contagem")
+	scene.queue_free()
+	await process_frame
+
+
+func _equals(got: Variant, wanted: Variant, label: String) -> void:
+	_check(got == wanted, label if got == wanted else "%s (obtido %s)" % [label, got])
 
 
 func _touch(index: int, at: Vector2, pressed: bool) -> void:

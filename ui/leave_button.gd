@@ -194,6 +194,11 @@ func _dismiss() -> void:
 	_layer = null
 
 
+## A pergunta está na tela. O kart para a corrida enquanto isso.
+func asking() -> bool:
+	return _layer != null
+
+
 func _accept() -> void:
 	_dismiss()
 	confirmed.emit()

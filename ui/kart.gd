@@ -138,6 +138,13 @@ func place(at: Vector3, facing: Vector3) -> void:
 	_curr = global_transform
 
 
+## Para o kart onde está (a pergunta de sair), ou o solta.
+func hold(on: bool) -> void:
+	set_physics_process(not on)
+	# Sem tick novo, o desenho ficaria indo e voltando entre os dois últimos.
+	_prev = _curr
+
+
 ## O kart entre o tick de física anterior e o atual, na fração em que o quadro
 ## está. A física anda a 60 Hz e a tela do celular a 60, 90 ou 120: desenhar o
 ## corpo direto faz o kart (e a câmera atrás dele) andar aos solavancos.

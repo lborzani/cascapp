@@ -417,8 +417,19 @@ func _select_clock(index: int) -> void:
 func _build_formats() -> void:
 	_clear(_formats)
 	var formats := Game.formats_of(game_id)
+	# As pistas do kart são três cartões com miniatura; os outros formatos, chips.
+	var tracks: bool = not formats.is_empty() and formats[0].has("track")
+	_formats.columns = 3 if tracks else 2
+	(_section("format").get_child(0) as Label).text = "PISTA" if tracks else "FORMATO"
 	for index in formats.size():
-		_formats.add_child(_chip(str(formats[index]["label"]), _select_format.bind(index)))
+		var chip := _chip(str(formats[index]["label"]), _select_format.bind(index))
+		if tracks:
+			chip.icon = load("res://assets/kart/tracks/%s.png" % formats[index]["track"])
+			chip.expand_icon = true
+			chip.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+			chip.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+			chip.custom_minimum_size.y = 112
+		_formats.add_child(chip)
 	if not formats.is_empty():
 		_select_format(_format_index())
 

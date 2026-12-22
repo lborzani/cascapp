@@ -73,7 +73,7 @@ func _rules() -> void:
 
 func _races() -> void:
 	var only := OS.get_cmdline_user_args()
-	var tracks: Array = load("res://scenes/kart_match.gd").TRACKS
+	var tracks: Array = ["metropole", "orla", "salao"]
 	for track: String in tracks:
 		if only.is_empty() or track in only:
 			await _track_races(track)

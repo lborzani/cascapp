@@ -40,6 +40,13 @@ static func for_game(id: StringName, options: Dictionary) -> Array[Dictionary]:
 				_row("Strike ou spare no décimo", "bolas extras"),
 				_row("Pinos", "física de verdade"),
 			]
+		&"kart":
+			return [
+				_row("Voltas", str(KartRace.LAPS)),
+				_row("Na pista", "você e 5 bots"),
+				_row("Quem está atrás", "corre até %d%% mais" % roundi(KartRace.ASSIST_MAX * 100.0)),
+				_row("Moedas", "mais para o 1º, depois 2º e 3º"),
+			]
 	return []
 
 

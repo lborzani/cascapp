@@ -43,7 +43,7 @@ const REWARDS = { win: 25, draw: 15, loss: 10 }
 // total do dia. Para fechar de vez, o relay arbitra o prêmio online, como já
 // faz com o Elo do xadrez (`relay/src/ratings.ts`).
 const REWARD_CAP = 300
-const GAMES = ["chess", "checkers", "battleship", "ludo", "monopoly", "uno", "truco", "pool", "bowling"]
+const GAMES = ["chess", "checkers", "battleship", "ludo", "monopoly", "uno", "truco", "pool", "bowling", "kart"]
 // Os onze encaixes da loja de antes, os seis de roupa do avatar e as quatro
 // cores, com folga. O mesmo número do `LOOK_SLOTS` de `core/cosmetics.gd`.
 const LOOK_SLOTS = 24

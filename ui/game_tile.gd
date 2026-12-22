@@ -245,6 +245,22 @@ static func draw_art(
 			canvas.draw_circle(ball, unit * 0.52, ink)
 			for spot: Vector2 in [Vector2(-0.2, -0.22), Vector2(0.06, -0.3), Vector2(-0.08, 0.04)]:
 				canvas.draw_circle(ball + spot * unit, unit * 0.08, hole)
+		"kart":
+			# De lado, correndo para a direita: o piloto de capacete, o volante, a
+			# carroceria baixa e as duas rodas grandes.
+			canvas.draw_circle(center + Vector2(-0.22, -0.62) * unit, unit * 0.36, ink)
+			canvas.draw_line(center + Vector2(-0.02, -0.62) * unit, center + Vector2(0.16, -0.62) * unit, hole, unit * 0.16)
+			canvas.draw_line(center + Vector2(0.62, 0.1) * unit, center + Vector2(0.3, -0.3) * unit, ink, unit * 0.14, true)
+			canvas.draw_colored_polygon(PackedVector2Array([
+				center + Vector2(-1.1, -0.2) * unit, center + Vector2(-0.62, -0.2) * unit,
+				center + Vector2(-0.35, 0.08) * unit, center + Vector2(0.55, 0.08) * unit,
+				center + Vector2(1.15, 0.36) * unit, center + Vector2(1.15, 0.6) * unit,
+				center + Vector2(-1.1, 0.6) * unit,
+			]), ink)
+			for x: float in [-0.66, 0.66]:
+				canvas.draw_circle(center + Vector2(x, 0.56) * unit, unit * 0.48, hole)
+				canvas.draw_circle(center + Vector2(x, 0.56) * unit, unit * 0.38, ink)
+				canvas.draw_circle(center + Vector2(x, 0.56) * unit, unit * 0.13, hole)
 		_:
 			# Xadrez, e qualquer jogo que ainda não tenha desenho: a peça dele em
 			# silhueta, inclinada.

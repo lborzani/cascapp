@@ -145,6 +145,14 @@ jobs:
           godot --headless --fixed-fps 60 --path . --script res://tests/bowling_physics_probe.gd
           godot --headless --fixed-fps 60 --path . res://tests/bowling_scene_probe.tscn
 
+      # O kart: corridas inteiras de bots nas três pistas, e a cena do catálogo ao
+      # prêmio.
+      - name: Kart
+        run: |
+          godot --headless --fixed-fps 60 --path . --script res://tests/kart_physics_probe.gd
+          godot --headless --fixed-fps 60 --path . --script res://tests/kart_race_probe.gd
+          godot --headless --fixed-fps 60 --path . --script res://tests/kart_scene_probe.gd
+
       # Som: barramentos e música só no cardápio.
       - name: Som
         run: godot --headless --fixed-fps 60 --path . res://tests/sound_probe.tscn

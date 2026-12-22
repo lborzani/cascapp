@@ -97,6 +97,11 @@ const SHOTS := [
 	["res://scenes/match.tscn", "31_pecas_divididas"],
 	["res://scenes/match.tscn", "33_conjuntos_divididos"],
 	["res://scenes/match.tscn", "35_etiqueta_perfil"],
+	["res://scenes/main_menu.tscn", "36_folha_kart"],
+	["res://scenes/kart_match.tscn", "36b_kart_largada"],
+	["res://scenes/kart_match.tscn", "36c_kart_corrida"],
+	["res://scenes/kart_match.tscn", "36d_kart_resultado"],
+	["res://scenes/kart_match.tscn", "36e_kart_podio"],
 ]
 
 ## Espanhola até a troca em c6: material trocado dos dois lados, então as duas
@@ -152,6 +157,7 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_brasileira",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -500,6 +506,10 @@ func _next() -> void:
 			# oferecesse. O print prova que a seção é genérica e não de Metrópole.
 			Game.start_hotseat(Game.UNO)
 			Game.set_format(1, Game.UNO)
+		"36_folha_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
+			Game.start_solo(Game.KART)
+			Game.bot_level = 1
+			Game.kart_track = 1
 		"14_bot":
 			Game.bot_level = 1
 			Game.bot_side = Board.Side.BLACK
@@ -681,7 +691,7 @@ func _next() -> void:
 		# O histórico é o do aparelho de quem roda a folha: vazio numa máquina
 		# nova, cheio na de quem joga. Os dois estados valem ser vistos.
 		_scene._open_history()
-	elif shot in ["01b_folha", "01k_folha_manutencao"]:
+	elif shot in ["01b_folha", "01k_folha_manutencao", "36_folha_kart"]:
 		_scene._open_sheet(Game.game_id)
 	elif shot == "01d_como_jogar":
 		# A página por cima da folha, no formato de duas abas: é o caso que mostra
@@ -763,6 +773,10 @@ func _next() -> void:
 		_stage_bowling(_scene, shot == "25b_boliche_balanco")
 	elif shot == "22_sinuca" or shot == "22b_sinuca_brasileira":
 		_stage_pool(_scene)
+	elif shot == "36c_kart_corrida":
+		_scene.autopilot = true
+	elif shot in ["36d_kart_resultado", "36e_kart_podio"]:
+		_stage_kart_finish(_scene, 0 if shot == "36d_kart_resultado" else 2)
 	elif shot.begins_with("22c"):
 		_stage_pool(_scene)
 		# A mira da folha é do assento da vez; o taco que se julga é o do dono.
@@ -900,6 +914,20 @@ func _play_opening(scene: Node, plies: int = OPENING.size()) -> void:
 	scene._board.cancel_animation()
 	scene._refresh()
 
+## O fim da corrida com `ahead` bots na frente do jogador e o resto na pista.
+func _stage_kart_finish(scene: Node, ahead: int) -> void:
+	scene._count = 0.0
+	Game.match_started_at = 0  # não entra no histórico do aparelho
+	scene.race.time = 151.42
+	for i in scene.racers:
+		scene.race.racers[i].distance = scene.race.length * KartRace.LAPS - 12.0 * (i + 1)
+	for i in ahead + 1:
+		var racer: KartRace.Racer = scene.race.racers[i if i < ahead else scene.player]
+		racer.lap = KartRace.LAPS + 1
+		racer.finish = 147.0 + i * 1.7
+	scene._show_result()
+
+
 func _setup_check(scene: Node) -> void:
 	var s: MatchState = scene._state
 	s.squares = Board.empty_squares()
@@ -959,7 +987,8 @@ func _process(_delta: float) -> void:
 	# As cenas entram com um fade de 0,16s, e `modulate` no nó raiz é aplicado a
 	# cada filho separadamente — no meio do fade um painel opaco deixa o que está
 	# atrás aparecer. Um print tirado cedo demais documenta um bug que não existe.
-	if _frames == 40:
+	# A corrida precisa de chão: 8 s, com a contagem da largada.
+	if _frames == (480 if _shots[_index][1] == "36c_kart_corrida" else 40):
 		Stage.save(_stage, "user://shots/%s.png" % _shots[_index][1])
 		print("shot ", _shots[_index][1])
 		_next()

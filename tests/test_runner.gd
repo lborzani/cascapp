@@ -1460,6 +1460,8 @@ func _test_history() -> void:
 	_equals(MatchLog.result_text(uno), "Vitória", "e o texto da lista")
 	_equals(MatchLog.entry(&"ludo", true, "hotseat", 0, "", [], 1, 2)["result"], "", "mesmo aparelho: sem resultado")
 	_equals(MatchLog.entry(&"pool", false, "online", 1, "", [], 1, 2)["result"], MatchLog.DRAW, "empate")
+	_equals(MatchLog.result_text(MatchLog.entry(&"pool", false, "online", 1, "", [], 1, 2)), "Empate", "com o nome na lista")
+	_equals(MatchLog.result_text(MatchLog.entry(&"kart", false, "solo", 1, "", [], 1, 2)), "Pódio", "no kart, 2º e 3º não são empate")
 	_equals(MatchLog.entry(&"chess", false, "online", -1, "", [], 1, 2)["result"], "", "abandono: sem resultado")
 	_check(MatchLog.same_match(uno, &"uno", 100), "mesmo jogo e mesmo começo: a mesma partida")
 	_check(not MatchLog.same_match(uno, &"uno", 101), "a revanche começa de novo: outra partida")

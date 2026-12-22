@@ -11,8 +11,6 @@ extends Node3D
 ## A pista vem do Blender (`art/kart/build_tracks.py`): o `.glb` com o asfalto, a
 ## mureta e o cenário, e o `.json` com a linha central e as cores do céu.
 
-## As pistas, na ordem em que o jogo as oferece.
-const TRACKS := ["metropole", "orla", "salao"]
 const TRACK_PATH := "res://assets/kart/tracks/%s"
 const ROAD_WIDTH := 10.0
 ## A esta distância da câmera (m, até o meio do bloco) os prédios trocam para a
@@ -37,14 +35,13 @@ const GO_SHOWN := 0.8
 
 ## Para as provas, antes de entrar na árvore: quantos correm, se o kart do
 ## jogador também é da máquina, o nível (-1 é o escolhido, `Game.bot_level`) e
-## a semente da primeira corrida.
+## a semente da primeira corrida (0 sorteia).
 var racers := RACERS
 var autopilot := false
 var level := -1
-var race_seed := 1
-## A pista (de [constant TRACKS]); vazia é a última escolhida.
+var race_seed := 0
+## A pista (`track` de `Game.KART_TRACKS`); vazia é a escolhida na folha do jogo.
 var track := ""
-static var _last_track := "metropole"
 
 var curve := Curve3D.new()
 var karts: Array[Kart] = []
@@ -61,9 +58,9 @@ var _camera_yaw := 0.0
 var _count := 0.0
 var _go := 0.0
 var _result: Control = null
-## Só no build de teste: troca a pista e mostra os quadros por segundo.
-var _track_button: Button = null
 var _result_title: Label = null
+var _result_header: ResultHeader = null
+var _held := false
 var _result_rows: GridContainer = null
 var _leave: LeaveButton = null
 
@@ -72,9 +69,11 @@ func _ready() -> void:
 	Orientation.to_landscape(get_tree())
 	# Só aqui a tela principal desenha 3D; ao sair, volta como estava.
 	get_viewport().msaa_3d = Viewport.MSAA_2X
+	Game.begin_match()
+	if race_seed == 0:
+		race_seed = randi_range(1, 1 << 20)
 	if track.is_empty():
-		track = _last_track
-	_last_track = track
+		track = Game.KART_TRACKS[Game.kart_track]["track"]
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TRACK_PATH % track + ".json"))
 	_build_world(data)
 	_build_track(data)
@@ -121,6 +120,13 @@ func start_race() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	# A pergunta de sair para a corrida: quem respondeu "continuar" volta de onde estava.
+	if _leave.asking() != _held:
+		_held = _leave.asking()
+		for each in karts:
+			each.hold(_held)
+	if _held:
+		return
 	var dt := KartPhysics.DT
 	if _count > 0.0:
 		_count -= dt
@@ -165,8 +171,6 @@ func _process(delta: float) -> void:
 	_place_camera(delta)
 	var time := race.finish_time(player) if race.finished(player) else race.time
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), KartRace.LAPS, time, kart.physics.speed)
-	if _track_button != null:
-		_track_button.text = "%s · %d fps" % [track.capitalize(), Engine.get_frames_per_second()]
 
 
 func _drive(each: Kart, steer: float, gas: bool, brake: bool, drift: bool) -> void:
@@ -197,7 +201,8 @@ func _show_result() -> void:
 	for i in racers:
 		order.append(i)
 	order.sort_custom(func(a: int, b: int) -> bool: return race.finish_time(a) < race.finish_time(b))
-	_result_title.text = "Você chegou em %dº" % (order.find(player) + 1)
+	var mine := order.find(player) + 1
+	_result_title.text = "Você venceu!" if mine == 1 else "%dº lugar" % mine
 	for child in _result_rows.get_children():
 		child.queue_free()
 	for place in order.size():
@@ -210,9 +215,17 @@ func _show_result() -> void:
 				cell.add_theme_color_override("font_color", AppTheme.ACCENT)
 			_result_rows.add_child(cell)
 	_result.visible = true
+	# O prêmio é o dos outros jogos: 1º paga como vitória, 2º e 3º como empate e o
+	# resto como derrota.
+	var mood := ResultHeader.Mood.WIN if mine == 1 else (ResultHeader.Mood.DRAW if mine <= 3 else ResultHeader.Mood.LOSS)
+	var time_stat := [KartHud.clock(race.finish_time(player)), "tempo"]
+	_result_header.place = mine
+	_result_header.celebrate(mood, [time_stat])
+	Game.record_result(mood, [["%dº" % mine, "lugar"], time_stat])
 
 
 func _again() -> void:
+	Game.restart_match()
 	race_seed += 1
 	start_race()
 
@@ -338,19 +351,6 @@ func _build_ui() -> void:
 	report.offset_top = 12.0
 	report.offset_bottom = 56.0
 	root.add_child(report)
-	if OS.is_debug_build():
-		# ponytail: troca de pista só para o teste; sai com a escolha na folha do jogo (Fase 5).
-		_track_button = Button.new()
-		_track_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		_track_button.offset_left = -290.0
-		_track_button.offset_right = -120.0
-		_track_button.offset_top = 12.0
-		_track_button.offset_bottom = 56.0
-		_track_button.focus_mode = Control.FOCUS_NONE
-		_track_button.pressed.connect(func() -> void:
-			_last_track = TRACKS[(TRACKS.find(track) + 1) % TRACKS.size()]
-			get_tree().reload_current_scene())
-		root.add_child(_track_button)
 	_build_result(root)
 
 
@@ -368,7 +368,8 @@ func _quit() -> void:
 	get_tree().change_scene_to_file(Nav.MENU_SCENE)
 
 
-## O cartão do fim: a posição do jogador, a tabela dos 6 e os botões.
+## O cartão do fim: de um lado a posição, o prêmio e os botões; do outro, a tabela
+## dos 6. Lado a lado porque a tela deitada não tem altura para os dois.
 func _build_result(root: Control) -> void:
 	_result = Control.new()
 	_result.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -382,7 +383,6 @@ func _build_result(root: Control) -> void:
 	panel.set_anchors_preset(Control.PRESET_CENTER)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	panel.custom_minimum_size = Vector2(340, 0)
 	_result.add_child(panel)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -390,7 +390,12 @@ func _build_result(root: Control) -> void:
 	panel.add_child(margin)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	margin.add_child(column)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", AppTheme.SPACE_L)
+	margin.add_child(halves)
+	column.custom_minimum_size.x = 250
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	halves.add_child(column)
 	_result_title = Label.new()
 	_result_title.theme_type_variation = &"Display"
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -399,8 +404,9 @@ func _build_result(root: Control) -> void:
 	_result_rows.columns = 3
 	_result_rows.add_theme_constant_override("h_separation", AppTheme.SPACE_M)
 	_result_rows.add_theme_constant_override("v_separation", 0)
-	_result_rows.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(_result_rows)
+	_result_rows.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	halves.add_child(_result_rows)
+	_result_header = ResultHeader.attach(_result_title, _result_title, _result)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", AppTheme.SPACE_S)
 	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -414,4 +420,5 @@ func _build_result(root: Control) -> void:
 	again.text = "Correr de novo"
 	again.theme_type_variation = &"PrimaryButton"
 	again.pressed.connect(_again)
+	GameLock.guard(again, Game.KART)
 	buttons.add_child(again)

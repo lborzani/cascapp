@@ -452,6 +452,11 @@ func _probe_game_sheet() -> void:
 	await get_tree().process_frame
 	_check(sheet._section("level").visible, "o kart tem nível")
 	_check(not sheet._section("side").visible, "e não tem cor de peça")
+	_check(sheet._section("format").visible, "e pergunta a pista")
+	_equals(sheet._formats.get_child_count(), Game.KART_TRACKS.size(), "um cartão por pista")
+	_check((sheet._formats.get_child(1) as Button).icon != null, "com miniatura")
+	sheet._formats.get_child(1).pressed.emit()
+	_equals(Game.kart_track, 1, "tocar escolhe a pista")
 	sheet.open(Game.CHESS, Game.Mode.SOLO)
 	await get_tree().process_frame
 	_check(not sheet._section("visibility").visible, "sem sala, sem quem pode entrar")

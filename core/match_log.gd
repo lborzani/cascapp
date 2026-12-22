@@ -69,7 +69,8 @@ static func result_text(game: Dictionary) -> String:
 		LOSS:
 			return "Derrota"
 		DRAW:
-			return "Empate"
+			# No kart, 2º e 3º lugar pagam como empate, mas não são um.
+			return "Pódio" if game_of(game) == &"kart" else "Empate"
 	return ""
 
 

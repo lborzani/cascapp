@@ -270,9 +270,8 @@ const GAMES := [
 		"bot_levels": false,
 		"visible": true,
 	},
-	# Kart: corrida arcade com os avatares, em paisagem. Em construção (plano
-	# "Cascapp kart com os avatares"): `debug_only` só mostra no build de teste,
-	# até a Fase 5 pôr no catálogo de verdade.
+	# Kart: corrida arcade com os avatares, em paisagem. Só contra bots: são seis na
+	# pista, e o online precisa da posição de cada kart em tempo real.
 	{
 		"id": KART,
 		"title": "Kart",
@@ -281,10 +280,10 @@ const GAMES := [
 		"scene": "res://scenes/kart_match.tscn",
 		"modes": [Mode.SOLO],
 		"clock": false,
-		"players": 1,
+		"players": 6,
 		"bot_levels": true,
+		"landscape": true,
 		"visible": true,
-		"debug_only": true,
 	},
 ]
 
@@ -296,6 +295,14 @@ const GAMES := [
 const POOL_FORMATS := [
 	{"label": "Mata-mata", "value": PoolRules.Format.KNOCKOUT},
 	{"label": "Brasileira", "value": PoolRules.Format.BRAZILIAN},
+]
+
+## As pistas do kart. `track` é o nome dos arquivos em `assets/kart/tracks/` (o
+## modelo, a linha central e a miniatura da folha).
+const KART_TRACKS := [
+	{"label": "Metrópole", "value": 0, "track": "metropole"},
+	{"label": "Orla", "value": 1, "track": "orla"},
+	{"label": "Salão", "value": 2, "track": "salao"},
 ]
 
 ## Os dois jeitos de jogar Uno.
@@ -358,6 +365,8 @@ var uno_sevens := Prefs.sevens_on()
 ## sinuca é o único jogo do app sem sorteio: a mesa nasce sempre igual e a única
 ## entrada é a tacada.
 var pool_format := PoolRules.Format.KNOCKOUT
+## A pista escolhida do kart, índice em [constant KART_TRACKS].
+var kart_track := 0
 
 ## Bit alto de [method host_option], acima da semente do baralho do Uno.
 ##
@@ -399,6 +408,8 @@ func formats_of(id: StringName = game_id) -> Array:
 		return POOL_FORMATS
 	if id == UNO:
 		return UNO_FORMATS
+	if id == KART:
+		return KART_TRACKS
 	return []
 
 
@@ -408,6 +419,8 @@ func format_value(id: StringName = game_id) -> int:
 		return round_limit
 	if id == POOL:
 		return pool_format
+	if id == KART:
+		return kart_track
 	return (1 if uno_sevens else 0) if id == UNO else 0
 
 
@@ -416,6 +429,8 @@ func set_format(value: int, id: StringName = game_id) -> void:
 		round_limit = value
 	elif id == POOL:
 		pool_format = value
+	elif id == KART:
+		kart_track = value
 	elif id == UNO:
 		# Gravado no disco além de guardado aqui: regra de casa é de quem joga, não
 		# da sessão, e é a única escolha de partida do app que sobrevive ao
@@ -562,7 +577,7 @@ func category_of(id: StringName) -> StringName:
 func games_in(category: StringName = &"") -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for entry in GAMES:
-		if not entry.get("visible", true) or (entry.get("debug_only", false) and not OS.is_debug_build()):
+		if not entry.get("visible", true):
 			continue
 		if not category.is_empty() and entry.get("category", &"") != category:
 			continue
