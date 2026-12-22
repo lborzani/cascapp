@@ -7,6 +7,12 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.5
+
+- Cada jogo tem a própria página, com os modos, os ajustes, as salas abertas e as partidas ao vivo dele. Sair de uma partida ou da sala leva de volta para ela.
+- Na página do jogo, toque num amigo que está online para abrir uma sala e chamar ele na hora.
+- Sala online: a partida não começa mais sozinha quando a mesa enche. Quem abriu a sala toca em Começar.
+
 ## 1.99.4
 
 - Jogo novo: Kart. Corra três voltas com o seu avatar contra cinco bots, em três níveis.
