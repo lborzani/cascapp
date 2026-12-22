@@ -1,4 +1,4 @@
-extends Control
+extends TableMatch
 
 ## Uma partida de truco paulista: mano a mano ou em duplas, contra bots ou em rede.
 ##
@@ -29,15 +29,7 @@ const SHOW_HAND := 1.1
 const READ_SHOUT := 0.9
 
 var _rules := TrucoRules.new()
-var _state: MatchState
 var _result_header: ResultHeader = null
-var _busy := false
-var _abandoned := false
-var _link_down := false
-var _incoming: Array[Dictionary] = []
-var _draining := false
-var _bot_seats := PackedInt32Array()
-var _bot_pending := false
 var _tags: Array[PlayerTag] = []
 var _actions := {}
 var _chance := RandomNumberGenerator.new()
@@ -55,11 +47,11 @@ var _bots_signalled := -1
 @onready var _table: TrucoView = %Table
 @onready var _hand: TrucoHand = %Hand
 @onready var _score: TrucoScore = %Score
-@onready var _banner: Banner = %Bar.notice
 
 
 func _ready() -> void:
 	theme = AppTheme.shared()
+	_banner = %Bar.notice
 	_chance.randomize()
 	_adopt_rules()
 	_state = _rules.initial_state()
@@ -76,22 +68,8 @@ func _ready() -> void:
 	Game.begin_match()
 	%Bar.bind()
 	%Bar.status.counts_rounds = false
-	if Game.mode == Game.Mode.SOLO:
-		Game.local_seat = 0
-		for seat in range(1, _rules.players()):
-			_bot_seats.append(seat)
+	_take_seats(_rules.players())
 	if Game.mode == Game.Mode.ONLINE:
-		Game.local_seat = Net.local_seat
-		_bot_seats = Net.bot_seats
-		Net.move_received.connect(_on_remote_move)
-		Net.opponent_left.connect(_on_opponent_left)
-		Net.seat_left.connect(_on_seat_left)
-		Net.seat_returned.connect(_on_seat_returned)
-		Net.link_lost.connect(_on_link_lost)
-		Net.link_restored.connect(_on_link_restored)
-		Net.sync_received.connect(_apply_sync)
-		Net.names_changed.connect(_refresh)
-		Net.bots_changed.connect(_adopt_bot_seats)
 		Net.truco_signal_received.connect(_on_signal)
 		# Revanche é de dois; numa mesa de quatro, quem quer jogar de novo abre
 		# outra sala — a mesma decisão do Uno.
@@ -272,14 +250,6 @@ func _team_name(team: int) -> String:
 	return "Nós" if ours else "Eles"
 
 
-func _wait(seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
-
-
-func _alive() -> bool:
-	return is_inside_tree() and not _abandoned
-
-
 # --- bots ---------------------------------------------------------------------
 
 
@@ -293,20 +263,6 @@ func _my_turn_for(seat: int) -> bool:
 
 func _is_local_team(seat: int) -> bool:
 	return TrucoRules.team_of(seat) == TrucoRules.team_of(Game.local_seat)
-
-
-func _is_bot(seat: int) -> bool:
-	return _bot_seats.has(seat)
-
-
-func _drives_bots() -> bool:
-	if Game.mode != Game.Mode.ONLINE:
-		return true
-	return Net.drives_bots()
-
-
-func _sender_for(seat: int) -> int:
-	return Net.bot_driver() if _is_bot(seat) else seat
 
 
 func _run_bot() -> void:
@@ -330,71 +286,24 @@ func _run_bot() -> void:
 # --- rede ---------------------------------------------------------------------
 
 
-func _on_remote_move(data: Dictionary) -> void:
-	if _abandoned:
-		return
-	_incoming.append({
-		"n": int(data.get("n", -1)),
-		"p": PackedInt32Array(data.get("p", [])),
-		"seat": int(data.get("seat", -1)),
-	})
-	_drain_incoming()
+func _ruleset() -> Ruleset:
+	return _rules
 
 
-func _drain_incoming() -> void:
-	if _draining or _busy or _abandoned or _incoming.is_empty():
-		return
-	_draining = true
-	while not _incoming.is_empty() and not _abandoned and is_inside_tree():
-		var entry: Dictionary = _incoming.pop_front()
-		var index := int(entry["n"])
-		if index >= 0 and index < _state.ply:
-			continue
-		if index > _state.ply:
-			Net.send_sync(_state.history, [])
-			break
-		var sender := int(entry["seat"])
-		var allowed := _sender_for(TrucoRules.turn_of(_state))
-		if sender != allowed:
-			push_warning("Lance do assento %d recusado: a vez é de quem o assento %d joga." % [sender, allowed])
-			continue
-		var move := _rules.validate(_state, entry["p"])
-		if move == null:
-			push_warning("Lance de rede recusado pelas regras locais: %s" % [entry["p"]])
-			continue
-		await _play(move, true)
-	_draining = false
+func _actor() -> int:
+	return TrucoRules.turn_of(_state)
 
 
-func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if not Net.sync_is_news(moves, _state.history):
-		return
-	var rebuilt := _rules.initial_state()
-	for data in moves:
-		var checked := _rules.validate(rebuilt, Move.from_dict(data).path)
-		if checked == null:
-			push_warning("Histórico recebido não bate com as regras; ignorado.")
-			return
-		_rules.apply_move(rebuilt, checked)
-	_state = rebuilt
-	_busy = false
-	_incoming.clear()
+func _champion() -> int:
+	return _rules.winner(_state)
+
+
+func _play_remote(move: Move) -> void:
+	await _play(move, true)
+
+
+func _clear_view() -> void:
 	_table.frozen = PackedInt32Array()
-	_refresh()
-	var team := _rules.winner(_state)
-	if team >= 0:
-		_finish(team)
-
-
-func _on_link_lost() -> void:
-	_link_down = true
-	_refresh()
-
-
-func _on_link_restored() -> void:
-	_link_down = false
-	Net.send_sync(_state.history, [])
-	_refresh()
 
 
 func _on_opponent_left() -> void:
@@ -404,29 +313,6 @@ func _on_opponent_left() -> void:
 	%OverlayTitle.text = "A partida acabou"
 	%OverlaySubtitle.text = "Um dos jogadores saiu."
 	%Overlay.visible = true
-
-
-func _on_seat_left(seat: int) -> void:
-	if _abandoned:
-		return
-	var who := _seat_name(seat)
-	_bot_seats = Net.bot_seats
-	_link_down = false
-	_banner.show_message("%s saiu. Um bot joga até a volta." % who, Banner.Kind.ALERT)
-	_refresh()
-
-
-func _on_seat_returned(seat: int) -> void:
-	if _abandoned:
-		return
-	_bot_seats = Net.bot_seats
-	_banner.show_message("%s assumiu o lugar do bot." % _seat_name(seat), Banner.Kind.INFO)
-	_refresh()
-
-
-func _adopt_bot_seats() -> void:
-	_bot_seats = Net.bot_seats
-	_refresh()
 
 
 # --- tela ---------------------------------------------------------------------
@@ -439,11 +325,7 @@ func _refresh() -> void:
 	_drain_incoming()
 	if not _busy:
 		_bots_signal()
-	if (
-		_is_bot(TrucoRules.turn_of(_state)) and _drives_bots() and not _bot_pending
-		and not _busy and not _link_down and not _abandoned
-		and _rules.winner(_state) < 0
-	):
+	if _bot_is_due():
 		_run_bot()
 
 
@@ -770,11 +652,6 @@ func _restart() -> void:
 
 func go_back() -> void:
 	%Bar.leave.ask()
-
-
-func _leave() -> void:
-	Game.reset_to_menu()
-	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

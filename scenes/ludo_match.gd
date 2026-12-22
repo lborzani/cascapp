@@ -1,4 +1,4 @@
-extends Control
+extends TableMatch
 
 ## Uma partida de Ludo, quatro jogadores no mesmo aparelho.
 ##
@@ -71,21 +71,9 @@ const BOT_THINK := 1.1
 const AFTER_MOVE := 0.35
 
 var _rules := LudoRules.new()
-var _state: MatchState
 ## Lances possíveis com o dado que está na mesa. Vazio quando não há dado.
 var _pending: Array[Move] = []
 var _die := 0
-var _busy := false
-## Alguém saiu para valer, ou o link caiu. Nos dois casos o tabuleiro para de
-## aceitar toque — a diferença é que o segundo pode voltar.
-var _abandoned := false
-var _link_down := false
-## Cores jogadas por máquina. Vem do modo: no solo são as três que sobram, em
-## rede é o que quem abriu decidiu ao começar sem a mesa cheia.
-var _bot_seats := PackedInt32Array()
-## Uma vez de bot já foi agendada. Sem isto, cada `_refresh` durante a vez dele
-## marcaria outra rolagem, e o bot jogaria várias vezes de uma vez.
-var _bot_pending := false
 
 var _match_status: MatchStatus = null
 var _result_header: ResultHeader = null
@@ -96,12 +84,12 @@ var _turn_pill: Label = null
 
 @onready var _board: LudoView = %Board
 @onready var _dice: DieView = %Die
-@onready var _banner: Banner = %Bar.notice
 
 
 func _ready() -> void:
 	# Window.theme não desce para os Controls; o tema entra pela raiz da cena.
 	theme = AppTheme.shared()
+	_banner = %Bar.notice
 	# Deitado, como Metrópole. Quem desgira é `Game.reset_to_menu()`, por onde
 	# toda saída passa.
 	Orientation.to_landscape(get_tree())
@@ -129,32 +117,8 @@ func _ready() -> void:
 	_match_status = %Bar.status
 	_build_turn_pill()
 
-	if Game.mode == Game.Mode.SOLO:
-		# Solo é a mesa cheia com um humano só: você é o vermelho, as outras três
-		# cores são máquina. É o mesmo caminho de uma sala on-line que não
-		# encheu, sem a sala.
-		Game.local_seat = 0
-		for seat_index in range(1, LudoRules.PLAYERS):
-			_bot_seats.append(seat_index)
+	_take_seats(LudoRules.PLAYERS)
 	if Game.mode == Game.Mode.ONLINE:
-		Game.local_seat = Net.local_seat
-		_bot_seats = Net.bot_seats
-		Net.move_received.connect(_on_remote_move)
-		Net.opponent_left.connect(_on_opponent_left)
-		Net.seat_left.connect(_on_seat_left)
-		Net.seat_returned.connect(_on_seat_returned)
-		Net.link_lost.connect(_on_link_lost)
-		Net.link_restored.connect(_on_link_restored)
-		Net.sync_received.connect(_apply_sync)
-		# Os nomes chegam **depois** da tela: quem entra se apresenta no `ready` e
-		# quem volta no `resumed`, e os dois caem no meio de uma partida já
-		# desenhada. Sem isto o cartão só se corrigia no lance seguinte — e numa
-		# mesa parada esperando alguém, nunca.
-		Net.names_changed.connect(_refresh)
-		# A cópia local da lista de máquinas envelhece: ela é lida a cada decisão
-		# de vez, e uma cadeira pode deixar de ser de máquina no meio da partida
-		# quando alguém senta nela.
-		Net.bots_changed.connect(_adopt_bot_seats)
 		# Revanche é de dois; numa mesa de quatro, quem quer jogar de novo abre
 		# outra sala. O botão sai em vez de mentir.
 		%AgainButton.visible = false
@@ -321,18 +285,23 @@ func _animate_move(player: int, token: int, origin: Dictionary) -> void:
 	await _board.travel_finished
 
 
-func _wait(seconds: float) -> void:
-	await get_tree().create_timer(seconds).timeout
-
-
-## A cena ainda está viva e a partida ainda aceita lance. Chamado depois de toda
-## espera: entre o começo e o fim de uma delas o jogador pode ter saído, e um
-## `_play` numa cena liberada mexe em nós que já não existem.
-func _alive() -> bool:
-	return is_inside_tree() and not _abandoned
-
-
 # --- rede ---------------------------------------------------------------------
+
+
+func _ruleset() -> Ruleset:
+	return _rules
+
+
+func _actor() -> int:
+	return LudoRules.turn_of(_state)
+
+
+func _champion() -> int:
+	return _rules.winner(_state)
+
+
+func _seat_name(seat: int) -> String:
+	return LudoRules.color_name(seat)
 
 
 ## Vez em que **este humano** decide. No mesmo aparelho é toda vez que não seja
@@ -345,34 +314,6 @@ func _my_turn() -> bool:
 	if Game.mode != Game.Mode.ONLINE:
 		return true
 	return player == Game.local_seat
-
-
-func _is_bot(player: int) -> bool:
-	return _bot_seats.has(player)
-
-
-## Uma cadeira mudou de dono entre máquina e gente. Relê a lista e redesenha.
-##
-## Redesenhar junto não é enfeite: o cartão diz "(bot)" e a barra diz de quem é a
-## vez, e as duas leem esta lista. Deixar a atualização para o lance seguinte
-## mostraria uma pessoa jogando com "(bot)" escrito ao lado do nome dela.
-func _adopt_bot_seats() -> void:
-	_bot_seats = Net.bot_seats
-	_refresh()
-
-
-## Este aparelho é o que joga pelos bots. No solo não há outro; em rede é o
-## assento 0, e os demais só veem os lances dele chegarem.
-func _drives_bots() -> bool:
-	if Game.mode != Game.Mode.ONLINE:
-		return true
-	return Net.drives_bots()
-
-
-## Quem tem o direito de mandar o lance desta cor: ela mesma, se for humana; o
-## aparelho que joga pelas máquinas, se não for.
-func _sender_for(player: int) -> int:
-	return Net.bot_driver() if _is_bot(player) else player
 
 
 ## A vez de uma máquina, jogada como a de um humano: rola, escolhe, joga. O
@@ -436,60 +377,26 @@ func _on_remote_move(data: Dictionary) -> void:
 		)
 		return
 	var path := PackedInt32Array(data.get("p", []))
-	if path.size() != 2:
+	var move := _rules.validate(_state, path)
+	if move == null:
+		push_warning("Lance de rede recusado pelas regras locais: %s" % [path])
 		return
-	for move in _rules.moves_for(_state, path[0]):
-		if LudoRules.token_of(move) == path[1]:
-			_die = path[0]
-			_dice.value = _die
-			_pending = []
-			_status("")
-			_play(move, true)
-			return
-	push_warning("Lance de rede recusado pelas regras locais: %s" % [path])
+	_die = path[0]
+	_dice.value = _die
+	_pending = []
+	_status("")
+	_play(move, true)
 
 
-## Reconexão: os dois lados trocam o histórico e quem estiver atrás repete a
-## diferença. Como o dado viaja dentro do lance, repetir a lista devolve
-## exatamente a mesma posição — sem isso, nenhuma partida de dado sobreviveria a
-## uma queda.
-func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if not Net.sync_is_news(moves, _state.history):
-		return
-	var rebuilt := _rules.initial_state()
-	for data in moves:
-		var move := Move.from_dict(data)
-		if move.path.size() != 2:
-			return
-		var legal := false
-		for candidate in _rules.moves_for(rebuilt, move.path[0]):
-			if LudoRules.token_of(candidate) == move.path[1]:
-				_rules.apply_move(rebuilt, candidate)
-				legal = true
-				break
-		if not legal:
-			push_warning("Histórico recebido não bate com as regras; ignorado.")
-			return
-	_state = rebuilt
+func _clear_view() -> void:
 	_die = 0
 	_pending = []
-	_busy = false
-	_refresh()
-	var champion := _rules.winner(_state)
-	if champion >= 0:
-		_finish(champion)
 
 
 func _on_link_lost() -> void:
-	_link_down = true
+	super()
+	# Com o dado na mesa o `_refresh` não mexe no aviso.
 	_status("Conexão instável; tentando voltar…")
-	_refresh()
-
-
-func _on_link_restored() -> void:
-	_link_down = false
-	Net.send_sync(_state.history, [])
-	_refresh()
 
 
 func _on_opponent_left() -> void:
@@ -499,33 +406,6 @@ func _on_opponent_left() -> void:
 	%OverlayTitle.text = "A partida acabou"
 	%OverlaySubtitle.text = "Um dos jogadores saiu."
 	%Overlay.visible = true
-
-
-## Uma cor saiu da mesa: ela vira máquina e a partida continua.
-##
-## Encerrar seria o que `_on_opponent_left` faz, e numa mesa de quatro isso é o
-## 4G de uma pessoa acabando o jogo das outras três. A cor já tem um jogador
-## pronto — é o mesmo bot da sala que não enche.
-func _on_seat_left(seat: int) -> void:
-	if _abandoned:
-		return
-	var who := LudoRules.color_name(seat)
-	_bot_seats = Net.bot_seats
-	_link_down = false
-	_banner.show_message("%s saiu. Um bot joga até a volta." % who, Banner.Kind.ALERT)
-	_refresh()
-
-
-## A cor deixou de ser máquina: quem tinha caído voltou, ou alguém sentou numa
-## cadeira que a mesa começou sem.
-func _on_seat_returned(seat: int) -> void:
-	if _abandoned:
-		return
-	_bot_seats = Net.bot_seats
-	_banner.show_message(
-		"%s assumiu o lugar do bot." % LudoRules.color_name(seat), Banner.Kind.INFO
-	)
-	_refresh()
 
 
 # --- tela ---------------------------------------------------------------------
@@ -554,11 +434,7 @@ func _refresh() -> void:
 
 	# A vez da máquina começa sozinha, e só depois de a tela já estar mostrando
 	# de quem ela é.
-	if (
-		_is_bot(player) and _drives_bots() and not _bot_pending
-		and not _busy and not _link_down and not _abandoned
-		and _rules.winner(_state) < 0
-	):
+	if _bot_is_due():
 		_run_bot()
 
 
@@ -775,11 +651,6 @@ func _restart() -> void:
 func go_back() -> void:
 	# Pelo botão ou pelo gesto, sair é a mesma decisão.
 	%Bar.leave.ask()
-
-
-func _leave() -> void:
-	Game.reset_to_menu()
-	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

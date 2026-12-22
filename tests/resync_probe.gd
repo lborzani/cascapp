@@ -11,6 +11,7 @@ extends Node
 ## - **o lance final que chega pelo histórico acaba a partida** na tela também;
 ## - **na Metrópole**, um lance adiantado pede o que falta, um histórico no meio da
 ##   animação não aplica o lance duas vezes, e a carta de quem saiu é tirada;
+## - **a cadeira de quem sai vira máquina e volta a ser dele**, com o aviso certo;
 ## - **quem volta para uma mesa vazia não espera para sempre**.
 
 const NetLink := preload("res://autoload/net_link.gd")
@@ -51,6 +52,10 @@ func _ready() -> void:
 		await _probe_shorter_history(game[0], game[1], game[2])
 	for game: Array in [[Game.UNO, 4, 5], [Game.LUDO, 4, 0], [Game.TRUCO, 4, 5], [Game.POOL, 2, 0]]:
 		await _probe_final_by_history(game[0], game[1], game[2])
+	for game: Array in [
+		[Game.UNO, 5], [Game.LUDO, 0], [Game.TRUCO, 5], [Game.MONOPOLY, 0], [Game.BOWLING, 0],
+	]:
+		await _probe_seat_left_and_back(game[0], game[1])
 	await _probe_monopoly_gap()
 	await _probe_monopoly_history_mid_roll()
 	await _probe_monopoly_card_of_who_left()
@@ -161,6 +166,27 @@ func _probe_final_by_history(id: StringName, seats: int, option: int) -> void:
 	_equals(scene._state.ply, played.ply, "o histórico inteiro entra")
 	var overlay: Control = scene._overlay if id == Game.POOL else scene.get_node("%Overlay")
 	_check(overlay.visible, "e a tela de fim aparece")
+	await _close(scene)
+
+
+func _probe_seat_left_and_back(id: StringName, option: int) -> void:
+	print("%s: a cadeira de quem sai" % id)
+	var scene := await _open(id, 4, 1, option)
+	var who: String = scene._seat_name(3)
+	var machine := "Uma máquina" if id == Game.BOWLING else "Um bot"
+	Net.link_lost.emit()
+	_check(scene._link_down, "a queda congela a mesa")
+	Net._drop_seat(3)
+	_check(scene._is_bot(3), "a cadeira vira máquina")
+	_check(not scene._link_down, "e a mesa descongela")
+	_equals(scene._banner._message, "%s saiu. %s joga até a volta." % [who, machine], "com o nome de gente")
+	Net._release_bot_seat(3)
+	_check(not scene._is_bot(3), "quem volta retoma a cadeira")
+	_equals(
+		scene._banner._message,
+		"%s assumiu o lugar %s." % [who, "da máquina" if id == Game.BOWLING else "do bot"],
+		"e o aviso diz quem"
+	)
 	await _close(scene)
 
 

@@ -624,23 +624,6 @@ func _append_plays(state: MatchState, moves: Array[Move], card_code: int) -> voi
 	moves.append(_move(PLAY, card_code, -1, -1))
 
 
-## O lance de rede, conferido contra a lista legal daqui antes de virar `Move`.
-##
-## Casa o **caminho inteiro** (`move.path == path`), e não só a carta: um curinga
-## gera quatro lances — um por cor — e um 7 da regra da casa gera um por
-## adversário, todos com a mesma carta. Conferir só a carta deixaria o remetente
-## escolher a cor declarada ou o alvo da troca, que [method _apply_play] aplica
-## sem reconferir (só confere que a carta está na mão). O caminho inteiro fecha
-## isso, e é a mesma porta por onde passam os lances locais.
-func validate(state: MatchState, path: PackedInt32Array) -> Move:
-	if path.size() != PATH_SIZE:
-		return null
-	for move in generate_moves(state):
-		if move.path == path:
-			return move
-	return null
-
-
 func apply_move(state: MatchState, move: Move) -> void:
 	var seat := turn_of(state)
 	match kind_of(move):

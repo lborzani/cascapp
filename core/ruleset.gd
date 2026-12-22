@@ -24,6 +24,22 @@ func generate_moves(_state: MatchState) -> Array[Move]:
 	return []
 
 
+## O lance de rede, conferido contra a lista legal daqui antes de virar `Move`.
+##
+## Casa o **caminho inteiro**, e não só a peça ou a carta: um curinga do Uno gera
+## quatro lances, um por cor, e um 7 da regra da casa gera um por adversário, todos
+## com a mesma carta. Conferir só a carta deixaria o remetente escolher a cor ou o
+## alvo, que `apply_move` aplica sem reconferir.
+##
+## Quem não consegue enumerar os lances (a troca da Metrópole, a tacada da sinuca,
+## o arremesso do boliche) sobrescreve isto e confere por predicado.
+func validate(state: MatchState, path: PackedInt32Array) -> Move:
+	for move in generate_moves(state):
+		if move.path == path:
+			return move
+	return null
+
+
 ## Mutates `state` in place. The caller is responsible for only passing moves
 ## produced by `generate_moves`.
 func apply_move(_state: MatchState, _move: Move) -> void:

@@ -1,4 +1,4 @@
-extends Control
+extends TableMatch
 
 ## Uma partida de sinuca: a mesa, a mira, e a tacada acontecendo.
 ##
@@ -34,16 +34,8 @@ const TROPHY_RADIUS := 8.0
 const TROPHY_STEP := 19.0
 
 var _rules := PoolRules.new()
-var _state: MatchState = null
-var _busy := false
-var _bot_pending := false
-var _abandoned := false
-var _link_down := false
-## Assentos jogados por máquina. No solo, o 1.
-var _bot_seats := PackedInt32Array()
 
 var _view: PoolView = null
-var _banner: Banner = null
 var _hint: Label = null
 ## As duas etiquetas da coluna, uma por assento, com a cor das bolas de cada um.
 var _tags: Array[PlayerTag] = []
@@ -72,19 +64,7 @@ func _ready() -> void:
 	Game.begin_match()
 	_bar.bind()
 	_bar.status.counts_rounds = false
-	if Game.mode == Game.Mode.SOLO:
-		Game.local_seat = 0
-		_bot_seats = PackedInt32Array([1])
-	if Game.mode == Game.Mode.ONLINE:
-		Game.local_seat = Net.local_seat
-		_bot_seats = Net.bot_seats
-		Net.move_received.connect(_on_remote_move)
-		Net.opponent_left.connect(_on_opponent_left)
-		Net.link_lost.connect(_on_link_lost)
-		Net.link_restored.connect(_on_link_restored)
-		Net.sync_received.connect(_apply_sync)
-		Net.names_changed.connect(_refresh)
-		Net.bots_changed.connect(func() -> void: _bot_seats = Net.bot_seats)
+	_take_seats(2)
 
 	_refresh()
 	Net.claim_sync()
@@ -274,17 +254,6 @@ func _can_act() -> bool:
 	)
 
 
-func _is_bot(seat: int) -> bool:
-	return _bot_seats.has(seat)
-
-
-## Quem dirige as máquinas: no solo este aparelho, em rede o assento 0 — a mesma
-## regra do Ludo, e pelo mesmo motivo. Dois aparelhos tacando pelo mesmo bot
-## dariam duas tacadas para a mesma vez.
-func _drives_bots() -> bool:
-	return Game.mode != Game.Mode.ONLINE or Game.local_seat == 0
-
-
 func _on_shot_aimed(ball: int, direction: Vector2, power: float, spin := Vector2.ZERO) -> void:
 	if not _can_act():
 		return
@@ -381,6 +350,22 @@ func _run_bot() -> void:
 # --- rede ---------------------------------------------------------------------
 
 
+func _ruleset() -> Ruleset:
+	return _rules
+
+
+func _actor() -> int:
+	return PoolRules.turn_of(_state)
+
+
+func _champion() -> int:
+	return PoolRules.winner_of(_state)
+
+
+func _on_sync_refused() -> void:
+	_banner.show_message("Histórico recusado: a mesa não bate.", Banner.Kind.DANGER)
+
+
 func _on_remote_move(data: Dictionary) -> void:
 	if _abandoned:
 		return
@@ -402,37 +387,6 @@ func _on_remote_move(data: Dictionary) -> void:
 		_banner.show_message("Tacada inválida recebida", Banner.Kind.DANGER)
 		return
 	_play(move)
-
-
-func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if not Net.sync_is_news(moves, _state.history):
-		return
-	var rebuilt := _rules.initial_state()
-	for entry in moves:
-		var path := PackedInt32Array((entry as Dictionary).get("p", []))
-		var move := _rules.validate(rebuilt, path)
-		if move == null:
-			_banner.show_message("Histórico recusado: a mesa não bate.", Banner.Kind.DANGER)
-			return
-		_rules.apply_move(rebuilt, move)
-	_state = rebuilt
-	_view.state = _state
-	_busy = false
-	_refresh()
-	var champion := PoolRules.winner_of(_state)
-	if champion != -1:
-		_finish(champion)
-
-
-func _on_link_lost() -> void:
-	_link_down = true
-	_refresh()
-
-
-func _on_link_restored() -> void:
-	_link_down = false
-	Net.send_sync(_state.history, [])
-	_refresh()
 
 
 func _on_opponent_left() -> void:
@@ -459,11 +413,7 @@ func _refresh() -> void:
 	_hint.add_theme_color_override("font_color", AppTheme.ACCENT_INK if lit else AppTheme.TEXT_DIM)
 	_refresh_cards()
 
-	if (
-		_is_bot(PoolRules.turn_of(_state)) and _drives_bots() and not _bot_pending
-		and not _busy and not _link_down and not _abandoned
-		and PoolRules.winner_of(_state) < 0
-	):
+	if _bot_is_due():
 		_run_bot()
 
 
@@ -603,11 +553,6 @@ func go_back() -> void:
 		_leave()
 		return
 	_bar.leave.ask()
-
-
-func _leave() -> void:
-	Game.reset_to_menu()
-	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

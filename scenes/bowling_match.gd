@@ -1,4 +1,4 @@
-extends Control
+extends TableMatch
 
 ## Uma partida de boliche, em retrato: a cartela em cima e a pista embaixo.
 ##
@@ -47,17 +47,8 @@ const SEAT_COLORS: Array[Color] = [
 ]
 
 var _rules := BowlingRules.new()
-var _state: MatchState = null
-var _busy := false
-var _bot_pending := false
 ## Parâmetros do arremesso em curso, até a física dizer o que caiu.
 var _pending := PackedFloat32Array()
-var _bot_seats := PackedInt32Array()
-var _link_down := false
-var _abandoned := false
-## Lances de outros aparelhos esperando a vez de serem repetidos na pista.
-var _incoming: Array[Dictionary] = []
-var _draining := false
 ## Passos de física da jogada que este aparelho transmite (`_physics_process`);
 ## -1 quando ele não transmite nada.
 var _step := -1
@@ -72,7 +63,6 @@ var _again: Button = null
 
 var _view: BowlingView = null
 var _card: BowlingCard = null
-var _banner: Banner = null
 var _hint: Label = null
 var _bar: MatchBar = null
 var _overlay: Control = null
@@ -100,23 +90,10 @@ func _ready() -> void:
 	_bar.bind()
 	_bar.status.counts_rounds = false
 	Game.local_seat = 0
-	if Game.mode == Game.Mode.SOLO:
-		for seat in range(1, BowlingRules.seats_of(_state)):
-			_bot_seats.append(seat)
+	_take_seats(BowlingRules.seats_of(_state))
 	if online:
-		Game.local_seat = Net.local_seat
-		_bot_seats = Net.bot_seats
-		Net.move_received.connect(_on_remote_move)
 		Net.frame_received.connect(_on_remote_frame)
 		Net.live_received.connect(_on_live)
-		Net.opponent_left.connect(_on_opponent_left)
-		Net.seat_left.connect(_on_seat_left)
-		Net.seat_returned.connect(_on_seat_returned)
-		Net.link_lost.connect(_on_link_lost)
-		Net.link_restored.connect(_on_link_restored)
-		Net.sync_received.connect(_apply_sync)
-		Net.names_changed.connect(_refresh)
-		Net.bots_changed.connect(_adopt_bot_seats)
 		Net.open_live()
 		if OS.is_debug_build():
 			_net_debug = Label.new()
@@ -269,21 +246,6 @@ func _can_act() -> bool:
 	)
 
 
-func _is_bot(seat: int) -> bool:
-	return _bot_seats.has(seat)
-
-
-## Este aparelho joga pelas máquinas: no solo sempre; em rede só o
-## `Net.bot_driver`, para a mesma vez não ganhar dois arremessos.
-func _drives_bots() -> bool:
-	return Game.mode != Game.Mode.ONLINE or Net.drives_bots()
-
-
-## Quem pode mandar o lance desta cadeira: ela mesma, ou quem dirige as máquinas.
-func _sender_for(seat: int) -> int:
-	return Net.bot_driver() if _is_bot(seat) else seat
-
-
 func _on_released(params: PackedFloat32Array) -> void:
 	if not _can_act():
 		return
@@ -434,17 +396,6 @@ static func bot_params() -> PackedFloat32Array:
 # --- rede ---------------------------------------------------------------------
 
 
-func _on_remote_move(data: Dictionary) -> void:
-	if _abandoned:
-		return
-	_incoming.append({
-		"n": int(data.get("n", -1)),
-		"p": PackedInt32Array(data.get("p", [])),
-		"seat": int(data.get("seat", -1)),
-	})
-	_drain_incoming()
-
-
 ## Um quadro da jogada de outro aparelho. O do lance da vez, de quem tem a vez,
 ## vai direto para a pista; os de um lance adiante (a pista daqui ainda mostra o
 ## anterior) esperam guardados.
@@ -541,73 +492,43 @@ func _drain_incoming() -> void:
 	_draining = false
 
 
-## Reconexão: refaz a partida pelo histórico, sem física, e arma o que ficou em pé.
-func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if not Net.sync_is_news(moves, _state.history):
-		return
-	var rebuilt := _rules.initial_state()
-	for data in moves:
-		var checked := _rules.validate(rebuilt, Move.from_dict(data).path)
-		if checked == null:
-			push_warning("Histórico recebido não bate com as regras; ignorado.")
-			return
-		_rules.apply_move(rebuilt, checked)
-	_state = rebuilt
-	_busy = false
+func _ruleset() -> Ruleset:
+	return _rules
+
+
+func _actor() -> int:
+	return BowlingRules.turn_of(_state)
+
+
+func _champion() -> int:
+	return BowlingRules.winner_of(_state)
+
+
+## Sem física: arma o que ficou em pé.
+func _clear_view() -> void:
 	_pending = PackedFloat32Array()
 	_step = -1
 	_frames.clear()
 	_shown = -1
-	_incoming.clear()
 	_view.rack(BowlingRules.standing(_state))
-	if BowlingRules.game_over(_state):
-		_finish(BowlingRules.winner_of(_state))
-		return
-	_refresh()
 
 
-func _on_link_lost() -> void:
-	_link_down = true
-	_refresh()
+func _bot_words() -> PackedStringArray:
+	return ["Uma máquina", "da máquina"]
 
 
-func _on_link_restored() -> void:
-	_link_down = false
-	Net.send_sync(_state.history, [])
-	_refresh()
+func _on_seat_left(seat: int) -> void:
+	# Saiu no meio do arremesso que a pista mostra: o lance dele não vem mais, e
+	# a vez é jogada de novo (pela máquina, ou por quem dirige as máquinas agora).
+	if not _abandoned and _shown == _state.ply and _shown_from == seat:
+		_drop_shown()
+	super(seat)
 
 
 func _on_opponent_left() -> void:
 	_abandoned = true
 	_view.enabled = false
 	_banner.show_message("O outro jogador saiu.", Banner.Kind.ALERT, true)
-	_refresh()
-
-
-## Numa mesa de mais de dois, quem sai vira máquina e a partida continua.
-func _on_seat_left(seat: int) -> void:
-	if _abandoned:
-		return
-	var who := _seat_name(seat)
-	# Saiu no meio do arremesso que a pista mostra: o lance dele não vem mais, e
-	# a vez é jogada de novo (pela máquina, ou por quem dirige as máquinas agora).
-	if _shown == _state.ply and _shown_from == seat:
-		_drop_shown()
-	_bot_seats = Net.bot_seats
-	_banner.show_message("%s saiu. Uma máquina joga até a volta." % who, Banner.Kind.ALERT)
-	_refresh()
-
-
-func _on_seat_returned(seat: int) -> void:
-	if _abandoned:
-		return
-	_bot_seats = Net.bot_seats
-	_banner.show_message("%s assumiu o lugar da máquina." % _seat_name(seat), Banner.Kind.INFO)
-	_refresh()
-
-
-func _adopt_bot_seats() -> void:
-	_bot_seats = Net.bot_seats
 	_refresh()
 
 
@@ -647,10 +568,7 @@ func _refresh() -> void:
 	# deles.
 	_show_frames()
 	_drain_incoming()
-	if (
-		_is_bot(turn) and _drives_bots() and not _bot_pending and not _busy
-		and not _link_down and not _abandoned and not BowlingRules.game_over(_state)
-	):
+	if _bot_is_due():
 		_run_bot()
 
 
@@ -737,11 +655,6 @@ func go_back() -> void:
 		_leave()
 		return
 	_bar.leave.ask()
-
-
-func _leave() -> void:
-	Game.reset_to_menu()
-	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): o nome dele na

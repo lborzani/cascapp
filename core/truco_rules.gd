@@ -91,7 +91,6 @@ const ELEVEN_RUN := 5
 
 const KIND_AT := 0
 const CARD_AT := 1
-const PATH_SIZE := 2
 
 ## Em que pé a mão está.
 enum Phase { PLAY = 0, RAISE = 1, ELEVEN = 2, OVER = 3 }
@@ -485,16 +484,6 @@ func generate_moves(state: MatchState) -> Array[Move]:
 	if can_raise(state):
 		moves.append(_move(RAISE))
 	return moves
-
-
-## O lance de rede conferido contra a lista legal daqui, caminho inteiro.
-func validate(state: MatchState, path: PackedInt32Array) -> Move:
-	if path.size() != PATH_SIZE:
-		return null
-	for move in generate_moves(state):
-		if move.path == path:
-			return move
-	return null
 
 
 func apply_move(state: MatchState, move: Move) -> void:

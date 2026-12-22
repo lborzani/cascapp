@@ -1,4 +1,4 @@
-extends Control
+extends TableMatch
 
 ## Uma partida de Metrópole. Tela deitada, tabuleiro 3D e duas superfícies de
 ## texto em cima dele.
@@ -107,7 +107,6 @@ const BOT_THINK := 0.55
 signal _dice_settled
 
 var _rules := MonopolyRules.new()
-var _state: MatchState
 var _board: MonopolyBoard3D = null
 ## A janela 3D e o palco em que ela mora. Guardados porque o tamanho de uma sai do
 ## tamanho do outro toda vez que a tela muda. Ver [method _fit_window].
@@ -120,7 +119,6 @@ var _drawing_at := -1
 var _panel: MonopolyPanel = null
 var _rail: HBoxContainer = null
 var _cards: Array[MonopolyPlayerCard] = []
-var _banner: Banner = null
 var _bar: PanelContainer = null
 var _status: Label = null
 var _buttons: VBoxContainer = null
@@ -137,25 +135,9 @@ var _trade_button: Button = null
 var _panel_turn := -1
 var _recenter: Button = null
 var _result: MonopolyResult = null
-## Um lance está sendo resolvido — dado girando, peão andando. Enquanto isso a
-## tela não aceita outro.
-var _busy := false
 ## O que a barra diz enquanto o lance resolve. Sem isto ela fica muda por dois
 ## segundos — dado girando, peão andando — e o jogador não sabe se tocou.
 var _busy_text := ""
-## Cadeiras jogadas por máquina. Vem do modo: no solo são as que sobram depois da
-## sua; no mesmo aparelho, nenhuma.
-var _bot_seats := PackedInt32Array()
-## Uma vez de bot já foi agendada. Sem isto, cada `_refresh` durante a vez dele
-## marcaria outro lance e ele jogaria várias vezes de uma vez.
-var _bot_pending := false
-## Alguém saiu para valer, ou o link caiu. Nos dois casos a tela para de aceitar
-## toque — a diferença é que o segundo pode voltar.
-var _abandoned := false
-var _link_down := false
-## Lances que chegaram da rede e ainda não foram aplicados. Ver `_drain_incoming`.
-var _incoming: Array[Dictionary] = []
-var _draining := false
 
 
 func _ready() -> void:
@@ -177,30 +159,7 @@ func _ready() -> void:
 	_rules.round_limit = Game.round_limit
 	_state = _rules.initial_state()
 
-	if Game.mode == Game.Mode.SOLO:
-		# Solo é a mesa cheia com um humano só: você é o assento 0 e o resto é
-		# máquina. É o mesmo caminho de uma sala que não encheu, sem a sala.
-		Game.local_seat = 0
-		for seat in range(1, MonopolyRules.seats_of(_state)):
-			_bot_seats.append(seat)
-	if online:
-		Game.local_seat = Net.local_seat
-		_bot_seats = Net.bot_seats
-		Net.move_received.connect(_on_remote_move)
-		Net.opponent_left.connect(_on_opponent_left)
-		Net.seat_left.connect(_on_seat_left)
-		Net.seat_returned.connect(_on_seat_returned)
-		Net.link_lost.connect(_on_link_lost)
-		Net.link_restored.connect(_on_link_restored)
-		Net.sync_received.connect(_apply_sync)
-		# Os nomes chegam **depois** da tela: quem entra se apresenta no `ready` e
-		# quem volta no `resumed`, e os dois caem no meio de uma partida já
-		# desenhada. Sem isto o cartão só se corrigia no lance seguinte.
-		Net.names_changed.connect(_refresh)
-		# A cópia local da lista de máquinas envelhece: ela é lida a cada decisão
-		# de vez, e uma cadeira pode deixar de ser de máquina no meio da partida
-		# quando alguém senta nela.
-		Net.bots_changed.connect(_adopt_bot_seats)
+	_take_seats(MonopolyRules.seats_of(_state))
 
 	_build_layout()
 	_refresh()
@@ -808,22 +767,6 @@ func _spin_dice(first: int, second: int, quick := false) -> void:
 	await get_tree().create_timer(READ_DICE).timeout
 
 
-func _is_bot(player: int) -> bool:
-	return _bot_seats.has(player)
-
-
-## Uma cadeira mudou de dono entre máquina e gente. Relê a lista e redesenha.
-##
-## Redesenhar junto não é enfeite: o cartão diz "(bot)" e a barra diz de quem é a
-## vez, e as duas leem esta lista. Deixar a atualização para o lance seguinte
-## mostraria uma pessoa jogando com "(bot)" escrito ao lado do nome dela.
-func _adopt_bot_seats() -> void:
-	_bot_seats = Net.bot_seats
-	_refresh()
-	# Quem saiu podia estar com a carta na frente: agora é este aparelho que a tira.
-	_after_move()
-
-
 ## Vez em que **este humano** decide. No mesmo aparelho é toda vez que não seja de
 ## máquina — quem segura o celular joga as seis cadeiras. Em rede, só a do próprio
 ## assento.
@@ -842,16 +785,6 @@ func _drives(player: int) -> bool:
 	if Game.mode != Game.Mode.ONLINE:
 		return true
 	return player == Game.local_seat
-
-
-## Este aparelho é o que joga pelos bots. No solo não há outro; em rede é sempre o
-## assento 0, e os lances dele saem pela mesma mensagem de um lance humano.
-##
-## Dois aparelhos rolando o dado do mesmo bot dariam dois lances para a mesma vez,
-## e as partidas divergiriam no primeiro deles — o oposto do que a lista de lances
-## promete.
-func _drives_bots() -> bool:
-	return Game.mode != Game.Mode.ONLINE or Net.drives_bots()
 
 
 ## A vez de uma máquina, jogada como a de um humano: um lance por vez, pelo mesmo
@@ -1292,10 +1225,7 @@ func _refresh() -> void:
 
 	# A vez da máquina começa sozinha, e só depois de a tela já estar mostrando de
 	# quem ela é.
-	if (
-		_is_bot(actor) and _drives_bots() and not _bot_pending
-		and not _busy and not _link_down and not _abandoned
-	):
+	if _bot_is_due():
 		_run_bot()
 
 
@@ -1404,94 +1334,28 @@ func _on_trade_answered(accepted: bool) -> void:
 # --- rede ---------------------------------------------------------------------
 
 
-## Lance de outro aparelho, enfileirado antes de ser aplicado.
-##
-## A fila existe porque um turno aqui dura segundos de animação — dado girando,
-## peão andando — e nesse tempo o aparelho de quem joga em seguida já pode ter
-## mandado o dele. Aplicar direto o descartaria, e um lance descartado é uma
-## partida que diverge em silêncio, que é o pior fim possível para isto.
-func _on_remote_move(data: Dictionary) -> void:
-	if _abandoned:
-		return
-	_incoming.append({
-		"n": int(data.get("n", -1)),
-		"p": PackedInt32Array(data.get("p", [])),
-		"seat": int(data.get("seat", -1)),
-	})
-	_drain_incoming()
+func _ruleset() -> Ruleset:
+	return _rules
 
 
-## Quem tem o direito de mandar o lance deste jogador.
-##
-## Ele mesmo, se for humano; o aparelho que joga pelas máquinas, se não for. A
-## legalidade do lance **não** responde isso: um lance legal para o jogador da vez
-## é legal olhando só o tabuleiro, venha ele de quem vier — e sem esta conferência
-## qualquer assento da mesa joga a vez de qualquer outro.
-##
-## Em Metrópole ela vale dobrado por causa da troca: com uma proposta na mesa
-## quem decide é o destinatário, e sem conferir o remetente quem propôs manda o
-## próprio "aceito".
-func _sender_for(player: int) -> int:
-	return Net.bot_driver() if _is_bot(player) else player
+func _actor() -> int:
+	return MonopolyRules.actor_of(_state)
 
 
-## Esvazia a fila, um lance por vez, esperando cada animação terminar.
-func _drain_incoming() -> void:
-	if _draining or _busy or _abandoned or _incoming.is_empty():
-		return
-	_draining = true
-	while not _incoming.is_empty() and not _abandoned and is_inside_tree():
-		var entry: Dictionary = _incoming.pop_front()
-		# Conferido na hora de aplicar, e não na de receber: uma reconexão reenvia
-		# o que o outro lado não sabe que chegou, e a fila pode ter andado desde
-		# então.
-		var index := int(entry["n"])
-		if index >= 0 and index < _state.ply:
-			continue
-		if index > _state.ply:
-			# Falta lance no meio: pedir o histórico é mais barato que adivinhar, e
-			# aplicar por cima do buraco separa as partidas em silêncio.
-			Net.send_sync(_state.history, [])
-			break
-		# O remetente é conferido **na hora de aplicar**, e não na de receber: a
-		# fila pode ter andado desde então, e quem tinha o direito de jogar mudou
-		# junto com a vez.
-		var sender := int(entry["seat"])
-		var allowed := _sender_for(MonopolyRules.actor_of(_state))
-		if sender != allowed:
-			push_warning(
-				"Lance do assento %d recusado: a vez é de quem o assento %d joga."
-				% [sender, allowed]
-			)
-			continue
-		var path: PackedInt32Array = entry["p"]
-		# Os dados e a carta vêm dentro do lance e são aceitos — são acaso, não há
-		# como conferir. Todo o resto passa pelo mesmo `validate` dos lances daqui.
-		if not await _play(path, true):
-			push_warning("Lance de rede recusado pelas regras locais: %s" % [path])
-	_draining = false
+func _champion() -> int:
+	return _rules.winner(_state)
 
 
-## Reconexão: os dois lados trocam o histórico e quem estiver atrás repete a
-## diferença. Como os dois acasos viajam dentro do lance, repetir a lista devolve
-## exatamente a mesma posição — sem isso, nenhuma partida de dado sobreviveria a
-## uma queda.
-func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if not Net.sync_is_news(moves, _state.history):
-		return
-	var rebuilt := _rules.initial_state()
-	for data in moves:
-		var move := Move.from_dict(data)
-		var checked := _rules.validate(rebuilt, move.path)
-		if checked == null:
-			push_warning("Histórico recebido não bate com as regras; ignorado.")
-			return
-		_rules.apply_move(rebuilt, checked)
+func _play_remote(move: Move) -> void:
+	await _play(move.path, true)
 
-	_state = rebuilt
-	_busy = false
+
+func _seat_name(seat: int) -> String:
+	return _player_label(seat)
+
+
+func _clear_view() -> void:
 	_busy_text = ""
-	_incoming.clear()
 	_close_trade()
 	# A carta na frente é de uma partida que avançou sem ela; o efeito dela já está
 	# no histórico que acabou de chegar.
@@ -1501,59 +1365,33 @@ func _apply_sync(moves: Array, _clocks: Array) -> void:
 	_board.focused = -1
 	_panel.tile = -1
 	_panel.listing = false
-	_refresh()
+
+
+## O fim da partida quem mostra é o `_refresh`.
+func _after_sync() -> void:
+	_after_move()
+
+
+func _adopt_bot_seats() -> void:
+	super()
+	# Quem saiu podia estar com a carta na frente: agora é este aparelho que a tira.
 	_after_move()
 
 
 func _on_link_lost() -> void:
-	_link_down = true
 	_close_trade()
-	_refresh()
+	super()
 
 
-func _on_link_restored() -> void:
-	_link_down = false
-	Net.send_sync(_state.history, [])
-	_refresh()
+func _on_seat_left(seat: int) -> void:
+	_close_trade()
+	super(seat)
 
 
 func _on_opponent_left() -> void:
 	_abandoned = true
 	_close_trade()
 	_result.show_abandoned("Um dos jogadores saiu da mesa.")
-	_refresh()
-
-
-## Um jogador saiu de uma mesa de mais de dois: a cadeira dele vira máquina e a
-## partida continua.
-##
-## Encerrar seria o que `_on_opponent_left` faz, e numa mesa de seis isso é o 4G
-## de uma pessoa acabando o jogo das outras cinco. A cadeira já tem um jogador
-## pronto — é o mesmo bot da sala que não enche.
-##
-## O link volta junto: a ausência tinha congelado a mesa esperando uma volta que
-## não veio.
-func _on_seat_left(seat: int) -> void:
-	if _abandoned:
-		return
-	# O nome sai **antes** da lista de bots ser atualizada: depois dela o assento
-	# já é máquina, e o aviso diria "Bot 3 saiu".
-	var who := _player_label(seat)
-	_bot_seats = Net.bot_seats
-	_link_down = false
-	_close_trade()
-	_banner.show_message("%s saiu. Um bot joga até a volta." % who, Banner.Kind.ALERT)
-	_refresh()
-
-
-## A cadeira deixou de ser máquina: quem tinha caído voltou, ou alguém sentou numa
-## cadeira que a mesa começou sem. A lista já chegou atualizada, então o rótulo
-## lido aqui é o de gente, e não "Bot".
-func _on_seat_returned(seat: int) -> void:
-	if _abandoned:
-		return
-	_bot_seats = Net.bot_seats
-	_banner.show_message("%s assumiu o lugar do bot." % _player_label(seat), Banner.Kind.INFO)
 	_refresh()
 
 
@@ -1629,11 +1467,6 @@ func go_back() -> void:
 		_leave()
 		return
 	_match_bar.leave.ask()
-
-
-func _leave() -> void:
-	Game.reset_to_menu()
-	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): o cartão dele no
