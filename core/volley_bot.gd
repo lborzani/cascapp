@@ -47,8 +47,8 @@ var _aim := Vector2.ZERO
 var _claim := -1
 var _serve_wait := 0.0
 var _serving := false
-## O voo em que o rali começou.
-var _start := 0
+## O voo em que o rali começou; -1 até o primeiro que ele vê, que pode ser no meio.
+var _start := -1
 
 
 func _init(level: int, seed_value: int) -> void:
@@ -90,6 +90,8 @@ func think(sim: VolleySim, index: int) -> void:
 
 func _decide(sim: VolleySim, index: int) -> void:
 	_flight = sim.flight
+	if _start < 0:
+		_start = _flight
 	var tired := 1.0 + TIRE * maxi(0, sim.flight - _start - FRESH)
 	_wait = delay * tired * _rng.randf_range(0.6, 1.4)
 	_miss = Vector2.from_angle(_rng.randf() * TAU) * error * tired * sqrt(_rng.randf())

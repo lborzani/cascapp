@@ -39,6 +39,8 @@ const TELAS = [
   { name: 'resync_probe', tscn: true },
   { name: 'test_runner' },
   { name: 'volley_probe' },
+  { name: 'volley_net_probe' },
+  { name: 'volley_net_probe', as: 'volley_net_ruim', args: ['--', 'ruim'] },
   { name: 'pool_scene_probe', tscn: true },
   { name: 'uno_scene_probe', tscn: true },
   { name: 'truco_scene_probe', tscn: true },

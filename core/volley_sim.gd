@@ -100,6 +100,11 @@ const HOME_X := 3.7
 const HOME_Z := 1.4
 
 
+## O tamanho do estado guardado ([method pack]): a partida e cada jogador.
+const PACK_MATCH := 57
+const PACK_ATHLETE := 60
+
+
 class Athlete extends RefCounted:
 	var team := 0
 	var pos := Vector3.ZERO
@@ -542,6 +547,104 @@ func reaches(a: Athlete) -> bool:
 	if a.airborne():
 		return flat <= AIR_REACH and height >= AIR_LOW and height <= AIR_HIGH
 	return flat <= REACH and height >= REACH_LOW and height <= REACH_HIGH
+
+
+## O estado inteiro, para guardar, mandar e restaurar. Os tempos vão com todas as casas:
+## a partida restaurada, com as mesmas entradas, segue igual à original. Do direcional
+## vai o que basta para outro aparelho supor o tick seguinte.
+func pack() -> PackedByteArray:
+	var out := StreamPeerBuffer.new()
+	for v: Vector3 in [ball, ball_vel]:
+		_put(out, v)
+	out.put_double(since_touch)
+	out.put_double(_clock)
+	out.put_u32(flight)
+	for value: int in [int(live), int(hard), last, touches, goal, score[0], score[1], phase, server, _turn[0], _turn[1]]:
+		out.put_8(value)
+	out.put_16(athletes.size())
+	for a in athletes:
+		_put(out, a.pos)
+		_put(out, a.vel)
+		for value: float in [a.buffer, a.dive, a.down, a.swing_time]:
+			out.put_double(value)
+		out.put_8(a.swing)
+		out.put_8(roundi(a.stick.x * 127.0))
+		out.put_8(roundi(a.stick.y * 127.0))
+		out.put_8(roundi(a.pace * 100.0))
+	return out.data_array
+
+
+static func _put(out: StreamPeerBuffer, v: Vector3) -> void:
+	out.put_float(v.x)
+	out.put_float(v.y)
+	out.put_float(v.z)
+
+
+static func _get_vector(from: StreamPeerBuffer) -> Vector3:
+	var x := from.get_float()
+	var y := from.get_float()
+	return Vector3(x, y, from.get_float())
+
+
+## Volta ao estado de [method pack]. Falso, sem mexer em nada, se ele não serve aqui.
+func unpack(body: PackedByteArray) -> bool:
+	if body.size() != PACK_MATCH + PACK_ATHLETE * athletes.size():
+		return false
+	var from := StreamPeerBuffer.new()
+	from.data_array = body
+	var at := _get_vector(from)
+	var going := _get_vector(from)
+	var since := from.get_double()
+	var clock := from.get_double()
+	var flights := from.get_u32()
+	var n: Array[int] = []
+	for i in 11:
+		n.append(from.get_8())
+	var many := athletes.size()
+	var fine := from.get_16() == many and at.is_finite() and going.is_finite() and is_finite(since) and is_finite(clock)
+	fine = fine and n[2] >= -1 and n[2] < many and n[3] >= 0 and n[7] >= 0 and n[7] < Phase.size()
+	# Sem partida não há sacador; com ela, tem de haver um, e a vez cabe no time.
+	fine = fine and n[8] >= (0 if n[4] > 0 else -1) and n[8] < many and n[9] in [0, 1] and n[10] in [0, 1]
+	var rows := []
+	for i in many:
+		var row := [_get_vector(from), _get_vector(from)]
+		for k in 4:
+			row.append(from.get_double())
+		for k in 4:
+			row.append(from.get_8())
+		fine = fine and row[0].is_finite() and row[1].is_finite() and row.slice(2, 6).all(is_finite) and row[6] >= 0 and row[6] < Kind.size()
+		rows.append(row)
+	if not fine:
+		return false
+	ball = at
+	ball_vel = going
+	since_touch = since
+	_clock = clock
+	flight = flights
+	live = n[0] != 0
+	hard = n[1] != 0
+	last = n[2]
+	touches = n[3]
+	goal = n[4]
+	score = [n[5], n[6]]
+	phase = n[7] as Phase
+	server = n[8]
+	_turn = [n[9], n[10]]
+	for i in many:
+		var a := athletes[i]
+		var row: Array = rows[i]
+		a.pos = row[0]
+		a.vel = row[1]
+		a.buffer = row[2]
+		a.dive = row[3]
+		a.down = row[4]
+		a.swing_time = row[5]
+		a.swing = row[6]
+		a.stick = Vector2(row[7], row[8]) / 127.0
+		a.pace = row[9] / 100.0
+		a.hit = false
+		a.jump = false
+	return true
 
 
 func snapshot() -> Array:
