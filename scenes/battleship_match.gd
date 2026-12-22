@@ -329,7 +329,7 @@ func _on_link_restored() -> void:
 
 
 func _on_sync(moves: Array, _clocks: Array) -> void:
-	if moves.size() <= _state.ply:
+	if not Net.sync_is_news(moves, _state.history):
 		return
 	if not BattleshipRules.ready(_state):
 		return

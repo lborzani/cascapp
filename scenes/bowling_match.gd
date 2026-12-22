@@ -543,7 +543,7 @@ func _drain_incoming() -> void:
 
 ## Reconexão: refaz a partida pelo histórico, sem física, e arma o que ficou em pé.
 func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if moves.size() <= _state.ply:
+	if not Net.sync_is_news(moves, _state.history):
 		return
 	var rebuilt := _rules.initial_state()
 	for data in moves:

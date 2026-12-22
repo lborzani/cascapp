@@ -405,6 +405,8 @@ func _on_remote_move(data: Dictionary) -> void:
 
 
 func _apply_sync(moves: Array, _clocks: Array) -> void:
+	if not Net.sync_is_news(moves, _state.history):
+		return
 	var rebuilt := _rules.initial_state()
 	for entry in moves:
 		var path := PackedInt32Array((entry as Dictionary).get("p", []))
@@ -417,6 +419,9 @@ func _apply_sync(moves: Array, _clocks: Array) -> void:
 	_view.state = _state
 	_busy = false
 	_refresh()
+	var champion := PoolRules.winner_of(_state)
+	if champion != -1:
+		_finish(champion)
 
 
 func _on_link_lost() -> void:
@@ -426,6 +431,7 @@ func _on_link_lost() -> void:
 
 func _on_link_restored() -> void:
 	_link_down = false
+	Net.send_sync(_state.history, [])
 	_refresh()
 
 

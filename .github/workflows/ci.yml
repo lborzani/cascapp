@@ -128,6 +128,9 @@ jobs:
           godot --headless --path . res://tests/truco_probe.tscn
           godot --headless --path . res://tests/truco_scene_probe.tscn
 
+      - name: Volta da rede no meio da partida
+        run: godot --headless --path . res://tests/resync_probe.tscn
+
       # A sinuca é o único jogo do app com física, e é a suíte que mais se paga:
       # o que ela persegue não é o que uma tacada faz, é que a mesa **para**, que
       # as bolas ficam no pano, e que a mesma tacada dá a mesma mesa bit a bit —

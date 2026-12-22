@@ -763,7 +763,7 @@ func _drain_incoming() -> void:
 ## repetir a lista devolve exatamente as mesmas mãos — sem isso, nenhuma partida de
 ## baralho sobreviveria a uma queda.
 func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if moves.size() <= _state.ply:
+	if not Net.sync_is_news(moves, _state.history):
 		return
 	var rebuilt := _rules.initial_state()
 	for data in moves:
@@ -780,6 +780,9 @@ func _apply_sync(moves: Array, _clocks: Array) -> void:
 	# A pergunta aberta era de uma partida que avançou vários lances desde então.
 	%ChoiceLayer.visible = false
 	_refresh()
+	var champion := _rules.winner(_state)
+	if champion >= 0:
+		_finish(champion)
 
 
 func _on_link_lost() -> void:

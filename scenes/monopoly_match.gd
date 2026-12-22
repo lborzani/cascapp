@@ -115,6 +115,8 @@ var _window: SubViewportContainer = null
 var _stage: Control = null
 ## A carta virada, por cima de tudo.
 var _card: MonopolyCardPopup = null
+## O lance em que este aparelho já está tirando a carta. Ver `_after_move`.
+var _drawing_at := -1
 var _panel: MonopolyPanel = null
 var _rail: HBoxContainer = null
 var _cards: Array[MonopolyPlayerCard] = []
@@ -763,8 +765,9 @@ func _roll() -> void:
 	_update_bar()
 	var first := randi_range(1, 6)
 	var second := randi_range(1, 6)
+	var state := _state
 	await _spin_dice(first, second)
-	if not is_inside_tree():
+	if not is_inside_tree() or _state != state:
 		return
 	_busy = false
 	await _play(PackedInt32Array([MonopolyRules.Act.ROLL, first, second]))
@@ -817,6 +820,8 @@ func _is_bot(player: int) -> bool:
 func _adopt_bot_seats() -> void:
 	_bot_seats = Net.bot_seats
 	_refresh()
+	# Quem saiu podia estar com a carta na frente: agora é este aparelho que a tira.
+	_after_move()
 
 
 ## Vez em que **este humano** decide. No mesmo aparelho é toda vez que não seja de
@@ -920,7 +925,12 @@ func _play(path: PackedInt32Array, from_network := false) -> bool:
 		Net.send_move({"p": move.path, "pr": 0}, _state.ply)
 
 	_busy = true
+	var state := _state
 	await _resolve(move, from_network)
+	if _state != state:
+		# Um histórico refez a partida no meio da animação: a mesa já é outra, e
+		# quem a montou já a deixou livre.
+		return true
 	_busy = false
 	_busy_text = ""
 	_refresh()
@@ -942,6 +952,9 @@ func _try(action: int, tile := -1) -> void:
 ## no destino e o dinheiro já mudou de mãos, e não há como saber de onde nenhum
 ## dos dois saiu.
 func _resolve(move: Move, from_network := false) -> void:
+	# As esperas abaixo vêm antes de aplicar, e um histórico pode refazer a partida
+	# nelas, já com este lance dentro. Aplicá-lo depois valeria duas vezes.
+	var state := _state
 	# Os dados de quem rolou **em outro aparelho** giram aqui também.
 	#
 	# O lance viaja como `[ROLL, d1, d2]` e era aplicado direto: o peão saía
@@ -953,7 +966,7 @@ func _resolve(move: Move, from_network := false) -> void:
 	# de virar lance, e animar de novo giraria os dados duas vezes.
 	if from_network and MonopolyRules.act_of(move) == MonopolyRules.Act.ROLL:
 		await _spin_dice(move.path[1], move.path[2], true)
-		if not is_inside_tree():
+		if not is_inside_tree() or _state != state:
 			return
 
 	# A carta tirada em outro aparelho é virada aqui também, pelo mesmo motivo dos
@@ -964,7 +977,7 @@ func _resolve(move: Move, from_network := false) -> void:
 	# lance existir, e mostrá-la de novo aqui seria a mesma carta duas vezes.
 	if from_network and MonopolyRules.act_of(move) == MonopolyRules.Act.DRAW:
 		await _reveal_card(move.path[1], move.path[2])
-		if not is_inside_tree():
+		if not is_inside_tree() or _state != state:
 			return
 
 	var actor := MonopolyRules.turn_of(_state)
@@ -1174,10 +1187,12 @@ func _reason(
 func _after_move() -> void:
 	if MonopolyRules.phase_of(_state) != MonopolyRules.Phase.DRAW:
 		return
-	if not _drives(MonopolyRules.actor_of(_state)):
+	if not _drives(MonopolyRules.actor_of(_state)) or _drawing_at == _state.ply:
 		return
+	_drawing_at = _state.ply
+	var state := _state
 	await get_tree().create_timer(DRAW_DELAY).timeout
-	if not is_inside_tree():
+	if not is_inside_tree() or _state != state:
 		return
 	var which := MonopolyBoard.CHEST if MonopolyBoard.kind_of(
 		MonopolyRules.position_of(_state, MonopolyRules.turn_of(_state))
@@ -1190,7 +1205,7 @@ func _after_move() -> void:
 		return
 	var pick: Move = choices[randi() % choices.size()]
 	await _reveal_card(which, pick.path[2])
-	if not is_inside_tree():
+	if not is_inside_tree() or _state != state:
 		return
 	await _play(pick.path)
 
@@ -1433,6 +1448,11 @@ func _drain_incoming() -> void:
 		var index := int(entry["n"])
 		if index >= 0 and index < _state.ply:
 			continue
+		if index > _state.ply:
+			# Falta lance no meio: pedir o histórico é mais barato que adivinhar, e
+			# aplicar por cima do buraco separa as partidas em silêncio.
+			Net.send_sync(_state.history, [])
+			break
 		# O remetente é conferido **na hora de aplicar**, e não na de receber: a
 		# fila pode ter andado desde então, e quem tinha o direito de jogar mudou
 		# junto com a vez.
@@ -1457,7 +1477,7 @@ func _drain_incoming() -> void:
 ## exatamente a mesma posição — sem isso, nenhuma partida de dado sobreviveria a
 ## uma queda.
 func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if moves.size() <= _state.ply:
+	if not Net.sync_is_news(moves, _state.history):
 		return
 	var rebuilt := _rules.initial_state()
 	for data in moves:
@@ -1482,6 +1502,7 @@ func _apply_sync(moves: Array, _clocks: Array) -> void:
 	_panel.tile = -1
 	_panel.listing = false
 	_refresh()
+	_after_move()
 
 
 func _on_link_lost() -> void:
@@ -1565,6 +1586,7 @@ func _restart() -> void:
 	_busy = false
 	_busy_text = ""
 	_bot_pending = false
+	_drawing_at = -1
 	_incoming.clear()
 	_result.visible = false
 	_close_trade()

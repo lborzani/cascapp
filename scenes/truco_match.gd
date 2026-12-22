@@ -367,7 +367,7 @@ func _drain_incoming() -> void:
 
 
 func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if moves.size() <= _state.ply:
+	if not Net.sync_is_news(moves, _state.history):
 		return
 	var rebuilt := _rules.initial_state()
 	for data in moves:
@@ -381,6 +381,9 @@ func _apply_sync(moves: Array, _clocks: Array) -> void:
 	_incoming.clear()
 	_table.frozen = PackedInt32Array()
 	_refresh()
+	var team := _rules.winner(_state)
+	if team >= 0:
+		_finish(team)
 
 
 func _on_link_lost() -> void:

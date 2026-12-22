@@ -183,6 +183,8 @@ func _on_die_rolled(value: int) -> void:
 	Sound.play(Sound.Cue.DICE)
 	_die = value
 	_pending = _rules.moves_for(_state, value)
+	# Um histórico pode refazer a partida durante as esperas abaixo.
+	var state := _state
 	if _pending.is_empty():
 		# Não deveria acontecer: o gerador devolve um lance de passar quando não
 		# há peão que ande. Se acontecer, passar a vez é a recuperação honesta.
@@ -196,14 +198,14 @@ func _on_die_rolled(value: int) -> void:
 	if _pending.size() == 1 and LudoRules.token_of(_pending[0]) == LudoRules.PASS:
 		_status("Nenhum peão pode andar.")
 		await _wait(READ_DIE)
-		if _alive():
+		if _alive() and _state == state:
 			_play(_pending[0])
 		return
 
 	if _pending.size() == 1:
 		_status("1 peão pode andar.")
 		await _wait(READ_DIE)
-		if _alive():
+		if _alive() and _state == state:
 			_play(_pending[0])
 		return
 
@@ -398,9 +400,10 @@ func _run_bot() -> void:
 		_advance_turn()
 		return
 	_status("O bot escolhe o peão.")
+	var state := _state
 	await _wait(READ_DIE)
 	_bot_pending = false
-	if _alive():
+	if _alive() and _state == state:
 		_play(choice)
 
 
@@ -451,7 +454,7 @@ func _on_remote_move(data: Dictionary) -> void:
 ## exatamente a mesma posição — sem isso, nenhuma partida de dado sobreviveria a
 ## uma queda.
 func _apply_sync(moves: Array, _clocks: Array) -> void:
-	if moves.size() <= _state.ply:
+	if not Net.sync_is_news(moves, _state.history):
 		return
 	var rebuilt := _rules.initial_state()
 	for data in moves:
@@ -472,6 +475,9 @@ func _apply_sync(moves: Array, _clocks: Array) -> void:
 	_pending = []
 	_busy = false
 	_refresh()
+	var champion := _rules.winner(_state)
+	if champion >= 0:
+		_finish(champion)
 
 
 func _on_link_lost() -> void:

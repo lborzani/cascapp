@@ -595,6 +595,14 @@ func send_sync(moves: Array, clocks: Array = [], white := -1, done := false) -> 
 	_send({"t": "sync", "m": moves, "c": clocks, "w": white, "d": done})
 
 
+## O histórico que chegou traz lance que `mine` não tem. Mais curto, é o pedido de
+## quem perdeu um lance: responde com o nosso, senão ele fica parado para sempre.
+func sync_is_news(moves: Array, mine: Array) -> bool:
+	if moves.size() < mine.size():
+		send_sync(mine)
+	return moves.size() > mine.size()
+
+
 ## Puxa o histórico que chegou cedo demais, se houver.
 ##
 ## Toda cena de partida chama isto **depois** de se ligar em `sync_received` e de
@@ -859,14 +867,35 @@ func _drop_seat(seat: int) -> void:
 	if seat < 0 or bot_seats.has(seat):
 		return
 	bot_seats.append(seat)
-	# A sessão **não** cai: os outros continuam. E `connected` volta, porque a
-	# ausência tinha congelado a mesa esperando uma volta que não veio.
-	connected = true
+	# A sessão **não** cai: os outros continuam.
 	# `seat_left` **antes** de `bots_changed`. Quem escuta os dois guarda a própria
 	# cópia da lista e a relê no `bots_changed`; na ordem inversa o aviso de saída
 	# já lia a cadeira como máquina e dizia "Jogador 3 (bot) saiu".
 	seat_left.emit(seat)
 	bots_changed.emit()
+	_settle_empty_table()
+
+
+## Este aparelho voltou de uma queda e não há mais ninguém na sala: quem mandaria
+## o `resume` foi embora enquanto ele estava fora, e esperar por ele é esperar para
+## sempre. Mesa de dois espera a carência, como quando é o outro que cai; na maior
+## as cadeiras viram máquina na hora e a partida segue.
+func _settle_empty_table() -> void:
+	if connected or not _session_started or _opponent_gone or is_spectator or _relay_bridge() == null:
+		return
+	for seat in _relay_bridge().present_seats():
+		if seat != local_seat:
+			return
+	if seats <= 2:
+		_on_relay_peer_gone(1 - local_seat)
+		return
+	for seat in seats:
+		if seat != local_seat and not bot_seats.has(seat):
+			# Termina aqui: o `_drop_seat` volta a esta função para a próxima.
+			_drop_seat(seat)
+			return
+	_mark_connected()
+	link_restored.emit()
 
 
 ## Este aparelho é o que joga pelos bots: o **menor assento que ainda é humano**.
@@ -1411,6 +1440,7 @@ func _on_relay_seated(seat: int, capacity: int) -> void:
 	# Para quem entra é um palpite: o `welcome` ou o `resume` trazem a certa.
 	if seats == 2 and not _session_started:
 		local_side = Board.Side.WHITE if seat == white_seat else Board.Side.BLACK
+	_settle_empty_table()
 
 
 ## Alguém sentou. A mesa cheia **não** começa sozinha: quem abriu é que manda o
