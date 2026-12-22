@@ -16,6 +16,8 @@ extends CharacterBody3D
 
 const MODEL := preload("res://assets/kart/kart.glb")
 const DATA_PATH := "res://assets/kart/kart.json"
+## Até esta distância da câmera (m) o piloto muda de pose.
+const POSE_RANGE := 30.0
 ## Faíscas do drift por nível de carga: sem carga, nível 1 e nível 2.
 const SPARK_COLORS := [Color("e8e2d0"), Color("4fc3ff"), Color("ff9b2f")]
 
@@ -119,6 +121,12 @@ func dress(look: Dictionary, color: Color) -> void:
 		_paint.albedo_color = color
 
 
+## A sombra do piloto custa mais que a do kart; a dos bots fica só a do kart.
+func pilot_shadow(on: bool) -> void:
+	for mesh: MeshInstance3D in pilot.find_children("*", "MeshInstance3D", true, false):
+		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if on else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
 ## Põe o kart parado em `at`, olhando para `facing` (no chão).
 func place(at: Vector3, facing: Vector3) -> void:
 	physics = KartPhysics.new()
@@ -201,8 +209,10 @@ func _process(delta: float) -> void:
 	var column: Array = _data["column"]
 	var axis := Vector3(column[0], column[1], column[2]).normalized()
 	_steer_node.quaternion = Quaternion(axis, deg_to_rad(-float(_data["steer_deg"])) * _shown_steer) * _steer_rest
-	# ponytail: a pose a cada quadro; com 6 karts, congelar os de longe (Fase 4).
-	_pose_pilot()
+	# De longe a pose do piloto não se vê: fica a última.
+	var eye := get_viewport().get_camera_3d()
+	if eye == null or eye.global_position.distance_squared_to(global_position) < POSE_RANGE * POSE_RANGE:
+		_pose_pilot()
 
 	var level := physics.charge_level()
 	for spark in _sparks:

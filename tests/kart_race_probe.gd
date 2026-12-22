@@ -6,11 +6,12 @@ extends SceneTree
 ##
 ## O que se cobra: a volta só conta pelos checkpoints em ordem (atalho e ré não
 ## contam), a ajuda vai para quem está atrás e nunca para o líder, e 6 bots
-## correm 3 voltas, todos chegam, nenhum fica parado mais de 3 s, e o Difícil é
-## mais rápido que o Médio, que é mais rápido que o Fácil.
+## correm 3 voltas em cada pista, todos chegam, nenhum fica parado mais de 3 s nem
+## cai da pista, a volta no Médio leva de 40 a 60 s, e o Difícil é mais rápido que
+## o Médio, que é mais rápido que o Fácil.
+##
+## Com o nome de uma pista depois de `--`, corre só nela.
 
-## Corridas por nível; cada uma dá 6 tempos.
-const RACES := 3
 ## Uma corrida que passa disto (s de prova) não terminou.
 const RACE_LIMIT := 300.0
 
@@ -71,57 +72,69 @@ func _rules() -> void:
 
 
 func _races() -> void:
-	var means: Array[float] = []
-	for level in 3:
-		var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
-		scene.autopilot = true
-		scene.level = level
-		root.add_child(scene)
-		await process_frame
-		var times: Array[float] = []
-		var worst_stop := 0.0
-		var started := Time.get_ticks_msec()
-		for r in RACES:
-			scene.race_seed = r + 1
-			scene.start_race()
-			var race: KartRace = scene.race
-			var stopped: Array[float] = []
-			stopped.resize(scene.racers)
-			stopped.fill(0.0)
-			while race.time < RACE_LIMIT:
-				await physics_frame
-				if race.time <= 0.0:
-					continue
-				var done := true
-				for i in scene.racers:
-					if race.finished(i):
-						continue
-					done = false
-					var each: Kart = scene.karts[i]
-					stopped[i] = stopped[i] + KartPhysics.DT if absf(each.physics.speed) < 0.5 else 0.0
-					worst_stop = maxf(worst_stop, stopped[i])
-				if done:
-					break
-			for i in scene.racers:
-				if race.finished(i):
-					times.append(race.racers[i].finish)
-		var mean := 0.0
-		for t in times:
-			mean += t / times.size()
-		means.append(mean)
-		var label: String = Bot.LEVELS[level]["label"]
-		print("%s: %d de %d chegaram, média %.1f s (de %.1f a %.1f), parado no máximo %.1f s, %d ms" % [
-			label, times.size(), RACES * scene.racers, mean, times.min(), times.max(), worst_stop, Time.get_ticks_msec() - started])
-		_check(times.size() == RACES * scene.racers, "%s: todos chegam" % label)
-		_check(worst_stop <= 3.0, "%s: ninguém fica parado mais de 3 s" % label)
-		scene.queue_free()
-		await process_frame
-	_check(means[2] < means[1] and means[1] < means[0], "Difícil mais rápido que Médio, Médio mais rápido que Fácil")
+	var only := OS.get_cmdline_user_args()
+	var tracks: Array = load("res://scenes/kart_match.gd").TRACKS
+	for track: String in tracks:
+		if only.is_empty() or track in only:
+			await _track_races(track)
 	if _failures == 0:
 		print("OK — corrida do kart.")
 	else:
 		printerr("%d teste(s) falharam." % _failures)
 	quit(1 if _failures > 0 else 0)
+
+
+func _track_races(track: String) -> void:
+	print(track)
+	var means: Array[float] = []
+	for level in 3:
+		var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
+		scene.track = track
+		scene.autopilot = true
+		scene.level = level
+		root.add_child(scene)
+		await process_frame
+		var started := Time.get_ticks_msec()
+		var race: KartRace = scene.race
+		var curve: Curve3D = scene.curve
+		var worst_stop := 0.0
+		var fell := false
+		var stopped: Array[float] = []
+		stopped.resize(scene.racers)
+		stopped.fill(0.0)
+		while race.time < RACE_LIMIT:
+			await physics_frame
+			if race.time <= 0.0:
+				continue
+			var done := true
+			for i in scene.racers:
+				if race.finished(i):
+					continue
+				done = false
+				var each: Kart = scene.karts[i]
+				stopped[i] = stopped[i] + KartPhysics.DT if absf(each.physics.speed) < 0.5 else 0.0
+				worst_stop = maxf(worst_stop, stopped[i])
+				fell = fell or each.global_position.y < curve.get_closest_point(each.global_position).y - 1.0
+			if done:
+				break
+		var times: Array[float] = []
+		var mean := 0.0
+		for i in scene.racers:
+			if race.finished(i):
+				times.append(race.racers[i].finish)
+				mean += race.racers[i].finish / scene.racers
+		means.append(mean)
+		var label: String = Bot.LEVELS[level]["label"]
+		print("%s: %d de %d chegaram, média %.1f s (%.1f s por volta), parado no máximo %.1f s, %d ms" % [
+			label, times.size(), scene.racers, mean, mean / KartRace.LAPS, worst_stop, Time.get_ticks_msec() - started])
+		_check(times.size() == scene.racers, "%s: todos chegam" % label)
+		_check(worst_stop <= 3.0, "%s: ninguém fica parado mais de 3 s" % label)
+		_check(not fell, "%s: ninguém cai da pista" % label)
+		scene.queue_free()
+		await process_frame
+	var lap := means[1] / KartRace.LAPS
+	_check(lap >= 40.0 and lap <= 60.0, "a volta no Médio leva de 40 a 60 s (%.1f)" % lap)
+	_check(means[2] < means[1] and means[1] < means[0], "Difícil mais rápido que Médio, Médio mais rápido que Fácil")
 
 
 func _check(condition: bool, label: String) -> void:

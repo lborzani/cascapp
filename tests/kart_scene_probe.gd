@@ -1,6 +1,6 @@
 extends SceneTree
 
-## A cena do kart rodando de verdade (física da Godot, pista de teste), sem tela.
+## A cena do kart rodando de verdade (física da Godot, ruas da Metrópole), sem tela.
 ##
 ##   godot --headless --fixed-fps 60 --path . --script res://tests/kart_scene_probe.gd
 ##
@@ -22,6 +22,7 @@ func _run() -> void:
 	var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
 	# Um kart só, sem bots no caminho; espera a contagem da largada.
 	scene.racers = 1
+	scene.track = "metropole"
 	root.add_child(scene)
 	await process_frame
 	while scene._count > 0.0:
@@ -49,6 +50,10 @@ func _run() -> void:
 		var p := kart.global_position
 		var c := curve.get_closest_point(p)
 		worst = maxf(worst, Vector2(p.x - c.x, p.z - c.z).length())
+	# Fora da pista, volta à linha central.
+	kart.global_position += Vector3(0.0, -8.0, 0.0)
+	await _frames(3)
+	_check(kart.global_position.y > -0.5, "caído, volta para a pista (y %.2f)" % kart.global_position.y)
 	_check(worst < scene.ROAD_WIDTH * 0.5, "o centro do kart nunca passou da mureta (máximo %.2f m do meio)" % worst)
 	_check(kart.global_position.y > -0.5, "e não caiu da pista")
 

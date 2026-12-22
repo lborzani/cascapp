@@ -1,29 +1,20 @@
 extends Node3D
 
-## A corrida de kart: o jogador e 5 bots, 3 voltas na pista de teste (Fase 3 do
-## plano "Cascapp kart com os avatares").
+## A corrida de kart: o jogador e 5 bots, 3 voltas (plano "Cascapp kart com
+## os avatares").
 ##
 ## A cena só liga as peças: a conta da corrida (`KartRace`: voltas, checkpoints,
 ## posições, ajuda a quem está atrás), quem dirige cada kart (o controle na tela
 ## ou um `KartBot`), a câmera atrás do jogador, o `KartHud` e o cartão do fim.
 ## A largada é uma grade de 3 filas de 2 atrás da linha, com o jogador em último.
 ##
-## A pista de teste é montada aqui, de uma linha central (`Curve3D`): asfalto,
-## zebra e mureta dos dois lados, com uma subida e uma descida. A colisão é a
-## mesma malha do asfalto e da mureta. Na Fase 4 as pistas do Blender entram no
-## lugar dela, com a linha central no `.json` de cada uma.
+## A pista vem do Blender (`art/kart/build_tracks.py`): o `.glb` com o asfalto, a
+## mureta e o cenário, e o `.json` com a linha central e as cores do céu.
 
+## As pistas, na ordem em que o jogo as oferece.
+const TRACKS := ["metropole", "orla", "salao"]
+const TRACK_PATH := "res://assets/kart/tracks/%s"
 const ROAD_WIDTH := 10.0
-const WALL_HEIGHT := 0.9
-const WALL_THICK := 0.5
-## De quanto em quanto (m) a linha central vira uma fatia da malha.
-const STEP := 2.0
-## A pista de teste: (x, altura, z), em volta fechada, de onde a largada sai para -z.
-const TRACK := [
-	Vector3(0, 0, 40), Vector3(0, 0, -30), Vector3(10, 0, -58), Vector3(38, 1.5, -66), Vector3(64, 3.5, -52),
-	Vector3(72, 3.5, -24), Vector3(58, 1.5, -4), Vector3(44, 0, 8), Vector3(56, 0, 30), Vector3(48, 0, 54),
-	Vector3(24, 0, 66), Vector3(4, 0, 60),
-]
 
 ## A câmera: atrás e acima do kart, e o ponto para onde ela olha, à frente dele.
 const CAMERA_BACK := 3.8
@@ -48,6 +39,9 @@ var racers := RACERS
 var autopilot := false
 var level := -1
 var race_seed := 1
+## A pista (de [constant TRACKS]); vazia é a última escolhida.
+var track := ""
+static var _last_track := "metropole"
 
 var curve := Curve3D.new()
 var karts: Array[Kart] = []
@@ -64,6 +58,8 @@ var _camera_yaw := 0.0
 var _count := 0.0
 var _go := 0.0
 var _result: Control = null
+## Só no build de teste: troca a pista e mostra os quadros por segundo.
+var _track_button: Button = null
 var _result_title: Label = null
 var _result_rows: GridContainer = null
 var _leave: LeaveButton = null
@@ -71,8 +67,12 @@ var _leave: LeaveButton = null
 
 func _ready() -> void:
 	Orientation.to_landscape(get_tree())
-	_build_world()
-	_build_track()
+	if track.is_empty():
+		track = _last_track
+	_last_track = track
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TRACK_PATH % track + ".json"))
+	_build_world(data)
+	_build_track(data)
 	for i in racers:
 		var each := Kart.new()
 		add_child(each)
@@ -81,7 +81,7 @@ func _ready() -> void:
 	kart = karts[player]
 	camera = Camera3D.new()
 	camera.fov = FOV
-	camera.far = 400.0
+	camera.far = 700.0
 	add_child(camera)
 	_build_ui()
 	start_race()
@@ -105,6 +105,8 @@ func start_race() -> void:
 		_drive(karts[i], 0.0, false, false, false)
 		var look := Game.seat_look(Game.local_seat) if i == player else Cosmetics.random_look(seed_value)
 		karts[i].dress(look, COLORS[i + RACERS - racers])
+		if i != player:
+			karts[i].pilot_shadow(false)
 	_count = COUNTDOWN
 	_go = 0.0
 	_result.visible = false
@@ -135,8 +137,8 @@ func _physics_process(_delta: float) -> void:
 	for i in racers:
 		var each := karts[i]
 		# Caiu da pista: volta para a linha central, onde estava.
-		if each.global_position.y < -3.0:
-			var frame := _frame(offsets[i])
+		var frame := _frame(offsets[i])
+		if each.global_position.y < frame[0].y - 2.0:
 			each.place(frame[0] + Vector3.UP * 0.5, frame[2])
 		var human := i == player and not autopilot
 		each.physics.top_scale = (1.0 if human else bots[i].top_speed()) * (1.0 + race.assist(i))
@@ -157,6 +159,8 @@ func _process(delta: float) -> void:
 	_place_camera(delta)
 	var time := race.finish_time(player) if race.finished(player) else race.time
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), KartRace.LAPS, time, kart.physics.speed)
+	if _track_button != null:
+		_track_button.text = "%s · %d fps" % [track.capitalize(), Engine.get_frames_per_second()]
 
 
 func _drive(each: Kart, steer: float, gas: bool, brake: bool, drift: bool) -> void:
@@ -223,92 +227,57 @@ func _place_camera(delta: float) -> void:
 	camera.fov = lerpf(camera.fov, FOV_BOOST if kart.physics.boost_time > 0.0 else FOV, 1.0 - exp(-delta * 4.0))
 
 
-func _build_world() -> void:
+func _build_world(data: Dictionary) -> void:
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color("9fd3f2")
+	environment.background_color = Color(String(data["sky"]))
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("c9d6e8")
+	environment.ambient_light_color = Color(String(data["ambient"]))
 	environment.ambient_light_energy = 0.4
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(35.0), 0.0)
-	sun.light_energy = 0.85
+	# No modo do celular a luz com sombra é somada já em sRGB, e 0,85 estourava os claros.
+	sun.light_energy = 0.45 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 0.85
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 40.0
+	# Só os karts fazem sombra, e uma cascata basta: com quatro e o cenário, a
+	# sombra custava o dobro da imagem no celular.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 30.0
 	add_child(sun)
-	# A grama embaixo de tudo, longe do asfalto: a linha central sobe e desce um
-	# pouco entre os pontos (a curva é cúbica), e a grama não pode cobri-la.
-	var ground := MeshInstance3D.new()
-	var plane := PlaneMesh.new()
-	plane.size = Vector2(400, 400)
-	ground.mesh = plane
-	ground.position = Vector3(36, -0.6, 0)
-	ground.material_override = _flat(Color("6fae4f"))
-	add_child(ground)
 
 
-func _build_track() -> void:
-	var count := TRACK.size()
-	for i in count:
-		var p: Vector3 = TRACK[i]
-		var handle: Vector3 = (TRACK[(i + 1) % count] - TRACK[(i - 1 + count) % count]) / 6.0
-		curve.add_point(p, -handle, handle)
-	curve.add_point(TRACK[0], -(TRACK[1] - TRACK[count - 1]) / 6.0, Vector3.ZERO)
+func _build_track(data: Dictionary) -> void:
+	var points: Array = data["points"]
+	var count := points.size()
+	var at := func(i: int) -> Vector3:
+		var p: Array = points[posmod(i, count)]
+		return Vector3(p[0], p[1], p[2])
+	for i in count + 1:
+		var handle: Vector3 = (at.call(i + 1) - at.call(i - 1)) / 6.0
+		curve.add_point(at.call(i), -handle, handle)
 	curve.bake_interval = 0.5
 
-	var road := SurfaceTool.new()
-	road.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var curb := SurfaceTool.new()
-	curb.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var wall := SurfaceTool.new()
-	wall.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var model: Node3D = (load(TRACK_PATH % track + ".glb") as PackedScene).instantiate()
+	add_child(model)
+	# A cor vem nos vértices, em sRGB: linear, o modo do celular a escurece.
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	paint.roughness = 0.9
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# A colisão é a malha do asfalto e da mureta; o cenário fica sem física.
 	var faces := PackedVector3Array()
-	var length := curve.get_baked_length()
-	var slices := ceili(length / STEP)
-	var half := ROAD_WIDTH * 0.5
-	for i in slices:
-		var fa := _frame(length * i / slices)
-		var fb := _frame(length * (i + 1) / slices)
-		var a: Vector3 = fa[0]
-		var sa: Vector3 = fa[1]
-		var b: Vector3 = fb[0]
-		var sb: Vector3 = fb[1]
-		faces.append_array(_quad(road, a - sa * half, b - sb * half, b + sb * half, a + sa * half))
-		# Zebra só nas bordas, alternando vermelho e branco.
-		var stripe := Color("e94b3c") if i % 2 == 0 else Color("f4f1ea")
-		var lift := Vector3.UP * 0.02
-		for side: float in [-1.0, 1.0]:
-			var inner := half - 0.6
-			_quad(curb, a + sa * side * inner + lift, b + sb * side * inner + lift,
-					b + sb * side * half + lift, a + sa * side * half + lift, stripe)
-			# A mureta: a face de dentro, o topo e a de fora.
-			var a0 := a + sa * side * half
-			var b0 := b + sb * side * half
-			var a1 := a0 + sa * side * WALL_THICK
-			var b1 := b0 + sb * side * WALL_THICK
-			var h := Vector3.UP * WALL_HEIGHT
-			faces.append_array(_quad(wall, a0, b0, b0 + h, a0 + h))
-			_quad(wall, a0 + h, b0 + h, b1 + h, a1 + h)
-			faces.append_array(_quad(wall, a1, b1, b1 + h, a1 + h))
-	for tool: SurfaceTool in [road, curb, wall]:
-		tool.generate_normals()
-	_add_mesh(road.commit(), _flat(Color("4a4d57")))
-	_add_mesh(curb.commit(), _flat(Color.WHITE, true))
-	_add_mesh(wall.commit(), _flat(Color("e7e3ef")))
-	# A linha de largada.
-	var start := _frame(0.0)
-	var line := SurfaceTool.new()
-	line.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var s0: Vector3 = start[0] + Vector3.UP * 0.03
-	var s1: Vector3 = start[1] * half
-	var f: Vector3 = start[2] * 0.6
-	_quad(line, s0 - s1, s0 - s1 + f, s0 + s1 + f, s0 + s1)
-	line.generate_normals()
-	_add_mesh(line.commit(), _flat(Color.WHITE))
-
+	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		node.material_override = paint
+		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if node.name.begins_with("road") or node.name.begins_with("wall"):
+			faces.append_array(node.mesh.get_faces())
+		# Onde o tampo do tabuleiro já é o chão, o asfalto só tem colisão.
+		if node.name == "road_ghost":
+			node.visible = false
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var trimesh := ConcavePolygonShape3D.new()
@@ -328,32 +297,6 @@ func _frame(offset: float) -> Array:
 	var forward := (ahead - at).normalized()
 	var side := forward.cross(Vector3.UP).normalized()
 	return [at, side, forward]
-
-
-## Dois triângulos de `a b c d` (em volta) com a face para cima / para dentro;
-## devolve os vértices, para a colisão.
-func _quad(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3, color := Color.WHITE) -> PackedVector3Array:
-	var tris := PackedVector3Array([a, c, b, a, d, c])
-	for v in tris:
-		tool.set_color(color)
-		tool.add_vertex(v)
-	return tris
-
-
-func _add_mesh(mesh: Mesh, material: Material) -> void:
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.material_override = material
-	add_child(node)
-
-
-func _flat(color: Color, vertex_colors := false) -> StandardMaterial3D:
-	var material := StandardMaterial3D.new()
-	material.albedo_color = color
-	material.roughness = 0.9
-	material.vertex_color_use_as_albedo = vertex_colors
-	material.cull_mode = BaseMaterial3D.CULL_DISABLED
-	return material
 
 
 func _build_ui() -> void:
@@ -383,8 +326,20 @@ func _build_ui() -> void:
 	report.offset_top = 12.0
 	report.offset_bottom = 56.0
 	root.add_child(report)
+	if OS.is_debug_build():
+		# ponytail: troca de pista só para o teste; sai com a escolha na folha do jogo (Fase 5).
+		_track_button = Button.new()
+		_track_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_track_button.offset_left = -290.0
+		_track_button.offset_right = -120.0
+		_track_button.offset_top = 12.0
+		_track_button.offset_bottom = 56.0
+		_track_button.focus_mode = Control.FOCUS_NONE
+		_track_button.pressed.connect(func() -> void:
+			_last_track = TRACKS[(TRACKS.find(track) + 1) % TRACKS.size()]
+			get_tree().reload_current_scene())
+		root.add_child(_track_button)
 	_build_result(root)
-
 
 
 ## O gesto de voltar pergunta, como o botão de sair. Com o resultado na tela,
