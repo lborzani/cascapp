@@ -1,11 +1,49 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
-[ext_resource type="Script" path="res://ui/rules/game_rules_format.gd" id="1_0bkmu"]
-[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="2_fxbm2"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="lines"]
+script = ExtResource("2_card")
+art = &"chess_lines"
+title = "Torre, bispo e dama"
+text = "Andam em linha, até onde o caminho deixar."
+wide = true
+
+[sub_resource type="Resource" id="steps"]
+script = ExtResource("2_card")
+art = &"chess_steps"
+title = "Cavalo, rei e peão"
+text = "O cavalo pula peças. O peão captura na diagonal."
+wide = true
+
+[sub_resource type="Resource" id="check"]
+script = ExtResource("2_card")
+art = &"chess_check"
+title = "Xeque"
+text = "Rei atacado? O lance tem de salvá-lo."
+
+[sub_resource type="Resource" id="promotion"]
+script = ExtResource("2_card")
+art = &"chess_promotion"
+title = "Promoção"
+text = "Peão na última fileira vira outra peça."
+
+[sub_resource type="Resource" id="castle"]
+script = ExtResource("2_card")
+art = &"chess_castle"
+title = "Roque"
+text = "Rei e torre que ainda não andaram, com o caminho livre."
+
+[sub_resource type="Resource" id="passant"]
+script = ExtResource("2_card")
+art = &"chess_passant"
+title = "En passant"
+text = "Só no lance logo depois do avanço de duas casas."
 
 [resource]
-script = ExtResource("2_fxbm2")
+script = ExtResource("1_doc")
 title = "Xadrez"
-objective = "Dar xeque-mate: atacar o rei do adversário de um jeito que ele não tenha como escapar."
-steps = PackedStringArray("As brancas começam, e cada um move uma peça por vez. Online, uma moeda decide quem fica com as brancas.", "O peão anda uma casa para a frente — duas, na primeira vez que se move — e captura na diagonal.", "O cavalo pula em L, o bispo anda na diagonal, a torre em linha reta, a dama nas duas direções e o rei uma casa para qualquer lado.", "Captura-se pousando na casa de uma peça do adversário.", "Não vale deixar o próprio rei em xeque: com ele atacado, o lance tem de tirá-lo do ataque.", "Toque na peça e depois na casa de destino, ou arraste a peça até lá.")
-notes = PackedStringArray("Roque: o rei anda duas casas na direção de uma torre que nunca se moveu, e a torre pula para o outro lado dele. Só com o caminho livre, sem o rei estar em xeque e sem ele passar por casa atacada.", "En passant: o peão que avança duas casas e para ao lado de um peão adversário pode ser capturado como se tivesse andado uma — só no lance seguinte.", "Promoção: o peão que chega à última fileira vira dama, torre, bispo ou cavalo, à sua escolha.", "Empate: sem lance legal e sem estar em xeque (afogamento), cinquenta lances de cada lado sem captura nem movimento de peão, a mesma posição pela terceira vez, ou peças que não dão mate — só os reis, os reis e um único bispo ou cavalo, ou só bispos numa mesma cor de casa.", "Com relógio, quem zera o tempo perde, a não ser que o outro não tenha como dar mate de jeito nenhum: aí é empate. No 3 + 2, cada lance devolve dois segundos a quem jogou.", "Pelo botão de sair dá para propor empate ou desistir sem deixar a mesa.", "Em rede, dá para planejar até quatro lances enquanto o outro pensa. Cada um é jogado quando chegar a sua vez, se ainda for legal.")
+objective = "Dê xeque-mate: ataque o rei sem deixar saída."
+cards = Array[ExtResource("2_card")]([SubResource("lines"), SubResource("steps"), SubResource("check"), SubResource("promotion"), SubResource("castle"), SubResource("passant")])
+notes = PackedStringArray("Jogar: toque na peça e depois no destino, ou arraste.", "Vez: as brancas começam. Online, uma moeda decide quem fica com elas.", "Captura: pouse na casa de uma peça do adversário.", "Peão: só anda duas casas na primeira vez que se move.", "Xeque: nenhum lance pode deixar o próprio rei atacado.", "Promoção: dama, torre, bispo ou cavalo, à sua escolha.", "Roque: o rei anda duas casas, e a torre pula para o outro lado dele. Não vale com o rei em xeque nem passando por casa atacada.", "En passant: o peão que avança duas casas e para ao lado de um peão seu é capturado como se tivesse andado uma.", "Empate: sem lance e sem xeque (afogamento), 50 lances de cada lado sem captura nem peão, a mesma posição pela terceira vez ou peças que não dão mate.", "Peças que não dão mate: só os reis, os reis e um único bispo ou cavalo, ou só bispos numa mesma cor de casa.", "Relógio: quem zera o tempo perde. Se o outro não tem como dar mate, empata. No 3 + 2, cada lance devolve dois segundos.", "Sair: o botão deixa propor empate ou desistir sem deixar a mesa.", "Planejar: em rede, marque até quatro lances na vez do outro. Cada um é jogado na sua vez, se ainda for legal.")

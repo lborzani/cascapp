@@ -1,11 +1,47 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
-[ext_resource type="Script" path="res://ui/rules/game_rules_format.gd" id="1_ojwsp"]
-[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="2_i80xf"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="move"]
+script = ExtResource("2_card")
+art = &"checkers_move"
+title = "A pedra"
+text = "Anda uma casa na diagonal, para a frente."
+
+[sub_resource type="Resource" id="capture"]
+script = ExtResource("2_card")
+art = &"checkers_capture"
+title = "Captura"
+text = "Pule a peça colada, para a frente ou para trás."
+
+[sub_resource type="Resource" id="chain"]
+script = ExtResource("2_card")
+art = &"checkers_chain"
+title = "Em sequência"
+text = "Deu para pular de novo? O lance continua."
+
+[sub_resource type="Resource" id="most"]
+script = ExtResource("2_card")
+art = &"checkers_most"
+title = "É obrigatório"
+text = "E vale o caminho que captura mais."
+
+[sub_resource type="Resource" id="crown"]
+script = ExtResource("2_card")
+art = &"checkers_crown"
+title = "Virou dama"
+text = "A pedra que termina o lance na última fileira."
+
+[sub_resource type="Resource" id="dame"]
+script = ExtResource("2_card")
+art = &"checkers_dame"
+title = "A dama voa"
+text = "Anda e captura de longe, na diagonal inteira."
 
 [resource]
-script = ExtResource("2_i80xf")
+script = ExtResource("1_doc")
 title = "Damas"
-objective = "Capturar todas as pedras do adversário, ou deixá-lo sem lance possível."
-steps = PackedStringArray("Joga-se só nas casas escuras. As brancas começam. Online, uma moeda decide quem fica com as brancas.", "A pedra anda uma casa na diagonal, para a frente.", "Captura-se saltando uma peça do adversário que esteja colada, para a casa vazia logo depois dela — para a frente ou para trás.", "Se depois do salto couber outro, a sequência continua: o lance é o caminho inteiro.", "A pedra que termina o lance na última fileira vira dama.", "A dama voa: anda e captura pela diagonal inteira, de longe.")
-notes = PackedStringArray("Capturar é obrigatório. Se houver mais de um jeito, vale o que captura mais peças (lei da maioria), e a sequência vai até o fim.", "As peças capturadas só saem no fim do lance, e a mesma peça não pode ser saltada duas vezes.", "A pedra que só passa pela última fileira no meio de uma sequência não vira dama.", "Empate: quarenta lances seguidos só de damas, sem nenhuma captura.")
+objective = "Capture todas as pedras do outro, ou deixe-o sem lance."
+cards = Array[ExtResource("2_card")]([SubResource("move"), SubResource("capture"), SubResource("chain"), SubResource("most"), SubResource("crown"), SubResource("dame")])
+notes = PackedStringArray("Vez: as brancas começam. Online, uma moeda decide quem fica com elas.", "Peças capturadas: só saem no fim do lance, e nenhuma pode ser pulada duas vezes.", "De passagem: a pedra que só passa pela última fileira no meio da sequência não vira dama.", "Empate: quarenta lances seguidos só de damas, sem captura.")

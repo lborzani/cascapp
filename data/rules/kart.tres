@@ -1,10 +1,47 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
 [ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="start"]
+script = ExtResource("2_card")
+art = &"kart_start"
+title = "Largada"
+text = "Você sai em último. Espere o Vai!"
+
+[sub_resource type="Resource" id="drive"]
+script = ExtResource("2_card")
+art = &"kart_drive"
+title = "Dirija"
+text = "▲ acelera, ▼ freia e dá ré. Gire o volante."
+
+[sub_resource type="Resource" id="drift"]
+script = ExtResource("2_card")
+art = &"kart_drift"
+title = "Drift"
+text = "Na curva, segure DRIFT enquanto vira."
+
+[sub_resource type="Resource" id="turbo"]
+script = ExtResource("2_card")
+art = &"kart_turbo"
+title = "Turbo"
+text = "Solte com faísca azul. A laranja dura mais."
+
+[sub_resource type="Resource" id="track"]
+script = ExtResource("2_card")
+art = &"kart_track"
+title = "A pista inteira"
+text = "Cortar caminho não conta a volta."
+
+[sub_resource type="Resource" id="podium"]
+script = ExtResource("2_card")
+art = &"kart_podium"
+title = "Moedas"
+text = "Mais para o 1º, depois o 2º e o 3º."
 
 [resource]
 script = ExtResource("1_doc")
 title = "Kart"
-objective = "Chegar na frente dos outros cinco karts depois de três voltas."
-steps = PackedStringArray("Escolha a pista e o nível dos bots. Você larga em último.", "Espere a contagem: 3, 2, 1, Vai!", "Segure ▲ para acelerar e gire o volante da esquerda para virar. ▼ freia e dá ré.", "Na curva, segure DRIFT enquanto vira. O kart escorrega e solta faíscas.", "Quando as faíscas ficarem azuis, solte o DRIFT e ganhe um turbo. Laranjas, o turbo dura mais.", "Complete as três voltas. A posição e a volta ficam no canto de cima.")
-notes = PackedStringArray("Cortar caminho não conta: a volta só vale passando pela pista inteira.", "Bater na mureta tira velocidade. Quem cai da pista volta para o meio dela.", "Quem está atrás corre um pouco mais. Quem lidera nunca recebe essa ajuda.", "O 1º lugar ganha mais moedas, depois o 2º e o 3º. Do 4º ao 6º também ganham.", "Sair no meio da corrida não dá prêmio.")
+objective = "Chegue na frente depois de três voltas."
+cards = Array[ExtResource("2_card")]([SubResource("start"), SubResource("drive"), SubResource("drift"), SubResource("turbo"), SubResource("track"), SubResource("podium")])
+notes = PackedStringArray("Antes de largar: escolha a pista e o nível dos cinco bots.", "Placar: a posição e a volta ficam no canto de cima.", "Mureta: bater nela tira velocidade.", "Fora da pista: o kart volta para o meio dela.", "Quem está atrás: corre um pouco mais. Quem lidera nunca recebe essa ajuda.", "Moedas: do 4º ao 6º também ganham.", "Sair no meio: a corrida não dá prêmio.")

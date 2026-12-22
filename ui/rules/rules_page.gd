@@ -5,9 +5,8 @@ extends BottomSheet
 ##
 ## Abre por cima de qualquer tela — da página do jogo, pelo botão, e da partida, pela
 ## gaveta de regras da mesa — e lê tudo de um [GameRulesDoc]. Objetivo em cima,
-## porque é a primeira pergunta de quem nunca jogou; passos numerados, porque são
-## uma sequência de verdade; e os avisos por último, porque só fazem sentido para
-## quem já entendeu os passos.
+## porque é a primeira pergunta de quem nunca jogou; depois os cartões, um desenho e
+## uma frase cada ([RuleArt]); e os casos raros por último, fechados.
 ##
 ## Um jogo com mais de um formato (a sinuca) ganha abas no topo, e cada aba é uma
 ## página inteira: os dois formatos discordam até no que é a bola que taca.
@@ -16,8 +15,7 @@ extends BottomSheet
 ## ser provada sem cena.
 
 
-## Largura máxima do texto. Deitada, a tela tem o dobro disso, e uma linha de
-## regra da largura da tela é uma linha que ninguém acompanha até o fim.
+## Largura máxima da folha: quatro cartões por linha.
 const MAX_WIDTH := 880.0
 ## Dali para cima (deitado) cabem quatro cartões por linha; abaixo, dois.
 const WIDE_SCREEN := 700.0
@@ -114,7 +112,7 @@ func show_rules(rules: GameRulesDoc, chosen_format := 0) -> void:
 	if doc == null:
 		_title.text = "Sem regras"
 		_segments.visible = false
-		_fill("", PackedStringArray(), [], PackedStringArray())
+		_fill("", [], PackedStringArray())
 		return
 	_title.text = doc.title.to_upper()
 	var labels := PackedStringArray()
@@ -134,15 +132,13 @@ func _on_format(index: int) -> void:
 
 func _refresh() -> void:
 	if doc.formats.is_empty():
-		_fill(doc.objective, doc.steps, doc.cards, doc.notes)
+		_fill(doc.objective, doc.cards, doc.notes)
 		return
 	var block: GameRulesFormat = doc.formats[format]
-	_fill(block.objective, block.steps, block.cards, block.notes)
+	_fill(block.objective, block.cards, block.notes)
 
 
-func _fill(
-	objective: String, steps: PackedStringArray, cards: Array[GameRulesCard], notes: PackedStringArray
-) -> void:
+func _fill(objective: String, cards: Array[GameRulesCard], notes: PackedStringArray) -> void:
 	for child in _content.get_children():
 		_content.remove_child(child)
 		child.queue_free()
@@ -152,20 +148,8 @@ func _fill(
 		goal.add_theme_color_override("font_color", AppTheme.TEXT)
 		_content.add_child(goal)
 
-	if not cards.is_empty():
-		_add_cards(cards)
-		_add_details(notes)
-		return
-
-	if not steps.is_empty():
-		_content.add_child(_heading("Como se joga"))
-		for index in steps.size():
-			_content.add_child(_numbered(index + 1, steps[index]))
-
-	if not notes.is_empty():
-		_content.add_child(_heading("Vale saber"))
-		for note in notes:
-			_content.add_child(_numbered(0, note))
+	_add_cards(cards)
+	_add_details(notes)
 
 
 ## Os cartões em meias linhas: dois comuns ou um largo. Em pé cabe uma meia por
@@ -278,13 +262,6 @@ func _notification(what: int) -> void:
 		_grid.columns = _halves()
 
 
-func _heading(text: String) -> Label:
-	var label := Label.new()
-	label.theme_type_variation = &"SectionHeader"
-	label.text = text
-	return label
-
-
 func _paragraph(text: String, variation: StringName) -> Label:
 	var label := Label.new()
 	label.theme_type_variation = variation
@@ -292,29 +269,6 @@ func _paragraph(text: String, variation: StringName) -> Label:
 	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	label.text = text
 	return label
-
-
-## Uma linha com marca à esquerda: o número do passo, em mono amarelo, ou um traço
-## de giz nos avisos — que não têm ordem, e numerá-los inventaria uma.
-func _numbered(number: int, text: String) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	var mark := Label.new()
-	mark.custom_minimum_size.x = 22
-	mark.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-	if number > 0:
-		mark.text = str(number)
-		mark.add_theme_font_override("font", AppTheme.mono(600))
-		mark.add_theme_color_override("font_color", AppTheme.ACCENT)
-	else:
-		mark.text = "—"
-		mark.add_theme_color_override("font_color", AppTheme.TEXT_DIM)
-	mark.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY)
-	row.add_child(mark)
-	var body := _paragraph(text, &"")
-	body.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY)
-	row.add_child(body)
-	return row
 
 
 ## Fecha a página. Público porque o gesto de voltar chega aqui por `nav.gd`.

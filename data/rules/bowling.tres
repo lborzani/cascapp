@@ -1,10 +1,47 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
 [ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="place"]
+script = ExtResource("2_card")
+art = &"bowling_place"
+title = "Escolha a saída"
+text = "Arraste a bola para os lados."
+
+[sub_resource type="Resource" id="aim"]
+script = ExtResource("2_card")
+art = &"bowling_aim"
+title = "Mire"
+text = "Arraste na pista, acima da bola."
+
+[sub_resource type="Resource" id="spin"]
+script = ExtResource("2_card")
+art = &"bowling_spin"
+title = "Efeito"
+text = "No trilho, escolha para que lado a bola curva."
+
+[sub_resource type="Resource" id="power"]
+script = ExtResource("2_card")
+art = &"bowling_power"
+title = "Força"
+text = "Segure o botão e solte na força que quiser."
+
+[sub_resource type="Resource" id="release"]
+script = ExtResource("2_card")
+art = &"bowling_release"
+title = "Solte no verde"
+text = "Antes, a bola vai para a esquerda. Depois, para a direita."
+
+[sub_resource type="Resource" id="score"]
+script = ExtResource("2_card")
+art = &"bowling_score"
+title = "Strike e spare"
+text = "Somam as bolas seguintes: duas ou uma."
 
 [resource]
 script = ExtResource("1_doc")
 title = "Boliche"
-objective = "Fazer mais pontos em dez frames, derrubando os dez pinos com até duas bolas por frame."
-steps = PackedStringArray("Arraste a bola para os lados para escolher de onde ela sai.", "Arraste na pista, acima da bola, para mirar. A linha mostra o caminho.", "No trilho acima do botão, escolha o efeito: a bola curva para esse lado no fim da pista.", "Segure o botão: a força sobe e desce sem parar. Solte o dedo na força que quiser.", "A bola fica balançando, indo e voltando. Toque quando o marcador passar pelo verde para soltar a bola.", "Soltar antes do verde puxa a bola para a esquerda, depois dele empurra para a direita. Com mais força, a bola passa mais rápido pelo verde.")
-notes = PackedStringArray("Strike (X): os dez na primeira bola. Vale 10 mais as duas bolas seguintes.", "Spare (/): os dez com as duas bolas do frame. Vale 10 mais a bola seguinte.", "No décimo frame, quem faz strike ou spare ganha bolas extras para fechar a conta.", "Jogo perfeito: doze strikes seguidos, 300 pontos.", "Contra a máquina, as cadeiras que sobram jogam sozinhas.")
+objective = "Faça mais pontos em dez frames, com até duas bolas em cada."
+cards = Array[ExtResource("2_card")]([SubResource("place"), SubResource("aim"), SubResource("spin"), SubResource("power"), SubResource("release"), SubResource("score")])
+notes = PackedStringArray("Mais força: a bola passa mais rápido pelo verde.", "Strike (X): os dez pinos na primeira bola. Vale 10 mais as duas bolas seguintes.", "Spare (/): os dez com as duas bolas do frame. Vale 10 mais a bola seguinte.", "Décimo frame: strike ou spare dá bolas extras para fechar a conta.", "Jogo perfeito: doze strikes seguidos, 300 pontos.", "Contra a máquina: as cadeiras que sobram jogam sozinhas.")

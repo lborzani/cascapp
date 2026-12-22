@@ -12,6 +12,7 @@ novidade.
 - Jogo novo: Vôlei de praia. Jogue em dupla com um bot contra outros dois, com o seu avatar, em três níveis.
 - Dois botões resolvem tudo: BATER passa, levanta, corta ou mergulha conforme a bola, e PULAR leva você à cortada e ao bloqueio.
 - Escolha até quantos pontos vai a partida: 5, 7, 14 ou 21.
+- Como jogar ficou visual: as regras de todos os jogos agora são cartões com desenho e uma frase curta. Os casos raros ficam em Ver detalhes.
 
 ## 1.99.5
 

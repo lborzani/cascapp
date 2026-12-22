@@ -540,12 +540,12 @@ func _probe_rules_docs() -> void:
 			continue
 		_check(not doc.title.is_empty() and not doc.objective.is_empty(), "%s tem título e objetivo" % id)
 		if doc.formats.is_empty():
-			_check(doc.steps.size() >= 3 or _cards_ok(doc.cards), "%s tem passos" % id)
+			_check(_cards_ok(doc.cards), "%s tem cartões" % id)
 			continue
 		for block in doc.formats:
 			_check(
-				not block.objective.is_empty() and block.steps.size() >= 3,
-				"%s, %s, tem objetivo e passos" % [id, block.title]
+				not block.objective.is_empty() and _cards_ok(block.cards),
+				"%s, %s, tem objetivo e cartões" % [id, block.title]
 			)
 	var pool := GameRulesDoc.load_for(&"pool")
 	_equals(pool.formats.size(), 2, "a sinuca tem os dois formatos")

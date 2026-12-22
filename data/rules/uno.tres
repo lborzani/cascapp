@@ -1,11 +1,54 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
-[ext_resource type="Script" path="res://ui/rules/game_rules_format.gd" id="1_acxvm"]
-[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="2_j3xcg"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="match"]
+script = ExtResource("2_card")
+art = &"uno_match"
+title = "Combine"
+text = "Mesma cor, número ou símbolo da mesa."
+
+[sub_resource type="Resource" id="wild"]
+script = ExtResource("2_card")
+art = &"uno_wild"
+title = "Curinga"
+text = "Serve sempre, e você escolhe a cor."
+
+[sub_resource type="Resource" id="actions"]
+script = ExtResource("2_card")
+art = &"uno_actions"
+title = "Cartas de ação"
+text = "Valem para o próximo. Inverter muda o sentido."
+wide = true
+
+[sub_resource type="Resource" id="draw"]
+script = ExtResource("2_card")
+art = &"uno_draw"
+title = "Não tem carta?"
+text = "Compre uma. Se servir, pode jogá-la."
+
+[sub_resource type="Resource" id="shout"]
+script = ExtResource("2_card")
+art = &"uno_shout"
+title = "Grite UNO!"
+text = "Com duas cartas, antes de jogar a penúltima."
+
+[sub_resource type="Resource" id="stack"]
+script = ExtResource("2_card")
+art = &"uno_stack"
+title = "Empilhe"
+text = "+2 responde +2, e +4 responde +4. A conta passa adiante."
+
+[sub_resource type="Resource" id="doubt"]
+script = ExtResource("2_card")
+art = &"uno_doubt"
+title = "Duvide do +4"
+text = "Só pode jogá-lo quem não tem a cor da mesa."
 
 [resource]
-script = ExtResource("2_j3xcg")
+script = ExtResource("1_doc")
 title = "Uno"
-objective = "Ficar sem cartas primeiro."
-steps = PackedStringArray("Cada um recebe 7 cartas. Na sua vez, jogue uma carta da mesma cor ou do mesmo número ou símbolo da que está no descarte.", "O curinga serve sempre, e quem joga escolhe a cor. O +4 ainda faz o próximo comprar quatro.", "Sem carta que sirva, toque no monte para comprar uma. Se ela servir, dá para jogá-la; se não, passe.", "Pular faz o próximo perder a vez, Inverter troca o sentido do jogo e +2 faz o próximo comprar duas.", "Com duas cartas na mão, toque em UNO! antes de jogar a penúltima.")
-notes = PackedStringArray("O +2 e o +4 empilham: quem recebe pode responder com uma carta da mesma espécie e passar a conta adiante, somada. Quem não responde compra tudo e perde a vez.", "O +4 só pode ser jogado por quem não tem carta da cor da mesa. Quem recebe pode duvidar: se acertou, quem jogou compra a pilha; se errou, compra a pilha e mais duas, e perde a vez.", "Esqueceu o UNO? Quem joga em seguida pode pegar você, e você compra duas cartas.", "Numa mesa de dois, Inverter funciona como Pular.", "Regra do 0 e do 7, quando ligada: o 7 troca a sua mão com a de quem você escolher, e o 0 passa todas as mãos adiante, no sentido do jogo.")
+objective = "Fique sem cartas primeiro."
+cards = Array[ExtResource("2_card")]([SubResource("match"), SubResource("wild"), SubResource("actions"), SubResource("draw"), SubResource("shout"), SubResource("stack"), SubResource("doubt")])
+notes = PackedStringArray("Começo: cada um recebe 7 cartas.", "Comprou e não serviu: passe a vez.", "Empilhar: quem não responde compra tudo e perde a vez.", "Duvidar: se acertou, quem jogou o +4 compra a pilha. Se errou, você compra a pilha e mais duas, e perde a vez.", "Esqueceu o UNO: quem joga em seguida pode pegar você, e você compra duas.", "Mesa de dois: Inverter funciona como Pular.", "Regra do 0 e do 7: quando ligada, o 7 troca a sua mão com a de quem você escolher, e o 0 passa todas as mãos adiante.")

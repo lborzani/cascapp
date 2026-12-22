@@ -1,11 +1,47 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
-[ext_resource type="Script" path="res://ui/rules/game_rules_format.gd" id="1_70rpk"]
-[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="2_562wp"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="exit"]
+script = ExtResource("2_card")
+art = &"ludo_exit"
+title = "Saia com 6"
+text = "Só o 6 tira um peão da base."
+
+[sub_resource type="Resource" id="again"]
+script = ExtResource("2_card")
+art = &"ludo_again"
+title = "Tirou 6?"
+text = "Jogue de novo."
+
+[sub_resource type="Resource" id="walk"]
+script = ExtResource("2_card")
+art = &"ludo_walk"
+title = "Escolha o peão"
+text = "Ele anda o número do dado."
+
+[sub_resource type="Resource" id="capture"]
+script = ExtResource("2_card")
+art = &"ludo_capture"
+title = "Captura"
+text = "Pousou em outra cor? Aquele peão volta para a base."
+
+[sub_resource type="Resource" id="safe"]
+script = ExtResource("2_card")
+art = &"ludo_safe"
+title = "Casas seguras"
+text = "Nas saídas e nas casas marcadas ninguém é capturado."
+
+[sub_resource type="Resource" id="home"]
+script = ExtResource("2_card")
+art = &"ludo_home"
+title = "Chegada"
+text = "Só com o número exato no dado."
 
 [resource]
-script = ExtResource("2_562wp")
+script = ExtResource("1_doc")
 title = "Ludo"
-objective = "Levar os quatro peões da sua cor da base até a chegada, no centro do tabuleiro, antes dos outros."
-steps = PackedStringArray("Na sua vez, role o dado.", "Um peão só sai da base com 6.", "Escolha qual peão anda o número tirado. A volta tem 52 casas, e cada cor entra na própria reta final, de 5 casas, antes da chegada.", "Tirou 6, joga de novo.", "Pousar numa casa onde há peão de outra cor manda esse peão de volta para a base.")
-notes = PackedStringArray("As saídas e as casas com estrela são seguras: ali ninguém é capturado.", "A reta final é só sua, e ninguém captura lá.", "Para chegar é preciso tirar o número exato.", "Quando nenhum peão pode andar, a vez passa.", "Cadeiras vazias são ocupadas por bots.")
+objective = "Leve os quatro peões ao centro antes dos outros."
+cards = Array[ExtResource("2_card")]([SubResource("exit"), SubResource("again"), SubResource("walk"), SubResource("capture"), SubResource("safe"), SubResource("home")])
+notes = PackedStringArray("Volta: são 52 casas até a reta final da sua cor, que tem 5.", "Reta final: é só sua, e ninguém captura lá.", "Sem lance: quando nenhum peão pode andar, a vez passa.", "Cadeiras vazias: são ocupadas por bots.")

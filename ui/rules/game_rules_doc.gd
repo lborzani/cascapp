@@ -16,12 +16,9 @@ extends Resource
 
 @export var title := ""
 @export_multiline var objective := ""
-## Sequência de verdade — o que se faz na ordem em que se faz —, e por isso a
-## página numera.
-@export var steps := PackedStringArray()
-## O que não é passo: faltas, empates, exceções, avisos.
-## Os cartões ilustrados, no lugar dos passos em texto.
+## O que todo mundo precisa saber para jogar, na ordem em que se faz.
 @export var cards: Array[GameRulesCard] = []
+## Faltas, empates, exceções e avisos: "Nome: regra". Ficam fechados em "Ver detalhes".
 @export var notes := PackedStringArray()
 ## Um formato por bloco, quando o jogo tem mais de um. Vazio no resto.
 @export var formats: Array[GameRulesFormat] = []

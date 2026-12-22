@@ -5,12 +5,10 @@ extends Resource
 ## eles discordam até no que é a bola que taca.
 ##
 ## Mesmos campos da página inteira, porque cada formato **é** uma página inteira:
-## objetivo, passos e avisos próprios. O que o jogo tem em comum fica no
+## objetivo, cartões e avisos próprios. O que o jogo tem em comum fica no
 ## [GameRulesDoc] que carrega os formatos.
 
 @export var title := ""
 @export_multiline var objective := ""
-@export var steps := PackedStringArray()
-## Os cartões ilustrados, no lugar dos passos em texto.
 @export var cards: Array[GameRulesCard] = []
 @export var notes := PackedStringArray()

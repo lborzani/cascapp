@@ -1,11 +1,59 @@
 [gd_resource type="Resource" script_class="GameRulesDoc" format=3]
 
-[ext_resource type="Script" path="res://ui/rules/game_rules_format.gd" id="1_0hgmr"]
-[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="2_dggx0"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+[ext_resource type="Script" path="res://ui/rules/game_rules_card.gd" id="2_card"]
+
+[sub_resource type="Resource" id="buy"]
+script = ExtResource("2_card")
+art = &"monopoly_buy"
+title = "Sem dono"
+text = "Compre a propriedade, ou deixe com o banco."
+
+[sub_resource type="Resource" id="rent"]
+script = ExtResource("2_card")
+art = &"monopoly_rent"
+title = "Com dono"
+text = "Pague o aluguel."
+
+[sub_resource type="Resource" id="group"]
+script = ExtResource("2_card")
+art = &"monopoly_group"
+title = "Cor completa"
+text = "Aluguel em dobro, e você já pode construir."
+
+[sub_resource type="Resource" id="build"]
+script = ExtResource("2_card")
+art = &"monopoly_build"
+title = "Casas e hotel"
+text = "Quatro casas, depois o hotel."
+
+[sub_resource type="Resource" id="doubles"]
+script = ExtResource("2_card")
+art = &"monopoly_doubles"
+title = "Tirou dupla"
+text = "Role de novo. Na terceira seguida, cadeia."
+
+[sub_resource type="Resource" id="go"]
+script = ExtResource("2_card")
+art = &"monopoly_go"
+title = "Partida"
+text = "Passou ou parou nela, ganha M 200."
+
+[sub_resource type="Resource" id="jail"]
+script = ExtResource("2_card")
+art = &"monopoly_jail"
+title = "Cadeia"
+text = "Pague M 50, use a carta ou tire dupla."
+
+[sub_resource type="Resource" id="pot"]
+script = ExtResource("2_card")
+art = &"monopoly_pot"
+title = "Descanso"
+text = "Quem para nele leva o pote."
 
 [resource]
-script = ExtResource("2_dggx0")
+script = ExtResource("1_doc")
 title = "Metrópole"
-objective = "Ser o último a não quebrar — ou, numa partida com limite de rodadas, terminar com o maior patrimônio."
-steps = PackedStringArray("Cada um começa com M 1.500. Na sua vez, role os dois dados e ande.", "Caiu numa propriedade sem dono: compre pelo preço, ou deixe. Não há leilão — a casa recusada continua do banco.", "Caiu numa propriedade com dono: pague o aluguel.", "Com todas as ruas de uma cor, o terreno vazio cobra o dobro, e dá para construir casas e, depois de quatro, um hotel.", "Tirou dupla, rola de novo. A terceira dupla seguida manda para a cadeia.", "Passar pela Partida, ou parar nela, paga M 200.")
-notes = PackedStringArray("A construção é uniforme: uma rua não recebe a segunda casa antes de todas as ruas da cor terem a primeira.", "Aeroportos cobram 25, 50, 100 ou 200, conforme quantos o dono tem. Companhias cobram os pontos dos dados vezes 4 — ou vezes 10, com as duas.", "Hipoteca: uma propriedade sem construções vira dinheiro na hora e para de cobrar aluguel até ser resgatada.", "Cadeia: pague M 50 de fiança, use uma carta de saída livre ou tente tirar dupla. Na terceira tentativa sem dupla, a fiança é cobrada.", "Trocas: na sua vez, proponha propriedades e dinheiro a outro jogador. Ele aceita ou recusa.", "Quem não consegue pagar quebra e sai da partida: o patrimônio vai para quem cobrou, ou volta ao banco.", "Pote do Descanso: impostos, multas de carta, reformas e fianças vão para o pote, e quem para no Descanso leva tudo.", "As cartas de Sorte e de Cofre saem do baralho inteiro — a mesma pode sair duas vezes.")
+objective = "Seja o último a não quebrar. Com limite de rodadas, vence o maior patrimônio."
+cards = Array[ExtResource("2_card")]([SubResource("buy"), SubResource("rent"), SubResource("group"), SubResource("build"), SubResource("doubles"), SubResource("go"), SubResource("jail"), SubResource("pot")])
+notes = PackedStringArray("Começo: cada um tem M 1.500 e rola dois dados.", "Sem leilão: a casa recusada continua do banco.", "Aluguel em dobro: vale para o terreno vazio da cor completa.", "Construção: por igual. A segunda casa só entra quando todas as ruas da cor têm a primeira.", "Aeroportos: cobram 25, 50, 100 ou 200, conforme quantos o dono tem.", "Companhias: cobram os pontos dos dados vezes 4, ou vezes 10 com as duas.", "Hipoteca: uma propriedade sem construções vira dinheiro na hora e para de cobrar aluguel até ser resgatada.", "Cadeia: na terceira tentativa sem dupla, a fiança é cobrada.", "Trocas: na sua vez, ofereça propriedades e dinheiro. O outro aceita ou recusa.", "Quebrar: quem não consegue pagar sai. O patrimônio vai para quem cobrou, ou volta ao banco.", "Pote: junta impostos, multas de carta, reformas e fianças.", "Sorte e Cofre: as cartas saem do baralho inteiro, e a mesma pode sair duas vezes.")
