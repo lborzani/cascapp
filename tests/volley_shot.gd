@@ -18,11 +18,21 @@ func _ready() -> void:
 		stage.add_child(scene)
 		scene.pad.set_process(false)
 		await _frames(30)
+		await RenderingServer.frame_post_draw
+		ShotStage.save(stage, "user://shots/volei_%s_saque.png" % label)
 		for moment: String in ["espera", "corrida", "passe", "levantamento", "armado", "cortada", "mergulho", "fundo"]:
 			_stage(scene, moment)
 			await _frames({"corrida": 22, "cortada": 4, "mergulho": 9, "passe": 6, "levantamento": 6, "armado": 14}.get(moment, 30))
 			await RenderingServer.frame_post_draw
 			ShotStage.save(stage, "user://shots/volei_%s_%s.png" % [label, moment])
+		scene.start_match()
+		scene.sim.score = [5, 3]
+		scene.sim.phase = VolleySim.Phase.OVER
+		scene._show_score()
+		scene._show_result(0)
+		await _frames(40)
+		await RenderingServer.frame_post_draw
+		ShotStage.save(stage, "user://shots/volei_%s_resultado.png" % label)
 		stage.queue_free()
 	get_tree().quit()
 
@@ -30,7 +40,9 @@ func _ready() -> void:
 func _stage(scene: Node3D, moment: String) -> void:
 	var sim: VolleySim = scene.sim
 	var me: VolleySim.Athlete = scene.me
-	scene._wait = 99.0
+	# Só a bola e os jogadores: a cena é montada à mão.
+	sim.goal = 0
+	sim.phase = VolleySim.Phase.RALLY
 	me.pos = Vector3(-3.2, 0.0, 0.0)
 	me.vel = Vector3.ZERO
 	me.dive = 0.0

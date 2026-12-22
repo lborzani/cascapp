@@ -120,7 +120,7 @@ func _arms_cocked(target: Dictionary) -> void:
 func _arms_swing(target: Dictionary, kind: int, time: float) -> void:
 	var after := clampf(time / SWING_SHOWN, 0.0, 1.0)
 	match kind:
-		VolleySim.Kind.PASS:
+		VolleySim.Kind.PASS, VolleySim.Kind.SERVE:
 			# Manchete: os dois braços esticados e juntos, subindo com o golpe.
 			var rise := -0.75 + 0.7 * after
 			_arm(target, "l", Vector3(0.18, rise, -1.0), Vector3(0.22, rise + 0.1, -1.0))
@@ -132,7 +132,7 @@ func _arms_swing(target: Dictionary, kind: int, time: float) -> void:
 			else:
 				_arm(target, "r", Vector3(-0.1, -0.35, -1.0), Vector3(-0.2, -0.8, -0.7))
 		_:
-			# Toque por cima, para levantar e para mandar à outra quadra.
+			# Os dois braços para cima: levantar, mandar à outra quadra e bloquear.
 			_arm(target, "l", Vector3(-0.4, 0.8, -0.4), Vector3(0.2, 1.0, -0.25))
 			_arm(target, "r", Vector3(0.4, 0.8, -0.4), Vector3(-0.2, 1.0, -0.25))
 

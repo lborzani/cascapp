@@ -338,7 +338,7 @@ func _build_formats() -> void:
 	# As pistas do kart são três cartões com miniatura; os outros formatos, chips.
 	var tracks: bool = not formats.is_empty() and formats[0].has("track")
 	_formats.columns = 3 if tracks else 2
-	(_section("format").get_child(0) as Label).text = "PISTA" if tracks else "FORMATO"
+	(_section("format").get_child(0) as Label).text = "PISTA" if tracks else ("PONTOS" if game_id == Game.VOLLEY else "FORMATO")
 	for index in formats.size():
 		var chip := _chip(str(formats[index]["label"]), _select_format.bind(index))
 		if tracks:

@@ -6,7 +6,8 @@ extends SceneTree
 ##
 ## O que se cobra: a câmera mostra a quadra, a rede e o alto do arco em 16:9 e em
 ## 20:9, sem os controles por cima de quem joga; o controle anda, pula e bate com
-## dois dedos; a máquina lança bolas; e a pergunta de sair para tudo.
+## dois dedos; a pergunta de sair para tudo; e uma partida inteira vai do saque ao
+## cartão do fim, e recomeça.
 
 const ShotStage := preload("res://tests/shot_stage.gd")
 
@@ -24,6 +25,7 @@ func _run() -> void:
 	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 720)]:
 		_check(await _probe_camera(size) == true, "câmera %s conferida" % size)
 	_check(await _probe_play() == true, "jogo conferido")
+	_check(await _probe_match() == true, "partida conferida")
 	if _failures == 0:
 		print("OK — cena do vôlei.")
 	else:
@@ -78,11 +80,18 @@ func _probe_play() -> bool:
 	var me: VolleySim.Athlete = scene.me
 	var pad: VolleyPad = scene.pad
 	_check(root.get_node("Game").games_in(&"esporte").has(&"volley"), "está no catálogo do build de teste")
-	scene._wait = 0.0
-	await _frames(2)
-	_check(sim.live and sim.landing().x < 0.0, "a máquina lança para o meu lado")
-	scene._wait = 99.0
+	_equals(sim.phase, VolleySim.Phase.SERVE, "abre no saque, com a bola comigo")
+	_equals(sim.server, 0, "e quem saca sou eu")
+	await _frames(40)
+	_touch(1, pad._buttons()["hit"][0], true)
+	_touch(1, pad._buttons()["hit"][0], false)
+	await _frames(3)
+	_check(sim.live and sim.landing().x > 0.0, "BATER saca")
 
+	# Daqui em diante só a bola e eu: sem partida, e com os bots longe.
+	sim.goal = 0
+	sim.phase = VolleySim.Phase.RALLY
+	me.pos = Vector3(-3.7, 0.0, 1.0)
 	print("dois dedos")
 	sim.live = false
 	var from := me.pos
@@ -117,6 +126,32 @@ func _probe_play() -> bool:
 	scene._leave._dismiss()
 	await _frames(20)
 	_check(sim.ball != held, "e continuar a solta")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func _probe_match() -> bool:
+	print("uma partida inteira")
+	var game := root.get_node("Game")
+	game.set_format(7, &"volley")
+	_equals(game.format_value(&"volley"), 7, "a página guarda o limite escolhido")
+	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
+	scene.autopilot = true
+	scene.level = 0
+	scene.match_seed = 7
+	root.add_child(scene)
+	var sim: VolleySim = scene.sim
+	_equals(sim.goal, 7, "e a partida o usa")
+	for i in 60 * 60 * 6:
+		await physics_frame
+		if scene._result.visible:
+			break
+	_check(scene._result.visible and maxi(sim.score[0], sim.score[1]) == 7, "do saque ao cartão do fim (%s)" % [sim.score])
+	_equals([scene._scores[0].text, scene._scores[1].text], [str(sim.score[0]), str(sim.score[1])], "o placar na tela é o da conta")
+	scene._again()
+	await _frames(2)
+	_check(not scene._result.visible and sim.score == [0, 0] and sim.phase == VolleySim.Phase.SERVE, "jogar de novo zera tudo")
 	scene.queue_free()
 	await process_frame
 	return true

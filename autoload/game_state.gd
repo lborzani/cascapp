@@ -297,8 +297,8 @@ const GAMES := [
 		"scene": "res://scenes/volley_match.tscn",
 		"modes": [Mode.SOLO],
 		"clock": false,
-		"players": 1,
-		"bot_levels": false,
+		"players": 4,
+		"bot_levels": true,
 		"landscape": true,
 		"visible": true,
 		"debug_only": true,
@@ -321,6 +321,14 @@ const KART_TRACKS := [
 	{"label": "Metrópole", "value": 0, "track": "metropole"},
 	{"label": "Orla", "value": 1, "track": "orla"},
 	{"label": "Salão", "value": 2, "track": "salao"},
+]
+
+## Os limites de pontos do vôlei: ganha quem chega primeiro, sem abrir dois.
+const VOLLEY_POINTS := [
+	{"label": "5 pontos", "value": 5},
+	{"label": "7 pontos", "value": 7},
+	{"label": "14 pontos", "value": 14},
+	{"label": "21 pontos", "value": 21},
 ]
 
 ## Os dois jeitos de jogar Uno.
@@ -385,6 +393,8 @@ var uno_sevens := Prefs.sevens_on()
 var pool_format := PoolRules.Format.KNOCKOUT
 ## A pista escolhida do kart, índice em [constant KART_TRACKS].
 var kart_track := 0
+## O limite de pontos do vôlei, um de [constant VOLLEY_POINTS].
+var volley_points := 5
 
 ## Bit alto de [method host_option], acima da semente do baralho do Uno.
 ##
@@ -428,6 +438,8 @@ func formats_of(id: StringName = game_id) -> Array:
 		return UNO_FORMATS
 	if id == KART:
 		return KART_TRACKS
+	if id == VOLLEY:
+		return VOLLEY_POINTS
 	return []
 
 
@@ -439,6 +451,8 @@ func format_value(id: StringName = game_id) -> int:
 		return pool_format
 	if id == KART:
 		return kart_track
+	if id == VOLLEY:
+		return volley_points
 	return (1 if uno_sevens else 0) if id == UNO else 0
 
 
@@ -449,6 +463,8 @@ func set_format(value: int, id: StringName = game_id) -> void:
 		pool_format = value
 	elif id == KART:
 		kart_track = value
+	elif id == VOLLEY:
+		volley_points = value
 	elif id == UNO:
 		# Gravado no disco além de guardado aqui: regra de casa é de quem joga, não
 		# da sessão, e é a única escolha de partida do app que sobrevive ao

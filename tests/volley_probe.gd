@@ -7,6 +7,7 @@ extends SceneTree
 ## O que se cobra: a bola cai onde a queda foi prevista, todo golpe passa da fita,
 ## o golpe sai do contexto e vai para onde o direcional manda, o aperto tem a folga
 ## certa, o mergulho busca o que a corrida não alcança, e o resultado se repete.
+## Da partida: saque, ponto, limite, bloqueio, o parceiro e 50 partidas de bots.
 
 const Kind := VolleySim.Kind
 
@@ -22,6 +23,11 @@ func _initialize() -> void:
 	_test_dive()
 	_test_limits()
 	_test_determinism()
+	_test_serve_and_points()
+	_test_touches()
+	_test_block()
+	_test_partner()
+	_test_matches()
 	if _failures == 0:
 		print("OK — vôlei consistente.")
 	else:
@@ -252,6 +258,204 @@ func _test_determinism() -> void:
 			trace.append(sim.snapshot())
 		runs.append(var_to_bytes(trace))
 	_check(runs[0] == runs[1], "os estados são iguais, byte a byte")
+
+
+func _test_serve_and_points() -> void:
+	print("o saque e o ponto")
+	var sim := _court()
+	sim.start_match(5, 0)
+	_equals(sim.phase, VolleySim.Phase.SERVE, "começa no saque")
+	_check(absf(sim.athletes[0].pos.x) > VolleySim.HALF_X, "quem saca fica atrás da linha")
+	for i in 60:
+		sim.step()
+	_check(not sim.live and sim.ball.distance_to(sim.held_ball()) < 0.01, "e segura a bola até apertar")
+	sim.athletes[0].hit = true
+	sim.step()
+	sim.athletes[0].hit = false
+	_check(sim.live and sim.landing().x > 0.0, "BATER saca para o outro lado")
+	_equals(sim.touches, 0, "o saque não gasta toque de ninguém")
+	var fell := _until_land(sim)
+	_check(VolleySim.inside(fell), "e cai dentro da quadra")
+	_equals(sim.score, [1, 0], "ninguém pegou: ponto de quem sacou")
+	_equals(sim.server, 0, "que continua sacando")
+	for i in 600:
+		if sim.phase == VolleySim.Phase.SERVE:
+			break
+		sim.step()
+	_equals(sim.phase, VolleySim.Phase.SERVE, "todos voltam e o jogo segue")
+	# Quem recebe ganha o rali: o saque muda de time e, na volta, de sacador.
+	var servers: Array = []
+	for team: int in [1, 0, 1]:
+		sim.phase = VolleySim.Phase.RALLY
+		sim._point(team)
+		servers.append(sim.server)
+	_equals(servers.map(func(i: int) -> int: return sim.athletes[i].team), [1, 0, 1], "quem ganha o ponto saca")
+	_check(servers[0] != servers[2] and servers[1] != 0, "e os dois do time se revezam")
+	var idle := _court()
+	idle.start_match(5, 1)
+	for i in int((VolleySim.SERVE_LIMIT + 0.2) * 60.0):
+		idle.step()
+	_check(idle.live or idle.score != [0, 0], "quem não saca a tempo saca sozinho")
+	for limit: int in [5, 7, 14, 21]:
+		var game := _court()
+		game.start_match(limit, 0)
+		var over := 0
+		for i in limit * 2 - 1:
+			game.phase = VolleySim.Phase.RALLY
+			game.events.clear()
+			game._point(i % 2)
+			over += game.events.filter(func(e: Dictionary) -> bool: return e["type"] == "over").size()
+		_check(over == 1 and game.score == [limit, limit - 1] and game.phase == VolleySim.Phase.OVER, "até %d, sem precisar abrir dois" % limit)
+
+
+func _test_touches() -> void:
+	print("os toques")
+	var sim := _court()
+	sim.goal = 5
+	sim.throw_ball(Vector3(-3.0, 1.2, 0.0), Vector2(-3.0, 0.0), 1.4)
+	sim.athletes[0].pos = Vector3(-3.0, 0.0, 0.3)
+	sim.athletes[1].pos = Vector3(-3.0, 0.0, -0.3)
+	sim.athletes[0].hit = true
+	sim.athletes[1].hit = true
+	sim.step()
+	_equals(sim.touches, 1, "os dois do time juntos valem um toque")
+	sim.touches = 3
+	sim.since_touch = 9.0
+	sim.ball = Vector3(-3.0, 1.0, 0.0)
+	sim.ball_vel = Vector3.ZERO
+	sim.athletes[0].buffer = 1.0
+	sim.step()
+	_equals(sim.touches, 3, "não existe quarto toque")
+
+
+func _test_block() -> void:
+	print("o bloqueio")
+	for jumping: bool in [true, false]:
+		var sim := _court()
+		sim.goal = 5
+		sim.athletes[2].pos = Vector3(2.0, 0.0, 0.0)
+		sim.athletes[3].pos = Vector3(5.0, 0.0, 2.8)
+		sim.athletes[0].pos = Vector3(-0.6, 0.8 if jumping else 0.0, 0.0)
+		sim.athletes[0].vel.y = 1.0 if jumping else 0.0
+		sim.throw_spike(Vector3(1.2, 3.1, 0.0), Vector2(-4.0, 0.0), VolleySim.SPIKE_FAST)
+		sim.last = 2
+		sim.hard = true
+		var blocked := false
+		for i in 30:
+			sim.step()
+			for event in sim.events:
+				blocked = blocked or event["type"] == "hit" and event["kind"] == Kind.BLOCK
+		_equals(blocked, jumping, "no alto, na frente da cortada, devolve" if jumping else "do chão, não")
+		if jumping:
+			_check(sim.ball.x > 0.0 or sim.landing().x > 0.0, "e a bola volta para eles")
+			_equals(sim.touches, 0, "sem gastar toque")
+
+
+## O parceiro com um jogador parado, que não aperta nada, e com um que joga.
+func _test_partner() -> void:
+	print("o parceiro")
+	var stolen := 0
+	var covered := 0
+	var tries := 40
+	for seed_value in tries:
+		for mine: bool in [true, false]:
+			var sim := _court()
+			sim.goal = 99
+			var bot := VolleyBot.new(1, seed_value)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = seed_value
+			sim.athletes[0].pos = Vector3(-3.7, 0.0, 1.4)
+			sim.athletes[1].pos = Vector3(-3.7, 0.0, -1.4)
+			var z := rng.randf_range(0.6, 2.2)
+			sim.throw_ball(Vector3(4.6, 2.2, 0.0), Vector2(-rng.randf_range(2.5, 4.8), z if mine else -z), 4.0)
+			for i in 150:
+				bot.think(sim, 1)
+				sim.step()
+				var hit := sim.events.filter(func(e: Dictionary) -> bool: return e["type"] == "hit")
+				if not hit.is_empty():
+					stolen += int(mine)
+					covered += int(not mine)
+					break
+				if not sim.live:
+					break
+	_check(stolen <= tries / 10, "não rouba a sua bola (%d de %d)" % [stolen, tries])
+	_check(covered >= tries * 8 / 10, "e pega a que é dele (%d de %d)" % [covered, tries])
+	var good := 0
+	for seed_value in tries:
+		var sim := _court()
+		sim.goal = 99
+		var bot := VolleyBot.new(1, seed_value)
+		var z := -2.0 + 4.0 * seed_value / tries
+		sim.athletes[0].pos = Vector3(-2.6, 0.0, z)
+		sim.athletes[1].pos = Vector3(-3.7, 0.0, -1.4)
+		sim.throw_ball(Vector3(-4.0, 1.0, z), Vector2(-1.7, 0.0), VolleySim.PASS_PEAK)
+		sim.last = 0
+		sim.touches = 1
+		sim.since_touch = 0.0
+		for i in 150:
+			bot.think(sim, 1)
+			sim.step()
+			if sim.touches == 2:
+				good += int(sim.landing().distance_to(Vector2(-1.7, z)) < 1.8 and sim.athletes[1].swing == Kind.SET)
+				break
+	_check(good >= tries * 8 / 10, "levanta para você (%d de %d)" % [good, tries])
+
+
+## Partidas inteiras de bots: todas acabam, e o nível se vê no placar.
+func _test_matches() -> void:
+	print("50 partidas de bots")
+	var ended := 0
+	var longest := 0.0
+	var rallies := 0
+	var ticks := 0
+	var spikes := 0
+	var blocks := 0
+	var wins := {}
+	var points := {}
+	for game in 50:
+		# Níveis diferentes em 45, nas três combinações; iguais no resto.
+		var pair: Array = [[1, 0], [2, 1], [2, 0]][game % 3] if game < 45 else [game % 3, game % 3]
+		var flip := game % 2 == 1
+		var sim := _court()
+		var bots: Array[VolleyBot] = []
+		for i in 4:
+			var strong := (i < 2) != flip
+			bots.append(VolleyBot.new(pair[0] if strong else pair[1], game * 10 + i))
+		sim.start_match(5, game % 2)
+		var rally := 0.0
+		for tick in 60 * 60 * 12:
+			for i in 4:
+				bots[i].think(sim, i)
+			sim.step()
+			ticks += 1
+			rally = rally + VolleySim.DT if sim.live else 0.0
+			longest = maxf(longest, rally)
+			for event in sim.events:
+				rallies += int(event["type"] == "point")
+				spikes += int(event["type"] == "hit" and event["kind"] == Kind.SPIKE)
+				blocks += int(event["type"] == "hit" and event["kind"] == Kind.BLOCK)
+			if sim.phase == VolleySim.Phase.OVER:
+				ended += 1
+				break
+		if game < 45:
+			var strong_team := 1 if flip else 0
+			var key := "%d x %d" % pair
+			wins[key] = int(wins.get(key, 0)) + int(sim.score[strong_team] > sim.score[1 - strong_team])
+			var sum: Array = points.get(key, [0, 0])
+			points[key] = [sum[0] + sim.score[strong_team], sum[1] + sim.score[1 - strong_team]]
+	_equals(ended, 50, "todas terminam")
+	_check(longest < 60.0, "nenhum rali passa de 60 s (o maior, %.0f s)" % longest)
+	print("      %.1f s por ponto, contando a volta; %.1f cortadas e %.2f bloqueios por ponto" % [ticks * VolleySim.DT / rallies, float(spikes) / rallies, float(blocks) / rallies])
+	for key: String in wins:
+		_check(wins[key] >= 10, "o nível maior vence: %s, %d de 15 (pontos %s)" % [key, wins[key], points[key]])
+
+
+## Dois contra dois, o time 0 à esquerda.
+func _court() -> VolleySim:
+	var sim := VolleySim.new()
+	for i in 4:
+		sim.add(i / 2, Vector2(-3.7 if i < 2 else 3.7, 1.4 if i % 2 == 0 else -1.4))
+	return sim
 
 
 ## Um jogador do time 0 e a bola parada em `at`, em jogo.

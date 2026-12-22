@@ -1,14 +1,13 @@
 extends Node3D
 
-## O vôlei de praia (plano "Cascapp vôlei de praia arcade").
+## O vôlei de praia, 2 contra 2 (plano "Cascapp vôlei de praia arcade"): o jogador e
+## um bot, à esquerda, contra dois bots.
 ##
-## Fase 1: só o treino. O jogador está sozinho na quadra da esquerda, e uma máquina
-## do outro lado lança bolas. A partida entra na fase seguinte.
-##
-## A cena liga as peças: a conta (`VolleySim`, um passo por tick de física), o
-## controle na tela, os avatares e a câmera. A câmera é parada, de lado e do alto:
-## a rede fica no meio da tela e a quadra inteira aparece. Ela não segue nada, e a
-## leitura da bola vem da sombra e do círculo que marca onde ela cai.
+## A cena só liga as peças: a conta (`VolleySim`, um passo por tick de física, com o
+## saque, os pontos e o limite), quem decide (o controle na tela ou um `VolleyBot`),
+## os avatares, a câmera, o placar e o cartão do fim. A câmera é parada, de lado e do
+## alto: a rede fica no meio da tela e a quadra inteira aparece. Ela não segue nada, e
+## a leitura da bola vem da sombra e do círculo que marca onde ela cai.
 
 const SAND := Color("ecd39b")
 const SAND_COURT := Color("f4e0b0")
@@ -21,23 +20,25 @@ const FOV := 32.0
 
 ## A cor de cada time.
 const TEAM_COLORS := [Color("ff5c4a"), Color("3a7be8")]
-## A máquina: de onde lança e quanto espera depois que a bola morre (s).
-const FEED_AT := Vector3(4.6, 2.2, 0.0)
-const FEED_WAIT := 1.3
-## A cada tantas bolas, uma vem forte, para treinar o mergulho.
-const FEED_HARD := 4
+## A distância do placar de cada time até o meio da tela.
+const SCORE_X := 190.0
+## O que se escreve no alto a cada jogada que vale a pena ver.
+const KIND_TEXT := {VolleySim.Kind.SPIKE: "Cortada!", VolleySim.Kind.BLOCK: "Bloqueio!"}
 
-const KIND_TEXT := {
-	VolleySim.Kind.PASS: "Passe", VolleySim.Kind.SET: "Levantamento",
-	VolleySim.Kind.OVER: "Por cima", VolleySim.Kind.SPIKE: "Cortada!",
-}
+## Para as provas, antes de entrar na árvore: se o jogador também é da máquina, o nível
+## (-1 é o escolhido, `Game.bot_level`), o limite (0 é o escolhido) e a semente da
+## primeira partida (0 sorteia).
+var autopilot := false
+var level := -1
+var points := 0
+var match_seed := 0
 
 var sim := VolleySim.new()
 var me: VolleySim.Athlete = null
 var players: Array[VolleyPlayer] = []
 var pad: VolleyPad = null
 var camera: Camera3D = null
-var feed_rng := RandomNumberGenerator.new()
+var bots: Array[VolleyBot] = []
 
 ## Onde estavam os jogadores e a bola no tick anterior, para desenhar entre os dois.
 var _was: Array[Vector3] = []
@@ -47,30 +48,49 @@ var _spin := Basis.IDENTITY
 var _shadows: Array[MeshInstance3D] = []
 var _ball_shadow: MeshInstance3D = null
 var _marker: MeshInstance3D = null
+## O anel no pé de quem joga.
+var _mine: MeshInstance3D = null
+var _scores: Array[Label] = []
 var _word: Label = null
 var _word_left := 0.0
-var _wait := 1.0
-var _fed := 0
 var _leave: LeaveButton = null
+var _result: Control = null
+var _result_title: Label = null
+var _result_header: ResultHeader = null
 
 
 func _ready() -> void:
 	Orientation.to_landscape(get_tree())
 	get_viewport().msaa_3d = Viewport.MSAA_2X
-	feed_rng.randomize()
 	_build_world()
 	_build_court()
-	me = sim.add(0, Vector2(-3.2, 0.0))
-	for athlete in sim.athletes:
+	if match_seed == 0:
+		match_seed = randi_range(1, 1 << 20)
+	for i in 4:
+		var athlete := sim.add(i / 2, Vector2.ZERO)
 		var player := VolleyPlayer.new()
 		add_child(player)
-		player.dress(Game.seat_look(Game.local_seat) if athlete == me else Cosmetics.random_look(randi()), TEAM_COLORS[athlete.team])
+		player.dress(Game.seat_look(Game.local_seat) if i == 0 else Cosmetics.random_look(match_seed * 31 + i), TEAM_COLORS[athlete.team])
 		players.append(player)
-		_was.append(athlete.pos)
+		_was.append(Vector3.ZERO)
 		_shadows.append(_disc(0.42, Color(0.25, 0.16, 0.05, 0.35)))
-	sim.ball = Vector3(4.6, VolleySim.BALL_R, 0.0)
-	_ball_was = sim.ball
+	me = sim.athletes[0]
+	_mine = _ring(0.46, 0.54, AppTheme.ACCENT)
 	_build_ui()
+	start_match()
+
+
+## Do zero a zero, com o time do jogador sacando.
+func start_match() -> void:
+	var chosen := level if level >= 0 else Game.bot_level
+	bots.clear()
+	for i in 4:
+		# O parceiro nunca joga no Fácil: errar por você não é ajuda.
+		bots.append(VolleyBot.new(maxi(chosen, 1) if i < 2 else chosen, match_seed * 31 + i))
+	sim.start_match(points if points > 0 else Game.volley_points, 0)
+	_keep()
+	_show_score()
+	_result.visible = false
 
 
 func _exit_tree() -> void:
@@ -86,39 +106,36 @@ func _physics_process(_delta: float) -> void:
 		_keep()
 		return
 	_keep()
-	_feed()
-	me.stick = pad.stick
-	me.hit = pad.take_hit()
-	me.jump = pad.take_jump()
+	for i in sim.athletes.size():
+		if i > 0 or autopilot:
+			bots[i].think(sim, i)
+	# Sempre lidos: um aperto que ninguém gastou não pode valer depois.
+	var hit := pad.take_hit()
+	var jump := pad.take_jump()
+	if not autopilot:
+		me.stick = pad.stick
+		me.hit = hit
+		me.jump = jump
 	sim.step()
 	for event in sim.events:
-		if event["type"] == "hit":
-			_say("Peixinho!" if event["dive"] else str(KIND_TEXT[event["kind"]]))
-		elif event["type"] == "land":
-			_wait = FEED_WAIT
-			if event["at"].x > 0.0:
-				_say("Ponto!")
+		match event["type"]:
+			"hit":
+				if event["dive"]:
+					_say("Peixinho!")
+				elif KIND_TEXT.has(event["kind"]):
+					_say(KIND_TEXT[event["kind"]])
+			"point":
+				_show_score()
+				_say("Ponto!" if event["team"] == 0 else "Ponto deles")
+			"over":
+				_show_result(event["team"])
+	if sim.phase == VolleySim.Phase.SERVE and sim.server == 0 and not autopilot:
+		_say("BATER para sacar")
 
 
 func _keep() -> void:
 	for i in sim.athletes.size():
 		_was[i] = sim.athletes[i].pos
-	_ball_was = sim.ball
-
-
-## A máquina de bolas: espera a anterior morrer e lança outra num lugar sorteado.
-func _feed() -> void:
-	if sim.live:
-		return
-	_wait -= VolleySim.DT
-	if _wait > 0.0:
-		return
-	_fed += 1
-	var target := Vector2(-feed_rng.randf_range(1.6, 5.4), feed_rng.randf_range(-2.4, 2.4))
-	if _fed % FEED_HARD == 0:
-		sim.throw_spike(FEED_AT + Vector3(-3.0, 0.8, 0.0), target, VolleySim.SPIKE_SLOW)
-	else:
-		sim.throw_ball(FEED_AT, target, 4.0)
 	_ball_was = sim.ball
 
 
@@ -129,6 +146,7 @@ func _process(delta: float) -> void:
 		players[i].follow(sim.athletes[i], at, delta)
 		_shadows[i].position = Vector3(at.x, 0.02, at.z)
 		_shadows[i].scale = Vector3.ONE * (1.0 - 0.25 * clampf(at.y, 0.0, 1.5))
+	_mine.position = Vector3(players[0].position.x, 0.03, players[0].position.z)
 	var ball := _ball_was.lerp(sim.ball, f)
 	var travel := ball - _ball.position
 	_ball.position = ball
@@ -155,6 +173,11 @@ func _say(text: String) -> void:
 	_word_left = 0.9
 
 
+func _show_score() -> void:
+	for team in 2:
+		_scores[team].text = str(sim.score[team])
+
+
 # --- o mundo --------------------------------------------------------------------
 
 func _build_world() -> void:
@@ -177,7 +200,7 @@ func _build_world() -> void:
 	add_child(sun)
 
 
-## A quadra simples da Fase 1; a praia de verdade vem do Blender depois.
+## A quadra simples; a praia de verdade vem do Blender depois.
 func _build_court() -> void:
 	_box(Vector3(80.0, 0.1, 40.0), Vector3(0.0, -0.06, 8.0), SAND)
 	_box(Vector3(80.0, 0.1, 40.0), Vector3(0.0, -0.08, -28.5), SEA)
@@ -207,16 +230,22 @@ func _build_court() -> void:
 		node.scale = Vector3.ONE if slice[1] == 0.0 else Vector3(1.015, 1.015, 0.55)
 		_ball.add_child(node)
 	_ball_shadow = _disc(0.26, Color(0.2, 0.12, 0.04, 0.55))
-	var ring := TorusMesh.new()
-	ring.inner_radius = 0.3
-	ring.outer_radius = 0.37
-	ring.rings = 32
-	ring.ring_segments = 4
-	ring.material = _flat(Color("ff3d2e"))
-	_marker = MeshInstance3D.new()
-	_marker.mesh = ring
+	_marker = _ring(0.3, 0.37, Color("ff3d2e"))
 	_marker.visible = false
-	add_child(_marker)
+
+
+## Um anel deitado na areia.
+func _ring(inner: float, outer: float, color: Color) -> MeshInstance3D:
+	var mesh := TorusMesh.new()
+	mesh.inner_radius = inner
+	mesh.outer_radius = outer
+	mesh.rings = 32
+	mesh.ring_segments = 4
+	mesh.material = _flat(color)
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	add_child(node)
+	return node
 
 
 func _box(size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
@@ -283,6 +312,8 @@ func _build_ui() -> void:
 	_word.add_theme_constant_override("outline_size", 8)
 	_word.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_word)
+	for team in 2:
+		_scores.append(_score_badge(root, team))
 	_leave = LeaveButton.new()
 	_leave.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_leave.offset_left = -60.0
@@ -298,10 +329,97 @@ func _build_ui() -> void:
 	report.offset_top = 12.0
 	report.offset_bottom = 56.0
 	root.add_child(report)
+	_build_result(root)
 
 
-## O gesto de voltar pergunta, como o botão de sair.
+## O placar de um time: o número na cor dele, do lado da tela em que ele joga.
+func _score_badge(root: Control, team: int) -> Label:
+	var badge := Label.new()
+	badge.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	var middle := -SCORE_X if team == 0 else SCORE_X
+	badge.offset_left = middle - 32.0
+	badge.offset_right = middle + 32.0
+	badge.offset_top = 10.0
+	badge.offset_bottom = 58.0
+	badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	badge.add_theme_font_override("font", AppTheme.display())
+	badge.add_theme_font_size_override("font_size", 32)
+	badge.add_theme_color_override("font_color", Color.WHITE)
+	var box := StyleBoxFlat.new()
+	box.bg_color = TEAM_COLORS[team].darkened(0.15)
+	box.border_color = Color.WHITE
+	box.set_border_width_all(3)
+	box.set_corner_radius_all(14)
+	badge.add_theme_stylebox_override("normal", box)
+	badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(badge)
+	return badge
+
+
+## O cartão do fim: quem venceu, o placar e os botões.
+func _build_result(root: Control) -> void:
+	_result = Control.new()
+	_result.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_result.visible = false
+	root.add_child(_result)
+	var dim := ColorRect.new()
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.color = Color(AppTheme.BACKGROUND, 0.6)
+	_result.add_child(dim)
+	var panel := PaperCard.new()
+	panel.set_anchors_preset(Control.PRESET_CENTER)
+	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_result.add_child(panel)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 14)
+	panel.add_child(margin)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	column.custom_minimum_size.x = 280
+	margin.add_child(column)
+	_result_title = Label.new()
+	_result_title.theme_type_variation = &"Display"
+	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(_result_title)
+	_result_header = ResultHeader.attach(_result_title, _result_title, _result)
+	var buttons := HBoxContainer.new()
+	buttons.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	buttons.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_child(buttons)
+	var out := Button.new()
+	out.text = "Sair"
+	out.theme_type_variation = &"GhostButton"
+	out.pressed.connect(_quit)
+	buttons.add_child(out)
+	var again := Button.new()
+	again.text = "Jogar de novo"
+	again.theme_type_variation = &"PrimaryButton"
+	again.pressed.connect(_again)
+	GameLock.guard(again, Game.VOLLEY)
+	buttons.add_child(again)
+
+
+# O prêmio e o histórico (`Game.begin_match`, `Game.record_result`) entram na Fase 4,
+# quando o servidor conhecer o vôlei.
+func _show_result(winner: int) -> void:
+	_result_title.text = "Vocês venceram!" if winner == 0 else "Eles venceram"
+	_result.visible = true
+	_result_header.celebrate(ResultHeader.Mood.WIN if winner == 0 else ResultHeader.Mood.LOSS, [["%d x %d" % [sim.score[0], sim.score[1]], "placar"]])
+
+
+func _again() -> void:
+	match_seed += 1
+	start_match()
+
+
+## O gesto de voltar pergunta, como o botão de sair. Com o resultado na tela, sai direto.
 func go_back() -> void:
+	if _result.visible:
+		_quit()
+		return
 	_leave.ask()
 
 

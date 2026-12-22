@@ -19,8 +19,15 @@ extends RefCounted
 ## Um botão bate, e o golpe sai do contexto: no ar é cortada; no chão, conforme
 ## os toques do time, passe, levantamento ou bola para o outro lado; com a bola
 ## caindo longe, mergulho. O direcional na hora do contato mira.
+##
+## A partida ([method start_match]) é uma sequência de ralis: saque, jogo, ponto e
+## a volta aos lugares. Todo golpe cai dentro da quadra e o terceiro toque sempre
+## passa a rede; por isso o ponto é sempre de quem fez a bola cair do outro lado, e
+## não há toque a mais para apitar. Sem partida ([member goal] 0), só a bola e os
+## jogadores andam: é como as provas isolam um golpe.
 
-enum Kind { NONE, PASS, SET, OVER, SPIKE }
+enum Kind { NONE, PASS, SET, OVER, SPIKE, SERVE, BLOCK }
+enum Phase { RALLY, SERVE, POINT, OVER }
 
 const DT := 1.0 / 60.0
 
@@ -73,6 +80,25 @@ const SPIKE_FAST := 19.0
 ## A folga da bola sobre a fita.
 const NET_CLEAR := 0.1
 
+## O bloqueio: quem está no ar, a até `BLOCK_X` m da rede e na frente da cortada.
+const BLOCK_X := 1.1
+const BLOCK_Z := 0.75
+const BLOCK_LOW := 1.0
+const BLOCK_HIGH := 2.6
+
+## O saque: de onde, a altura do arco, o mínimo antes de valer e o máximo que se
+## espera por quem saca (s).
+const SERVE_X := HALF_X + 0.5
+const SERVE_PEAK := 4.1
+const SERVE_READY := 0.4
+const SERVE_LIMIT := 8.0
+## Depois do ponto: a comemoração, e o máximo até todos voltarem aos lugares (s).
+const CHEER := 1.2
+const RETURN_LIMIT := 3.2
+## O lugar de cada um: a distância da rede e da linha do meio.
+const HOME_X := 3.7
+const HOME_Z := 1.4
+
 
 class Athlete extends RefCounted:
 	var team := 0
@@ -82,6 +108,8 @@ class Athlete extends RefCounted:
 	var stick := Vector2.ZERO
 	var hit := false
 	var jump := false
+	## A velocidade da corrida multiplicada por isto (os bots do Fácil correm menos).
+	var pace := 1.0
 	## Quanto o aperto de bater ainda espera pela bola.
 	var buffer := 0.0
 	## O mergulho que falta (voando) e o tempo que falta no chão.
@@ -112,8 +140,22 @@ var live := false
 var last := -1
 var since_touch := 99.0
 var touches := 0
+## Cresce a cada golpe: quem decide uma jogada por voo (os bots) olha aqui.
+var flight := 0
+## A bola veio de uma cortada: só ela se bloqueia.
+var hard := false
+
+## A partida: o limite de pontos (0 é sem partida), o placar e em que pé está.
+var goal := 0
+var score := [0, 0]
+var phase := Phase.RALLY
+## Quem saca (índice), e quem do time saca na vez dele.
+var server := -1
+var _turn := [0, 0]
+var _clock := 0.0
 ## O que aconteceu neste tick, para a tela e as provas:
-## `{"type": "hit", "who", "kind", "dive"}` ou `{"type": "land", "at"}`.
+## `{"type": "hit", "who", "kind", "dive"}`, `{"type": "land", "at"}`,
+## `{"type": "point", "team"}` e, no último, `{"type": "over", "team"}`.
 var events: Array[Dictionary] = []
 
 
@@ -128,11 +170,123 @@ func add(team: int, at: Vector2) -> Athlete:
 func step() -> void:
 	events.clear()
 	since_touch += DT
+	if goal > 0:
+		_referee()
 	for athlete in athletes:
 		_move(athlete)
+	if phase == Phase.SERVE:
+		ball = held_ball()
+		return
 	_fly()
 	for i in athletes.size():
 		_strike(i)
+
+
+# --- a partida -------------------------------------------------------------------
+
+## Começa do zero até `points`, com `first` sacando e todos nos lugares.
+func start_match(points: int, first: int) -> void:
+	goal = points
+	score = [0, 0]
+	_turn = [0, 0]
+	live = false
+	last = -1
+	touches = 0
+	server = _members(first)[0]
+	for i in athletes.size():
+		var spot := home(i)
+		var a := athletes[i]
+		a.pos = Vector3(spot.x, 0.0, spot.y)
+		a.vel = Vector3.ZERO
+		a.buffer = 0.0
+		a.dive = 0.0
+		a.down = 0.0
+		a.swing = Kind.NONE
+		a.swing_time = 99.0
+	_to_serve()
+
+
+func _members(team: int) -> Array:
+	return range(athletes.size()).filter(func(i: int) -> bool: return athletes[i].team == team)
+
+
+## O lugar de `index` antes do saque: os dois do time lado a lado, e quem saca atrás
+## da linha de fundo.
+func home(index: int) -> Vector2:
+	var a := athletes[index]
+	var z := HOME_Z if _members(a.team).find(index) == 0 else -HOME_Z
+	return Vector2(a.side() * (SERVE_X if index == server else HOME_X), z)
+
+
+## A bola na mão de quem vai sacar.
+func held_ball() -> Vector3:
+	var a := athletes[server]
+	return a.pos + Vector3(-a.side() * 0.45, 1.25, 0.0)
+
+
+func _to_serve() -> void:
+	phase = Phase.SERVE
+	_clock = 0.0
+	live = false
+	ball_vel = Vector3.ZERO
+	ball = held_ball()
+
+
+## O que a partida impõe às entradas do tick, conforme a fase.
+func _referee() -> void:
+	_clock += DT
+	match phase:
+		Phase.SERVE:
+			var a := athletes[server]
+			var go := a.hit and _clock >= SERVE_READY or _clock >= SERVE_LIMIT
+			var aim := a.stick
+			a.stick = Vector2.ZERO
+			a.hit = false
+			a.jump = false
+			if go:
+				_serve(a, aim)
+		Phase.POINT:
+			var back := _clock > CHEER
+			var ready := back
+			for i in athletes.size():
+				var a := athletes[i]
+				a.hit = false
+				a.jump = false
+				var to := home(i) - Vector2(a.pos.x, a.pos.z)
+				a.stick = (to / 0.3).limit_length(1.0) if back else Vector2.ZERO
+				ready = ready and to.length() < 0.12 and not a.airborne()
+			if ready or _clock > RETURN_LIMIT:
+				_to_serve()
+		Phase.OVER:
+			for a in athletes:
+				a.stick = Vector2.ZERO
+				a.hit = false
+				a.jump = false
+
+
+func _serve(a: Athlete, stick: Vector2) -> void:
+	var side := a.side()
+	var from := held_ball()
+	phase = Phase.RALLY
+	_send(from, arc(from, _aim(side, clampf(-side * stick.x, -1.0, 1.0), clampf(stick.y, -1.0, 1.0)), SERVE_PEAK))
+	_touched(server, Kind.SERVE, false)
+	touches = 0
+
+
+func _point(team: int) -> void:
+	score[team] += 1
+	events.append({"type": "point", "team": team})
+	if score[team] >= goal:
+		phase = Phase.OVER
+		events.append({"type": "over", "team": team})
+		return
+	# Quem ganha o saque do outro time troca o sacador.
+	if athletes[server].team != team:
+		var members := _members(team)
+		_turn[team] = (_turn[team] + 1) % members.size()
+		server = members[_turn[team]]
+	phase = Phase.POINT
+	_clock = 0.0
 
 
 # --- a bola --------------------------------------------------------------------
@@ -154,6 +308,8 @@ func _send(from: Vector3, velocity: Vector3) -> void:
 	last = -1
 	touches = 0
 	since_touch = 99.0
+	flight += 1
+	hard = false
 
 
 func _fly() -> void:
@@ -161,6 +317,8 @@ func _fly() -> void:
 	ball += ball_vel * DT - Vector3(0.0, 0.5 * BALL_GRAVITY * DT * DT, 0.0)
 	ball_vel.y -= BALL_GRAVITY * DT
 	if signf(ball.x) != was:
+		if live and hard and last >= 0 and _block():
+			return
 		touches = 0
 	if ball.y > BALL_R:
 		return
@@ -168,10 +326,31 @@ func _fly() -> void:
 	if live:
 		live = false
 		events.append({"type": "land", "at": Vector2(ball.x, ball.z)})
+		if goal > 0 and phase == Phase.RALLY:
+			_point(1 if ball.x < 0.0 else 0)
 	# Morta, ela quica pouco na areia e para.
 	ball_vel = Vector3(ball_vel.x * 0.4, -ball_vel.y * 0.3, ball_vel.z * 0.4)
 	if ball_vel.length() < 0.6:
 		ball_vel = Vector3.ZERO
+
+
+## A cortada acabou de passar a rede: quem pulou na frente dela a devolve, curta.
+func _block() -> bool:
+	for i in athletes.size():
+		var a := athletes[i]
+		if a.team == athletes[last].team:
+			continue
+		var height := ball.y - a.pos.y
+		if not a.airborne() or absf(a.pos.x) > BLOCK_X or absf(ball.z - a.pos.z) > BLOCK_Z or height < BLOCK_LOW or height > BLOCK_HIGH:
+			continue
+		var side := a.side()
+		ball.x = -side * 0.02
+		ball_vel = arc(ball, Vector2(-side * 2.2, clampf(ball.z + a.stick.y, -HALF_Z + 0.4, HALF_Z - 0.4)), ball.y + 0.3)
+		_touched(i, Kind.BLOCK, false)
+		# O bloqueio não conta como toque de ninguém.
+		touches = 0
+		return true
+	return false
 
 
 ## Quanto falta para a bola tocar a areia (s).
@@ -250,7 +429,7 @@ func _move(a: Athlete) -> void:
 			a.down = DIVE_DOWN
 	else:
 		var stick := a.stick.limit_length(1.0)
-		var wanted := Vector3(stick.x, 0.0, stick.y) * RUN_SPEED
+		var wanted := Vector3(stick.x, 0.0, stick.y) * RUN_SPEED * a.pace
 		var flat := Vector3(a.vel.x, 0.0, a.vel.z)
 		if a.airborne():
 			if stick != Vector2.ZERO:
@@ -301,7 +480,8 @@ func _strike(index: int) -> void:
 	var a := athletes[index]
 	if not live or (a.buffer <= 0.0 and a.dive <= 0.0):
 		return
-	if (last == index and since_touch < RETOUCH) or not reaches(a):
+	# Os dois do time não batem juntos na mesma bola, e o terceiro toque já foi.
+	if touches >= 3 or (last >= 0 and athletes[last].team == a.team and since_touch < RETOUCH) or not reaches(a):
 		return
 	var diving := a.dive > 0.0
 	var kind := Kind.SPIKE if a.airborne() else _ground_kind()
@@ -319,12 +499,19 @@ func _strike(index: int) -> void:
 		Kind.SPIKE:
 			var height := inverse_lerp(NET_H, NET_H + 1.2, ball.y)
 			ball_vel = drive(ball, _aim(side, ahead, across), lerpf(SPIKE_SLOW, SPIKE_FAST, clampf(height, 0.0, 1.0)))
+	_touched(index, kind, diving)
+
+
+func _touched(index: int, kind: Kind, diving: bool) -> void:
+	var a := athletes[index]
 	a.buffer = 0.0
 	a.swing = kind
 	a.swing_time = 0.0
 	last = index
 	since_touch = 0.0
 	touches += 1
+	flight += 1
+	hard = kind == Kind.SPIKE
 	events.append({"type": "hit", "who": index, "kind": kind, "dive": diving})
 
 
@@ -348,7 +535,7 @@ func reaches(a: Athlete) -> bool:
 
 
 func snapshot() -> Array:
-	var all := [ball, ball_vel, live, last, since_touch, touches]
+	var all := [ball, ball_vel, live, last, since_touch, touches, hard, score.duplicate(), phase, server, _clock]
 	for athlete in athletes:
 		all.append(athlete.snapshot())
 	return all

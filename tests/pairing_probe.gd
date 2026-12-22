@@ -489,6 +489,13 @@ func _probe_game_page() -> void:
 	_check((setup._formats.get_child(1) as Button).icon != null, "com miniatura")
 	setup._formats.get_child(1).pressed.emit()
 	_equals(Game.kart_track, 1, "tocar escolhe a pista")
+	setup.setup(Game.VOLLEY, Game.Mode.SOLO)
+	await get_tree().process_frame
+	_equals((setup._section("format").get_child(0) as Label).text, "PONTOS", "o vôlei pergunta até quantos pontos")
+	_equals(setup._formats.get_child_count(), Game.VOLLEY_POINTS.size(), "um botão por limite")
+	setup._formats.get_child(3).pressed.emit()
+	_equals(Game.volley_points, 21, "tocar escolhe o limite")
+	_check(setup._section("level").visible and not setup._section("side").visible, "e tem nível, sem cor de peça")
 	setup.setup(Game.CHESS, Game.Mode.SOLO)
 	await get_tree().process_frame
 	_check(not setup._section("visibility").visible, "sem sala, sem quem pode entrar")
