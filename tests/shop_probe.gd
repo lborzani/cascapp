@@ -55,7 +55,7 @@ func _ready() -> void:
 	print("prêmio por partida")
 	_equals((await _post("/api/cascapp/reward", {"game": "xadrez", "result": "win"}))["code"], 400, "jogo que não existe: 400")
 	_equals((await _post("/api/cascapp/reward", {"game": "uno", "result": "ganhei"}))["code"], 400, "desfecho que não existe: 400")
-	var reward := await _post("/api/cascapp/reward", {"game": "bowling", "result": "loss"})
+	var reward := await _post("/api/cascapp/reward", {"game": "volley", "result": "loss"})
 	_equals(reward["data"].get("granted"), 10.0, "perder paga 10")
 	reward = await _post("/api/cascapp/reward", {"game": "chess", "result": "draw"})
 	_equals(reward["data"].get("granted"), 15.0, "empatar paga 15")

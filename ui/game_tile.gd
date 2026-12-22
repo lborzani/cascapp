@@ -264,6 +264,22 @@ static func draw_art(
 				canvas.draw_circle(center + Vector2(x, 0.56) * unit, unit * 0.48, hole)
 				canvas.draw_circle(center + Vector2(x, 0.56) * unit, unit * 0.38, ink)
 				canvas.draw_circle(center + Vector2(x, 0.56) * unit, unit * 0.13, hole)
+		"volley":
+			# A bola: três costuras em curva saindo do meio, cada uma com a paralela que
+			# fecha o gomo.
+			canvas.draw_circle(center, unit * 0.98, ink)
+			for k in 3:
+				var turn := TAU * k / 3.0 - 0.3
+				for seam: Array in [
+					[Vector2.ZERO, Vector2(0.5, -0.42), Vector2(1.0, -0.12)],
+					[Vector2(0.3, -0.19), Vector2(0.42, -0.62), Vector2(0.72, -0.72)],
+				]:
+					var line := PackedVector2Array()
+					for step in 11:
+						var t := step / 10.0
+						var point: Vector2 = (seam[0] as Vector2).lerp(seam[1], t).lerp((seam[1] as Vector2).lerp(seam[2], t), t)
+						line.append(center + point.rotated(turn) * unit)
+					canvas.draw_polyline(line, hole, unit * 0.13, true)
 		_:
 			# Xadrez, e qualquer jogo que ainda não tenha desenho: a peça dele em
 			# silhueta, inclinada.

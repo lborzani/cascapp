@@ -108,6 +108,7 @@ const SHOTS := [
 	["res://scenes/shop.tscn", "36f_loja_kart"],
 	["res://scenes/shop.tscn", "36g_loja_kart_item"],
 	["res://scenes/kart_match.tscn", "36h_kart_da_loja"],
+	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
 
 ## Espanhola até a troca em c6: material trocado dos dois lados, então as duas
@@ -541,6 +542,9 @@ func _next() -> void:
 			Account.look = {"kart": "kart_banheira"}
 			Game.start_solo(Game.KART)
 			Game.kart_track = 1
+		"37_pagina_volei":
+			Game.start_solo(Game.VOLLEY)
+			Game.bot_level = 1
 		"36_pagina_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1

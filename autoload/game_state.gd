@@ -286,9 +286,8 @@ const GAMES := [
 		"landscape": true,
 		"visible": true,
 	},
-	# Vôlei de praia arcade, 2 contra 2 com os avatares, em paisagem. Em construção
-	# (plano "Cascapp vôlei de praia arcade"): `debug_only` só mostra no build de
-	# teste, até a Fase 4 pôr no catálogo de verdade.
+	# Vôlei de praia arcade, 2 contra 2 com os avatares, em paisagem. Só contra bots: a
+	# bola é disputada por todos ao mesmo tempo, e o online precisa dela em tempo real.
 	{
 		"id": VOLLEY,
 		"title": "Vôlei",
@@ -301,7 +300,6 @@ const GAMES := [
 		"bot_levels": true,
 		"landscape": true,
 		"visible": true,
-		"debug_only": true,
 	},
 ]
 
@@ -611,7 +609,7 @@ func category_of(id: StringName) -> StringName:
 func games_in(category: StringName = &"") -> Array[StringName]:
 	var ids: Array[StringName] = []
 	for entry in GAMES:
-		if not entry.get("visible", true) or (entry.get("debug_only", false) and not OS.is_debug_build()):
+		if not entry.get("visible", true):
 			continue
 		if not category.is_empty() and entry.get("category", &"") != category:
 			continue

@@ -79,7 +79,7 @@ func _probe_play() -> bool:
 	var sim: VolleySim = scene.sim
 	var me: VolleySim.Athlete = scene.me
 	var pad: VolleyPad = scene.pad
-	_check(root.get_node("Game").games_in(&"esporte").has(&"volley"), "está no catálogo do build de teste")
+	_check(root.get_node("Game").games_in(&"esporte").has(&"volley"), "está no catálogo, em Esporte")
 	_equals(sim.phase, VolleySim.Phase.SERVE, "abre no saque, com a bola comigo")
 	_equals(sim.server, 0, "e quem saca sou eu")
 	await _frames(40)
@@ -148,6 +148,7 @@ func _probe_play() -> bool:
 func _probe_match() -> bool:
 	print("uma partida inteira")
 	var game := root.get_node("Game")
+	game.start_solo(&"volley")
 	game.set_format(7, &"volley")
 	_equals(game.format_value(&"volley"), 7, "a página guarda o limite escolhido")
 	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
@@ -157,12 +158,20 @@ func _probe_match() -> bool:
 	root.add_child(scene)
 	var sim: VolleySim = scene.sim
 	_equals(sim.goal, 7, "e a partida o usa")
+	_check(game.match_started_at > 0, "e conta como partida")
+	var before: Array = Prefs.history()
 	for i in 60 * 60 * 6:
 		await physics_frame
 		if scene._result.visible:
 			break
 	_check(scene._result.visible and maxi(sim.score[0], sim.score[1]) == 7, "do saque ao cartão do fim (%s)" % [sim.score])
 	_equals([scene._scores[0].text, scene._scores[1].text], [str(sim.score[0]), str(sim.score[1])], "o placar na tela é o da conta")
+	# O histórico desta máquina volta como estava.
+	var last: Dictionary = Prefs.history()[0]
+	_equals([str(last["game"]), str(last["result"])], ["volley", "win" if sim.score[0] == 7 else "loss"], "a partida entra no histórico")
+	_check(("%d x %d" % [sim.score[0], sim.score[1]]) in str(last), "com o placar")
+	Prefs._file().set_value(Prefs.HISTORY_SECTION, Prefs.HISTORY_KEY, before)
+	Prefs._file().save(Prefs.PATH)
 	scene._again()
 	await _frames(2)
 	_check(not scene._result.visible and sim.score == [0, 0] and sim.phase == VolleySim.Phase.SERVE, "jogar de novo zera tudo")

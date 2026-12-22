@@ -398,6 +398,7 @@ const GAMES = {
   pool: ["Sinuca", "#59d36b", (c) => `<circle r=".95"/><text y=".42" text-anchor="middle" font-family="Fredoka" font-weight="700" font-size="1.2" fill="${c}">8</text>`],
   bowling: ["Boliche", "#4f8bff", (c) => `<path transform="translate(.38 -.05)" d="M.13-.45.3-.1.42.25.38.6.24.95H-.24L-.38.6-.42.25-.3-.1-.13-.45z"/><circle cx=".38" cy="-.77" r=".27"/><circle cx="-.45" cy=".42" r=".57" stroke="${c}" stroke-width=".1"/>`],
   kart: ["Kart", "#ff5c4a", () => `<circle cx="-.6" cy=".5" r=".35"/><circle cx=".6" cy=".5" r=".35"/><rect x="-1" y="-.3" width="2" height=".65" rx=".2"/>`],
+  volley: ["Vôlei", "#f7a8c4", (c) => `<circle r=".98"/><g fill="none" stroke="${c}" stroke-width=".13">${[-17, 103, 223].map((a) => `<path transform="rotate(${a})" d="M0 0Q.5-.42 1-.12M.3-.19Q.42-.62.72-.72"/>`).join("")}</g>`],
 }
 const gameName = (id) => (GAMES[id] ? GAMES[id][0] : id)
 const badge = (id) => {

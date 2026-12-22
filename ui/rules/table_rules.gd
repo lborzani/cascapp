@@ -47,6 +47,13 @@ static func for_game(id: StringName, options: Dictionary) -> Array[Dictionary]:
 				_row("Quem está atrás", "corre até %d%% mais" % roundi(KartRace.ASSIST_MAX * 100.0)),
 				_row("Moedas", "mais para o 1º, depois 2º e 3º"),
 			]
+		&"volley":
+			return [
+				_row("Vence quem fizer", "%d pontos" % int(options.get("points", 5))),
+				_row("Toques por time", "até 3"),
+				_row("Vantagem de dois pontos", "não precisa"),
+				_row("Sua dupla", "um bot, do Médio para cima"),
+			]
 	return []
 
 

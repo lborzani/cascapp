@@ -527,7 +527,7 @@ func _probe_banner() -> void:
 ## novo que entrar no catálogo sem regras.
 const RULED_GAMES: Array[StringName] = [
 	&"chess", &"checkers", &"battleship", &"ludo",
-	&"monopoly", &"uno", &"truco", &"pool", &"bowling", &"kart",
+	&"monopoly", &"uno", &"truco", &"pool", &"bowling", &"kart", &"volley",
 ]
 
 

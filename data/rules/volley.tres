@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="GameRulesDoc" format=3]
+
+[ext_resource type="Script" path="res://ui/rules/game_rules_doc.gd" id="1_doc"]
+
+[resource]
+script = ExtResource("1_doc")
+title = "Vôlei"
+objective = "Derrubar a bola na areia do outro lado antes de o outro time chegar ao limite de pontos."
+steps = PackedStringArray("Escolha até quantos pontos vai a partida e o nível dos bots. Você joga em dupla com um bot, à esquerda, e o anel verde marca você.", "Aperte BATER para sacar. O direcional escolhe onde a bola cai.", "O círculo vermelho mostra onde a bola vai cair. Corra até ele.", "Aperte BATER perto da bola. O primeiro toque do time é o passe, o segundo levanta e o terceiro manda para o outro lado.", "Aperte PULAR e, no ar, BATER para cortar. O direcional mira: para a rede vai funda, para trás vai curta.", "Bola longe e quase no chão? BATER mergulha.", "Para bloquear, pule colado na rede, na frente de quem corta.")
+notes = PackedStringArray("Todo rali vale um ponto, e quem pontua saca. A dupla se reveza no saque.", "Ganha quem chega primeiro ao limite, sem precisar abrir dois pontos.", "A bola não vai para fora nem para na rede: o ponto só sai quando ela cai na areia.", "O bloqueio não conta como toque.", "Sair no meio da partida não dá prêmio.")

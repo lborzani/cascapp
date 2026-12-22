@@ -153,6 +153,12 @@ jobs:
           godot --headless --fixed-fps 60 --path . --script res://tests/kart_race_probe.gd
           godot --headless --fixed-fps 60 --path . --script res://tests/kart_scene_probe.gd
 
+      # O vôlei: regras, bola e 50 partidas de bots, e a cena do catálogo ao prêmio.
+      - name: Vôlei
+        run: |
+          godot --headless --path . --script res://tests/volley_probe.gd
+          godot --headless --fixed-fps 60 --path . --script res://tests/volley_scene_probe.gd
+
       # Som: barramentos e música só no cardápio.
       - name: Som
         run: godot --headless --fixed-fps 60 --path . res://tests/sound_probe.tscn

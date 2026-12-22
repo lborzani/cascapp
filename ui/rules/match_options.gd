@@ -17,6 +17,7 @@ static func current() -> Dictionary:
 		"clock": Game.clock_label() if Game.has_clock() else "Sem relógio",
 		"round_limit": Game.round_limit,
 		"format": Game.pool_format,
+		"points": Game.volley_points,
 		"sevens": Game.uno_sevens,
 	}
 	if online:

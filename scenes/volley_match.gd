@@ -71,6 +71,7 @@ var _result_header: ResultHeader = null
 func _ready() -> void:
 	Orientation.to_landscape(get_tree())
 	get_viewport().msaa_3d = Viewport.MSAA_2X
+	Game.begin_match()
 	_build_world()
 	_build_court()
 	if match_seed == 0:
@@ -452,17 +453,19 @@ func _build_result(root: Control) -> void:
 	buttons.add_child(again)
 
 
-# O prêmio e o histórico (`Game.begin_match`, `Game.record_result`) entram na Fase 4,
-# quando o servidor conhecer o vôlei.
 func _show_result(winner: int) -> void:
 	_result_title.text = "Vocês venceram!" if winner == 0 else "Eles venceram"
 	_result.visible = true
 	if winner == 0:
 		Sound.play(Sound.Cue.WIN)
-	_result_header.celebrate(ResultHeader.Mood.WIN if winner == 0 else ResultHeader.Mood.LOSS, [["%d x %d" % [sim.score[0], sim.score[1]], "placar"]])
+	var mood := ResultHeader.Mood.WIN if winner == 0 else ResultHeader.Mood.LOSS
+	var stats := [["%d x %d" % [sim.score[0], sim.score[1]], "placar"]]
+	_result_header.celebrate(mood, stats)
+	Game.record_result(mood, stats)
 
 
 func _again() -> void:
+	Game.restart_match()
 	match_seed += 1
 	start_match()
 
