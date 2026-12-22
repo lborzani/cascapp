@@ -93,78 +93,9 @@ jobs:
       - name: Importar e conferir os scripts
         uses: ./.github/actions/importar
 
-      - name: Regras (perft, damas, QR, prefs)
-        run: godot --headless --path . --script res://tests/test_runner.gd
-
-      # Tema e componentes base: fontes embarcadas com os acentos do português,
-      # contraste dos pares de texto, as variações que as telas pedem, e a
-      # geometria e o comportamento de cada componente. O que só a imagem prova —
-      # peças e cartas intactas — fica com `tests/image_diff.gd`, que precisa de GPU.
-      - name: Kit de interface
-        run: godot --headless --path . --script res://tests/ui_kit_probe.gd
-
-      - name: Camada de cena
-        run: godot --headless --path . res://tests/scene_probe.tscn
-
-      - name: Menu e pareamento
-        run: godot --headless --path . res://tests/pairing_probe.tscn
-
-      - name: Atualização OTA
-        run: godot --headless --path . res://tests/ota_probe.tscn
-
-      - name: Ludo
-        run: godot --headless --path . res://tests/ludo_probe.tscn
-
-      - name: Metrópole
-        run: godot --headless --path . --script res://tests/monopoly_probe.gd
-
-      - name: Uno
-        run: |
-          godot --headless --path . res://tests/uno_probe.tscn
-          godot --headless --path . res://tests/uno_scene_probe.tscn
-
-      - name: Truco
-        run: |
-          godot --headless --path . res://tests/truco_probe.tscn
-          godot --headless --path . res://tests/truco_scene_probe.tscn
-
-      - name: Volta da rede no meio da partida
-        run: godot --headless --path . res://tests/resync_probe.tscn
-
-      # A sinuca é o único jogo do app com física, e é a suíte que mais se paga:
-      # o que ela persegue não é o que uma tacada faz, é que a mesa **para**, que
-      # as bolas ficam no pano, e que a mesma tacada dá a mesma mesa bit a bit —
-      # que é a propriedade em que a rede inteira dela se apoia.
-      - name: Sinuca
-        run: |
-          godot --headless --path . --script res://tests/pool_probe.gd
-          godot --headless --path . res://tests/pool_scene_probe.tscn
-
-      # O boliche tem física de verdade (Jolt). `--fixed-fps` anda 1/60 s por
-      # quadro sem esperar o relógio: a jogada roda inteira em segundos.
-      - name: Boliche
-        run: |
-          godot --headless --path . --script res://tests/bowling_probe.gd
-          godot --headless --fixed-fps 60 --path . --script res://tests/bowling_physics_probe.gd
-          godot --headless --fixed-fps 60 --path . res://tests/bowling_scene_probe.tscn
-
-      # O kart: corridas inteiras de bots nas três pistas, e a cena do catálogo ao
-      # prêmio.
-      - name: Kart
-        run: |
-          godot --headless --fixed-fps 60 --path . --script res://tests/kart_physics_probe.gd
-          godot --headless --fixed-fps 60 --path . --script res://tests/kart_race_probe.gd
-          godot --headless --fixed-fps 60 --path . --script res://tests/kart_scene_probe.gd
-
-      # O vôlei: regras, bola e 50 partidas de bots, e a cena do catálogo ao prêmio.
-      - name: Vôlei
-        run: |
-          godot --headless --path . --script res://tests/volley_probe.gd
-          godot --headless --fixed-fps 60 --path . --script res://tests/volley_scene_probe.gd
-
-      # Som: barramentos e música só no cardápio.
-      - name: Som
-        run: godot --headless --fixed-fps 60 --path . res://tests/sound_probe.tscn
+      # A lista das suítes, e o que cada uma precisa, está em `tools/test.mjs`.
+      - name: Regras e telas
+        run: node tools/test.mjs telas
 
   contas:
     name: Contas e Stockfish (Godot headless)
@@ -202,28 +133,8 @@ jobs:
           pb=$(grep -oP '(?<=^ARG PB_VERSION=).+' pocketbase/Dockerfile)
           wget -q "https://github.com/pocketbase/pocketbase/releases/download/v${pb}/pocketbase_${pb}_linux_amd64.zip" -O /tmp/pb.zip
           unzip -q /tmp/pb.zip pocketbase -d /tmp/pb
-          export CASCAPP_RELAY_SECRET=segredo-da-ci
-          # O superusuário que o `shop_probe` usa para editar o catálogo como o painel admin.
-          export CASCAPP_PB_SUPERUSER=probe@ci.test:senha-da-ci-123
-          # Cada suíte com um servidor, um banco e um `user://` novos. Com um só para
-          # todas, o limite de contas por minuto que as primeiras gastavam deixava o
-          # `gifts_probe` parado meio minuto esperando a janela andar.
-          suite() {
-            dir=$(mktemp -d)
-            /tmp/pb/pocketbase superuser upsert probe@ci.test senha-da-ci-123 --dir "$dir/pb"
-            /tmp/pb/pocketbase serve --http 127.0.0.1:18091 --dir "$dir/pb" --migrationsDir pocketbase/pb_migrations --hooksDir pocketbase/pb_hooks >> pb.log 2>&1 &
-            servidor=$!
-            timeout 30 bash -c 'until curl -sf 127.0.0.1:18091/api/health >/dev/null; do sleep 0.5; done'
-            XDG_DATA_HOME="$dir" CASCAPP_PB_URL=http://127.0.0.1:18091 godot --headless --path . "res://tests/$1.tscn"
-            kill "$servidor"
-            wait "$servidor" || true
-          }
-          node --test pocketbase/eventos.test.js pocketbase/loja.test.js pocketbase/missoes.test.js pocketbase/presentes.test.js pocketbase/report.test.js
-          suite account_probe
-          suite shop_probe
-          suite missions_probe
-          suite gifts_probe
-          suite games_probe
+          node --test pocketbase/*.test.js
+          POCKETBASE=/tmp/pb/pocketbase node tools/test.mjs contas
 
   rede:
     name: Partidas em rede (Godot headless)
@@ -253,90 +164,27 @@ jobs:
       # cobre o que só existe aqui — o rádio do convidado caindo e voltando
       # sozinho, e o anfitrião que é o próprio servidor.
       - name: Partida sem internet (Bluetooth falso)
-        env:
-          CHESS_RELAY_URL: ble://
-        run: |
-          godot --headless --path . --script res://tests/ble_smoke.gd
-          godot --headless --path . --script res://tests/relay_smoke.gd
-          godot --headless --path . --script res://tests/table_smoke.gd
-          godot --headless --path . --script res://tests/ludo_net_smoke.gd
-          godot --headless --path . --script res://tests/ludo_bots_smoke.gd
-          godot --headless --path . --script res://tests/uno_net_smoke.gd
-          godot --headless --path . --script res://tests/truco_net_smoke.gd
-          godot --headless --path . --script res://tests/bowling_net_smoke.gd
-          godot --headless --path . --script res://tests/monopoly_net_smoke.gd
+        run: node tools/test.mjs ble
 
       # O caminho pela internet, contra um relay de verdade. É o único teste que
       # exercita o aperto de mão inteiro — sala aberta de um lado, código do
       # outro — e o único que pegaria uma divergência entre o protocolo do jogo e
       # o do servidor, que são dois repositórios de linguagens diferentes dentro
       # do mesmo.
-      # O servidor do canal UDP só é construído: quem o sobe e derruba é o
-      # `live_smoke`, que testa a volta pelo relay com ele fora do ar.
+      #
+      # Não é repetição do `relay_smoke`: aquele prova o aperto de mão de **dois**
+      # assentos, e as outras cobrem o que cada jogo acrescentou em cima dele, a
+      # volta de quem caiu, quem assiste e o canal UDP.
       - uses: actions/setup-go@v6
         with:
           go-version-file: live/go.mod
           cache: false
 
-      - name: Construir o canal UDP
-        run: go build -o live .
-        working-directory: live
-
-      - name: Subir o relay
-        env:
-          CASCAPP_UDP_SECRET: segredo-de-ci-sem-valor-nenhum-fora-daqui
-          CASCAPP_UDP_ADDR: 127.0.0.1:7777
-        run: |
-          npm ci
-          npm run build
-          nohup node dist/main.js > relay.log 2>&1 &
-          # Espera a porta abrir em vez de dormir um número redondo: numa máquina
-          # lenta o `sleep 2` falha, e numa rápida ele desperdiça dois segundos
-          # por execução.
-          for _ in $(seq 1 30); do
-            if nc -z 127.0.0.1 8080; then exit 0; fi
-            sleep 1
-          done
-          echo "::error::o relay não subiu"
-          cat relay.log
-          exit 1
+      - run: npm ci
         working-directory: relay
 
-      # Os sete caminhos pela internet, e não dois.
-      #
-      # Quatro destes existiam sem rodar. Eles não são repetição do `relay_smoke`:
-      # aquele prova o aperto de mão de **dois** assentos, e o que estes cobrem é
-      # o que cada jogo acrescentou em cima dele — a mesa de quatro do Ludo, os
-      # assentos que viram máquina quando ela não enche, a semente e a regra da
-      # casa do Uno, e o formato de Metrópole. Todos são coisas que viajam no
-      # `welcome`, e uma divergência ali não dá erro: dá duas partidas diferentes
-      # com a mesma cara, cada uma num aparelho.
-      #
-      # O sétimo é o de quem **volta**: queda sem aviso virando bot, a chave
-      # devolvendo o mesmo assento, e o anfitrião que cai sendo recebido pelos
-      # outros em vez de abrir uma partida nova com outra semente.
-      #
-      # O oitavo abre e entra em salas seguidas com o anfitrião trocando de rede
-      # no meio: era o convidado preso em "Esperando quem abriu a sala".
       - name: Partida ponta a ponta
-        env:
-          CHESS_RELAY_URL: ws://127.0.0.1:8080/ws
-          CASCAPP_UDP_SECRET: segredo-de-ci-sem-valor-nenhum-fora-daqui
-          LIVE_BIN: live/live
-        run: |
-          godot --headless --path . --script res://tests/relay_smoke.gd
-          godot --headless --path . --script res://tests/live_smoke.gd
-          godot --headless --path . --script res://tests/spectate_smoke.gd
-          godot --headless --path . --script res://tests/next_up_smoke.gd
-          godot --headless --path . --script res://tests/table_smoke.gd
-          godot --headless --path . --script res://tests/ludo_net_smoke.gd
-          godot --headless --path . --script res://tests/ludo_bots_smoke.gd
-          godot --headless --path . --script res://tests/uno_net_smoke.gd
-          godot --headless --path . --script res://tests/truco_net_smoke.gd
-          godot --headless --path . --script res://tests/bowling_net_smoke.gd
-          godot --headless --path . --script res://tests/monopoly_net_smoke.gd
-          godot --headless --path . --script res://tests/rejoin_smoke.gd
-          godot --headless --path . --script res://tests/lobby_stress.gd -- --rounds=20
+        run: node tools/test.mjs rede
 
   apk:
     name: APK de depuração

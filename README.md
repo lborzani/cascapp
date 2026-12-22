@@ -29,11 +29,13 @@ Abra a pasta no Godot 4.7 e rode a cena principal.
 ## Testes
 
 ```sh
-godot --headless --path . --script res://tests/test_runner.gd
-cd relay && npm ci && npm test
+node tools/test.mjs              # tudo
+node tools/test.mjs telas        # um grupo: telas, ble, rede, contas, servidores
+node tools/test.mjs uno          # só as suítes com "uno" no nome
 ```
 
-As outras sondas estão em `.github/workflows/ci.yml`.
+O topo de `tools/test.mjs` diz o que cada grupo precisa. Suíte nova entra na
+lista de lá, que é a mesma da CI.
 
 As folhas de print (`tests/*_sheet.tscn`) precisam de janela. Para ela não
 roubar o foco: no Windows, rode a cena pelo `tests/sem_janela.gd`; no Linux com
