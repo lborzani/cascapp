@@ -39,6 +39,9 @@ extends Node
 ## lugar.
 
 const MENU_SCENE := "res://scenes/main_menu.tscn"
+## A página do jogo (`Game.game_id`): para onde se volta da sala e da partida.
+## Quem sai está escolhendo **como** jogar de novo, e não navegando do zero.
+const GAME_SCENE := "res://scenes/game_page.tscn"
 ## Quanto o dedo anda, em pixels da base (432 de largura), antes de a lista
 ## entender arrasto e não toque. 8 é ~20 px num celular comum.
 const SCROLL_DEADZONE := Tap.SLOP
@@ -169,7 +172,7 @@ func _pass_drag_to_scroll(control: Control) -> void:
 		# Botão dentro de botão (a estrela no bloco do jogo) fica com o toque. O de
 		# fora já deixa o arrasto chegar à lista; deixando passar também o de dentro,
 		# o mesmo toque chegava ao botão de fora e valia pelos dois — favoritar abria
-		# a folha do jogo junto.
+		# o jogo junto.
 		if parent is BaseButton:
 			return
 		if parent is ScrollContainer:

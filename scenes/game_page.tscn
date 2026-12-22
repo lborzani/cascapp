@@ -1,0 +1,122 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://scenes/game_page.gd" id="1_page"]
+[ext_resource type="Script" path="res://ui/safe_area_margin.gd" id="2_safe"]
+
+[node name="GamePage" type="Control"]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1_page")
+
+[node name="Background" type="ColorRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.0823529, 0.0705882, 0.168627, 1)
+
+[node name="Safe" type="MarginContainer" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("2_safe")
+
+[node name="Shell" type="VBoxContainer" parent="Safe"]
+layout_mode = 2
+theme_override_constants/separation = 0
+
+[node name="Band" type="PanelContainer" parent="Safe/Shell"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Head" type="VBoxContainer" parent="Safe/Shell/Band"]
+layout_mode = 2
+theme_override_constants/separation = 12
+
+[node name="TopRow" type="HBoxContainer" parent="Safe/Shell/Band/Head"]
+layout_mode = 2
+theme_override_constants/separation = 8
+
+[node name="BackButton" type="Button" parent="Safe/Shell/Band/Head/TopRow"]
+unique_name_in_owner = true
+layout_mode = 2
+tooltip_text = "Voltar aos jogos"
+focus_mode = 0
+
+[node name="Gap" type="Control" parent="Safe/Shell/Band/Head/TopRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+mouse_filter = 2
+
+[node name="StarButton" type="Button" parent="Safe/Shell/Band/Head/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(44, 44)
+layout_mode = 2
+focus_mode = 0
+
+[node name="RulesButton" type="Button" parent="Safe/Shell/Band/Head/TopRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(84, 44)
+layout_mode = 2
+focus_mode = 0
+text = "Regras"
+
+[node name="NameRow" type="HBoxContainer" parent="Safe/Shell/Band/Head"]
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Art" type="Control" parent="Safe/Shell/Band/Head/NameRow"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(72, 72)
+layout_mode = 2
+mouse_filter = 2
+
+[node name="Words" type="VBoxContainer" parent="Safe/Shell/Band/Head/NameRow"]
+layout_mode = 2
+size_flags_horizontal = 3
+size_flags_vertical = 4
+theme_override_constants/separation = 0
+
+[node name="Title" type="Label" parent="Safe/Shell/Band/Head/NameRow/Words"]
+unique_name_in_owner = true
+layout_mode = 2
+text_overrun_behavior = 3
+
+[node name="Meta" type="Label" parent="Safe/Shell/Band/Head/NameRow/Words"]
+unique_name_in_owner = true
+layout_mode = 2
+
+[node name="Scroll" type="ScrollContainer" parent="Safe/Shell"]
+layout_mode = 2
+size_flags_vertical = 3
+horizontal_scroll_mode = 0
+
+[node name="Pad" type="MarginContainer" parent="Safe/Shell/Scroll"]
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 20
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 12
+
+[node name="Content" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 16
+
+[node name="Footer" type="MarginContainer" parent="Safe/Shell"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/margin_left = 20
+theme_override_constants/margin_top = 8
+theme_override_constants/margin_right = 20
+theme_override_constants/margin_bottom = 20

@@ -22,7 +22,6 @@ extends Control
 ## própria simulação gravou antes de contar o que aconteceu. Uma bola que entra
 ## sem ser vista entrando é um ponto que aparece do nada no placar.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 ## Respiro depois de a mesa parar, antes de a vez seguinte começar.
 const AFTER_SHOT := 0.35
 ## Quanto o bot "pensa" antes de tacar. Ele não pensa — escolhe entre candidatos
@@ -602,7 +601,7 @@ func go_back() -> void:
 
 func _leave() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

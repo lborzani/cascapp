@@ -57,7 +57,7 @@ func _ready() -> void:
 	add_child(scrim)
 
 	# Quem anda é o suporte de tela cheia, e não o painel ancorado (ver
-	# `GameSheet`: escrever `position` num `Control` ancorado reescreve os offsets).
+	# `BottomSheet`: escrever `position` num `Control` ancorado reescreve os offsets).
 	_slider = Control.new()
 	_slider.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_slider.mouse_filter = MOUSE_FILTER_IGNORE

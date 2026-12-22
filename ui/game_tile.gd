@@ -51,7 +51,7 @@ var unavailable := false:
 		modulate.a = 0.4 if value else 1.0
 
 ## O jogo foi desligado no painel (`Game.is_off`). Perde a cor e diz por quê; o
-## toque ainda abre a folha, que mostra o recado.
+## toque ainda abre a página, que mostra o recado.
 var maintenance := false:
 	set(value):
 		maintenance = value
@@ -132,35 +132,38 @@ func _ink() -> Color:
 func _players_text() -> String:
 	var span := Game.players_range(game_id)
 	if not span.is_empty():
-		return GameSheet.choices_text(game_id)
+		return GameSetup.choices_text(game_id)
 	var seats := Game.players_of(game_id)
 	if game_id == Game.LUDO:
 		return "até %d" % seats
 	return "%d jogadores" % seats
 
 
+func _draw_star() -> void:
+	draw_star(_star, _star.size * 0.5, favorite, _ink())
+
+
 ## Cheia quando é favorito, vazada quando não é. Vazada e não ausente: uma estrela
 ## que só aparece depois de marcada é uma função que ninguém descobre.
-func _draw_star() -> void:
-	var center := _star.size * 0.5
+static func draw_star(canvas: CanvasItem, center: Vector2, filled: bool, ink: Color) -> void:
 	var points := PackedVector2Array()
 	var radius := STAR_SIZE * 0.5
 	for step in 10:
 		var angle := -PI * 0.5 + PI * float(step) / 5.0
 		var reach := radius if step % 2 == 0 else radius * 0.44
 		points.append(center + Vector2(cos(angle), sin(angle)) * reach)
-	if favorite:
-		_star.draw_colored_polygon(points, _ink())
+	if filled:
+		canvas.draw_colored_polygon(points, ink)
 		return
 	points.append(points[0])
-	_star.draw_polyline(points, Color(_ink(), 0.55), 2.0, true)
+	canvas.draw_polyline(points, Color(ink, 0.55), 2.0, true)
 
 
 ## O ícone de um jogo em torno de `center`, cabendo num raio `unit`.
 ##
 ## `ink` é a tinta do desenho e `hole` a cor do que é vazado nele (as pintas do
 ## dado, o 8 da bola): quem chama passa a cor do fundo. Estático para o cartão de
-## voltar e a folha do jogo usarem o mesmo desenho.
+## voltar e a página do jogo usarem o mesmo desenho.
 static func draw_art(
 	canvas: CanvasItem, id: StringName, center: Vector2, unit: float, ink: Color, hole: Color
 ) -> void:
@@ -271,7 +274,7 @@ static func draw_art(
 
 
 ## O ladrilho de um jogo: a cor dele, a borda de baixo e o ícone. É o "qual jogo"
-## de toda lista do app — cartão de voltar, folha, salas abertas, criar sala.
+## de toda lista do app — cartão de voltar, salas abertas, criar sala.
 static func draw_badge(canvas: CanvasItem, id: StringName, rect: Rect2) -> void:
 	var color: Color = AppTheme.GAME_COLORS.get(String(id), AppTheme.SURFACE_HIGH)
 	var radius := int(rect.size.y * 0.24)

@@ -14,13 +14,13 @@ extends Node
 const SHOTS := [
 	["res://scenes/main_menu.tscn", "00_boas_vindas"],
 	["res://scenes/main_menu.tscn", "01_jogos"],
-	["res://scenes/main_menu.tscn", "01b_folha"],
+	["res://scenes/game_page.tscn", "01b_pagina"],
 	["res://scenes/main_menu.tscn", "01c_voltar"],
-	["res://scenes/main_menu.tscn", "01d_como_jogar"],
+	["res://scenes/game_page.tscn", "01d_como_jogar"],
 	["res://scenes/main_menu.tscn", "01e_favoritos"],
 	["res://scenes/main_menu.tscn", "01f_bonus_diario"],
 	["res://scenes/main_menu.tscn", "01j_manutencao"],
-	["res://scenes/main_menu.tscn", "01k_folha_manutencao"],
+	["res://scenes/game_page.tscn", "01k_pagina_manutencao"],
 	["res://scenes/match.tscn", "02b_regras_mesa"],
 	["res://scenes/match.tscn", "02_xadrez"],
 	["res://scenes/match.tscn", "03_damas"],
@@ -29,12 +29,12 @@ const SHOTS := [
 	["res://scenes/join.tscn", "05_entrar"],
 	["res://scenes/match.tscn", "06_capturas"],
 	["res://scenes/match.tscn", "07_material"],
-	["res://scenes/main_menu.tscn", "08_folha_ritmo"],
+	["res://scenes/game_page.tscn", "08_pagina_ritmo"],
 	["res://scenes/match.tscn", "09_revanche"],
 	["res://scenes/match.tscn", "10_planejado"],
 	["res://scenes/match.tscn", "11_arrasto"],
 	["res://scenes/match.tscn", "12_salto"],
-	["res://scenes/main_menu.tscn", "13_folha_bot"],
+	["res://scenes/game_page.tscn", "13_pagina_bot"],
 	["res://scenes/match.tscn", "14_bot"],
 	["res://scenes/battleship_match.tscn", "15_frota"],
 	["res://scenes/battleship_match.tscn", "16_naval"],
@@ -74,8 +74,8 @@ const SHOTS := [
 	["res://scenes/main_menu.tscn", "34c_perfil_animado_0"],
 	["res://scenes/main_menu.tscn", "34c_perfil_animado_1"],
 	["res://scenes/main_menu.tscn", "34c_perfil_animado_2"],
-	["res://scenes/main_menu.tscn", "19_folha_metropole"],
-	["res://scenes/main_menu.tscn", "19b_folha_uno"],
+	["res://scenes/game_page.tscn", "19_pagina_metropole"],
+	["res://scenes/game_page.tscn", "19b_pagina_uno"],
 	["res://scenes/pool_match.tscn", "22_sinuca"],
 	["res://scenes/pool_match.tscn", "22b_sinuca_brasileira"],
 	["res://scenes/match.tscn", "24_assistindo"],
@@ -97,7 +97,7 @@ const SHOTS := [
 	["res://scenes/match.tscn", "31_pecas_divididas"],
 	["res://scenes/match.tscn", "33_conjuntos_divididos"],
 	["res://scenes/match.tscn", "35_etiqueta_perfil"],
-	["res://scenes/main_menu.tscn", "36_folha_kart"],
+	["res://scenes/game_page.tscn", "36_pagina_kart"],
 	["res://scenes/kart_match.tscn", "36b_kart_largada"],
 	["res://scenes/kart_match.tscn", "36c_kart_corrida"],
 	["res://scenes/kart_match.tscn", "36d_kart_resultado"],
@@ -280,7 +280,7 @@ func _next() -> void:
 			Prefs.forget_welcome()
 		"01_jogos":
 			Prefs.set_welcomed()
-		"01j_manutencao", "01k_folha_manutencao":
+		"01j_manutencao", "01k_pagina_manutencao":
 			Prefs.set_welcomed()
 			Game.game_id = Game.POOL
 			Account.games_off = {"pool": "A sinuca volta hoje à noite, de mesa nova."}
@@ -446,7 +446,7 @@ func _next() -> void:
 			Prefs.remember_rejoin(
 				"DK4P2Q", Game.UNO, "chave", int(Time.get_unix_time_from_system())
 			)
-		"01b_folha", "02_xadrez", "02b_regras_mesa":
+		"01b_pagina", "02_xadrez", "02b_regras_mesa":
 			Game.start_hotseat(Game.CHESS)
 		"01d_como_jogar":
 			Game.start_hotseat(Game.POOL)
@@ -491,12 +491,12 @@ func _next() -> void:
 			Net.connected = true
 		"12_salto":
 			Game.start_hotseat(Game.CHECKERS)
-		"08_folha_ritmo", "13_folha_bot":
+		"08_pagina_ritmo", "13_pagina_bot":
 			Game.start_hotseat(Game.CHESS)
 			Game.time_control = 2
 			Game.bot_level = 1
 			Game.bot_side = Board.Side.BLACK
-		"19_folha_metropole":
+		"19_pagina_metropole":
 			# O mesmo painel com as seções trocadas: Metrópole não tem relógio nem
 			# nível de bot, e é o único jogo que pergunta o **formato**. O print
 			# existe para provar que cada seção aparece só onde significa alguma
@@ -504,7 +504,7 @@ func _next() -> void:
 			# que não decide nada.
 			Game.start_hotseat(Game.MONOPOLY)
 			Game.round_limit = 20
-		"19b_folha_uno":
+		"19b_pagina_uno":
 			# O mesmo painel, terceiro jogo a usar a seção de formato: aqui ela é a
 			# regra da casa do 0 e do 7, que antes existia sem nenhuma tela que a
 			# oferecesse. O print prova que a seção é genérica e não de Metrópole.
@@ -526,7 +526,7 @@ func _next() -> void:
 			Account.look = {"kart": "kart_banheira"}
 			Game.start_solo(Game.KART)
 			Game.kart_track = 1
-		"36_folha_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
+		"36_pagina_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_track = 1
@@ -718,18 +718,14 @@ func _next() -> void:
 		# O histórico é o do aparelho de quem roda a folha: vazio numa máquina
 		# nova, cheio na de quem joga. Os dois estados valem ser vistos.
 		_scene._open_history()
-	elif shot in ["01b_folha", "01k_folha_manutencao", "36_folha_kart"]:
-		_scene._open_sheet(Game.game_id)
 	elif shot == "01d_como_jogar":
-		# A página por cima da folha, no formato de duas abas: é o caso que mostra
+		# As regras por cima da página do jogo, no formato de duas abas: é o caso que mostra
 		# as abas e o texto mais longo.
-		_scene._open_sheet(Game.game_id)
 		RulesPage.open(_scene, Game.POOL, 1)
 	elif shot == "02b_regras_mesa":
 		_scene.get_node("%Bar").open_rules()
-	elif shot == "08_folha_ritmo" or shot == "19_folha_metropole" or shot == "19b_folha_uno":
-		_scene._open_sheet(Game.game_id)
-		_scene._sheet.select_mode(Game.Mode.ONLINE)
+	elif shot == "08_pagina_ritmo" or shot == "19_pagina_metropole" or shot == "19b_pagina_uno":
+		_scene.setup.select_mode(Game.Mode.ONLINE)
 	elif shot == "24_assistindo":
 		# Análise montada, e não o Stockfish: o print sai igual em toda máquina.
 		# Bg4 das pretas como erro, deixando as brancas com 62%.
@@ -851,11 +847,10 @@ func _next() -> void:
 		_scene._on_square_tapped(_sq("f3"))
 	elif shot == "12_salto":
 		_stage_double_jump(_scene)
-	elif shot == "13_folha_bot":
-		# A folha no estado mais cheio que ela chega: ritmo, nível e cor de uma vez.
+	elif shot == "13_pagina_bot":
+		# A página no estado mais cheio que ela chega: ritmo, nível e cor de uma vez.
 		# É o print que responde se ainda cabe na tela de um celular.
-		_scene._open_sheet(Game.CHESS)
-		_scene._sheet.select_mode(Game.Mode.SOLO)
+		_scene.setup.select_mode(Game.Mode.SOLO)
 	elif shot == "14_bot":
 		# Partida contra o bot com dois lances jogados. O que se olha é o cartão
 		# de cima, que aqui diz o nível em vez de "Oponente".

@@ -30,7 +30,6 @@ extends Control
 ## sem física. Cadeira vazia é máquina, e só um aparelho (`Net.bot_driver`) joga
 ## por ela.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 ## O tempo de ler "Strike!" com os pinos ainda caídos, antes de a máquina limpar.
 const AFTER_THROW := 1.4
 ## Quanto o bot "pensa" antes de arremessar.
@@ -742,7 +741,7 @@ func go_back() -> void:
 
 func _leave() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): o nome dele na

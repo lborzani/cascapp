@@ -3446,7 +3446,7 @@ func _test_friends_drawer() -> bool:
 	Friends.changed.emit()
 	_equals(drawer._rows.get_child(drawer._rows.get_child_count() - 1).get_meta(&"friend_id"), "biabiabiabia123", "quem saiu vai para o fim")
 
-	# Convidar o Dan: a lista dá lugar aos jogos, e o escolhido abre a folha em Online.
+	# Convidar o Dan: a lista dá lugar aos jogos, e o escolhido abre a página em Online.
 	var dan_card: Node = drawer._rows.get_children().filter(func(card: Node) -> bool:
 		return card.get_meta(&"friend_id") == "dandandandan123"
 	)[0]
@@ -3454,14 +3454,25 @@ func _test_friends_drawer() -> bool:
 	var games := drawer._rows.get_children().filter(func(node: Node) -> bool: return node.has_meta(&"game"))
 	var game_ids := games.map(func(node: Node) -> StringName: return node.get_meta(&"game"))
 	_check(game_ids.has(Game.CHESS), "o convite oferece os jogos do relay")
+	# Uma cena de mentira no lugar da atual: a troca de tela apagaria este teste.
+	var stub := Control.new()
+	get_tree().root.add_child(stub)
+	get_tree().current_scene = stub
 	games[game_ids.find(Game.CHESS)].pressed.emit()
+	await get_tree().scene_changed
 	await get_tree().process_frame
 	_check(menu._drawer() == null, "escolher o jogo fecha a gaveta")
-	_check(menu._sheet_open() and menu._sheet.game_id == Game.CHESS and menu._sheet.mode == Game.Mode.ONLINE, "e abre a folha do xadrez em Online")
+	var page := get_tree().current_scene
+	_equals(page.scene_file_path, Nav.GAME_SCENE, "e abre a página do jogo")
+	_check(page.setup.game_id == Game.CHESS and page.setup.mode == Game.Mode.ONLINE, "do xadrez, em Online")
 	_equals(Friends.pending_invite, "dandandandan123", "o convite espera a sala abrir")
 	_check(not Game.listed_room, "sala de convite é privada")
-	menu.go_back()
-	_equals(Friends.pending_invite, "", "fechar a folha desiste do convite")
+	page.go_back()
+	await get_tree().scene_changed
+	_equals(Friends.pending_invite, "", "voltar da página desiste do convite")
+	get_tree().current_scene.free()
+	get_tree().current_scene = self
+	menu._leaving = false
 
 	menu._open_friends()
 	await get_tree().process_frame

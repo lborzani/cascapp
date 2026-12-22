@@ -33,6 +33,25 @@ var saved_at := 0
 var _close: IconButton = null
 
 
+## O cartão da partida guardada neste aparelho, ou null. O `X` já a esquece; quem
+## mostra liga só o [signal resume_pressed].
+static func pending() -> ResumeCard:
+	if not Net.relay_available():
+		return null
+	var saved := Prefs.pending_rejoin(int(Time.get_unix_time_from_system()))
+	if saved.is_empty():
+		return null
+	var card := ResumeCard.new()
+	card.game_id = saved["game"]
+	card.code = saved["code"]
+	card.saved_at = saved["at"]
+	card.dismissed.connect(func() -> void:
+		Prefs.forget_rejoin()
+		card.queue_free()
+	)
+	return card
+
+
 func _ready() -> void:
 	custom_minimum_size = Vector2(0, HEIGHT)
 	# Sem caixa do tema: o cartão desenha a própria superfície.

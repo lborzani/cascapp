@@ -14,7 +14,6 @@ extends Control
 ## - as cadeiras vazias viram bot, e um aparelho só os dirige (`Net.bot_driver`);
 ## - a reconexão repete o histórico sobre a mesma semente.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 const TAG_SIZE := Vector2(132, PlayerTag.HEIGHT_TAG)
 
 ## O bot pensando. Um pouco mais que no Uno: a vez aqui é uma carta só, e sem a
@@ -772,7 +771,7 @@ func go_back() -> void:
 
 func _leave() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

@@ -118,16 +118,7 @@ func show_room(
 	game_id: StringName, code: String, present: PackedInt32Array, capacity: int, local_seat: int
 ) -> void:
 	var color: Color = AppTheme.GAME_COLORS.get(String(game_id), AppTheme.SURFACE_HIGH)
-	var band := AppTheme.box(color, 0)
-	band.corner_radius_bottom_left = 32
-	band.corner_radius_bottom_right = 32
-	band.border_width_bottom = 6
-	band.border_color = color.darkened(0.3)
-	band.content_margin_left = AppTheme.SCREEN_PAD
-	band.content_margin_right = AppTheme.SCREEN_PAD
-	band.content_margin_top = AppTheme.SPACE_XL
-	band.content_margin_bottom = AppTheme.SPACE_XL
-	_band.add_theme_stylebox_override("panel", band)
+	_band.add_theme_stylebox_override("panel", AppTheme.band(color, AppTheme.SPACE_XL))
 
 	var title := Game.game_title(game_id)
 	_title.text = "Sala de %s" % title if not title.is_empty() else "Sala"

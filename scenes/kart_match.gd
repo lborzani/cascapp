@@ -40,7 +40,7 @@ var racers := RACERS
 var autopilot := false
 var level := -1
 var race_seed := 0
-## A pista (`track` de `Game.KART_TRACKS`); vazia é a escolhida na folha do jogo.
+## A pista (`track` de `Game.KART_TRACKS`); vazia é a escolhida na página do jogo.
 var track := ""
 
 var curve := Curve3D.new()
@@ -365,7 +365,7 @@ func go_back() -> void:
 
 func _quit() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(Nav.MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## O cartão do fim: de um lado a posição, o prêmio e os botões; do outro, a tabela

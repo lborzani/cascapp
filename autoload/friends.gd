@@ -26,7 +26,7 @@ const JOIN_SCENE := "res://scenes/join.tscn"
 ## Telas em que o convite aparece. Fora delas há uma partida, ou uma sala sendo
 ## aberta, e o aviso no meio seria um convite para abandonar o que se está fazendo.
 const INVITE_SCENES: Array[String] = [
-	"res://scenes/main_menu.tscn", JOIN_SCENE, "res://scenes/settings.tscn",
+	"res://scenes/main_menu.tscn", "res://scenes/game_page.tscn", JOIN_SCENE, "res://scenes/settings.tscn",
 ]
 ## Quanto tempo o aviso fica na tela. A sala do outro não espera para sempre.
 const INVITE_SECONDS := 60.0

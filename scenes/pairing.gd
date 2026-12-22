@@ -20,8 +20,6 @@ extends Control
 ## doméstico costuma bloquear, e a tela mostrava IPs — que não é o que alguém
 ## quer ler para entrar numa sala.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
-
 var _code := ""
 ## A sala desta tela é pelo Bluetooth, sem internet. Ver [method _toggle_bluetooth].
 var _bluetooth := false
@@ -48,7 +46,7 @@ func _ready() -> void:
 	Pairing.nfc.failed.connect(_show_error)
 	%StartButton.pressed.connect(_start_match)
 	%InviteButton.pressed.connect(_invite)
-	%BackButton.pressed.connect(_back_to_menu)
+	%BackButton.pressed.connect(_back_to_game)
 	_dress_band()
 	%CopyButton.pressed.connect(_copy_code)
 	%QrButton.pressed.connect(_toggle_qr)
@@ -261,16 +259,7 @@ func _refresh_start_button() -> void:
 ## A faixa do topo na cor do jogo, e os botões escuros sobre ela.
 func _dress_band() -> void:
 	var color: Color = AppTheme.GAME_COLORS.get(String(Game.game_id), AppTheme.SURFACE_HIGH)
-	var band := AppTheme.box(color, 0)
-	band.corner_radius_bottom_left = 32
-	band.corner_radius_bottom_right = 32
-	band.border_width_bottom = 6
-	band.border_color = color.darkened(0.3)
-	band.content_margin_left = AppTheme.SCREEN_PAD
-	band.content_margin_right = AppTheme.SCREEN_PAD
-	band.content_margin_top = AppTheme.SPACE_L
-	band.content_margin_bottom = AppTheme.SPACE_XL
-	%Band.add_theme_stylebox_override("panel", band)
+	%Band.add_theme_stylebox_override("panel", AppTheme.band(color))
 	var ink := AppTheme.ACCENT_INK
 	for label: Label in [%Title, %SeatsCount, %CodeCaption, %CodeLabel]:
 		label.add_theme_color_override("font_color", ink)
@@ -281,29 +270,9 @@ func _dress_band() -> void:
 		label.add_theme_font_size_override("font_size", AppTheme.SIZE_CAPTION + 1)
 	%CodeLabel.add_theme_font_override("font", AppTheme.display(700))
 	%CodeLabel.add_theme_font_size_override("font_size", 56)
-	for button: Button in [%BackButton, %CopyButton, %QrButton, %InviteButton]:
-		button.add_theme_font_override("font", AppTheme.font(800))
-		button.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
-		for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
-			button.add_theme_color_override(state, AppTheme.TEXT)
-		var dark := AppTheme.box(AppTheme.BACKGROUND, AppTheme.RADIUS)
-		dark.content_margin_left = 8
-		dark.content_margin_right = 8
-		for state: String in ["normal", "hover", "pressed"]:
-			button.add_theme_stylebox_override(state, dark)
-	# A seta das outras telas, desenhada, e não o caractere "<": a mesma forma do
-	# voltar das partidas.
-	%BackButton.text = ""
-	%BackButton.custom_minimum_size = Vector2(44, 44)
-	%BackButton.draw.connect(func() -> void:
-		var center: Vector2 = %BackButton.size * 0.5
-		var reach := 7.0
-		%BackButton.draw_polyline(PackedVector2Array([
-			center + Vector2(reach * 0.6, -reach),
-			center + Vector2(-reach * 0.6, 0.0),
-			center + Vector2(reach * 0.6, reach),
-		]), AppTheme.TEXT, 3.0, true)
-	)
+	for button: Button in [%CopyButton, %QrButton, %InviteButton]:
+		AppTheme.band_button(button)
+	AppTheme.band_back(%BackButton)
 
 
 ## Chama um amigo que está online para esta sala. Sem ninguém online (ou sem
@@ -395,12 +364,11 @@ func _show_error(message: String) -> void:
 ## desliga o link, o NFC e a câmera. Uma sala que continuasse aberta depois de o
 ## anfitrião ter saído da tela apareceria na lista pública sem ninguém dentro.
 func go_back() -> void:
-	_back_to_menu()
+	_back_to_game()
 
 
 ## Voltar daqui é desfazer a escolha "quero abrir uma sala", e não largar o jogo:
-## a tela inicial reabre a folha dele, que é a tela de onde se veio.
-func _back_to_menu() -> void:
-	Game.pending_sheet = Game.game_id
+## a página dele é a tela de onde se veio.
+func _back_to_game() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)

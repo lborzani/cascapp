@@ -15,7 +15,6 @@ extends Control
 ## limpo no papel e é desorientador na mão: a tela muda sozinha entre o toque e a
 ## resposta, e o jogador deixa de saber onde está olhando.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 
 ## Posicionar → esperar o outro → atirar → acabou.
 enum Phase { PLACING, WAITING, FIRING, OVER }
@@ -593,7 +592,7 @@ func go_back() -> void:
 
 func _exit() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta de

@@ -46,7 +46,6 @@ extends Control
 ## as quatro partidas divergiriam no primeiro deles — o oposto do que a lista de
 ## lances promete.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 ## Tamanho de uma etiqueta de cor. Fixo, e não medido: ela é posicionada à mão ao
 ## lado do tabuleiro, e um tamanho que muda com o texto faria o canto dançar.
 const TAG_SIZE := Vector2(176, 56)
@@ -774,7 +773,7 @@ func go_back() -> void:
 
 func _leave() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

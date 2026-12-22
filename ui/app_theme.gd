@@ -296,6 +296,50 @@ static func box(fill: Color, radius: int = RADIUS, border_color: Color = Color(0
 	return style
 
 
+## A faixa do topo na cor do jogo: a página dele, a sala e a espera.
+static func band(color: Color, top := SPACE_L) -> StyleBoxFlat:
+	var style := box(color, 0)
+	style.corner_radius_bottom_left = 32
+	style.corner_radius_bottom_right = 32
+	style.border_width_bottom = 6
+	style.border_color = color.darkened(0.3)
+	style.content_margin_left = SCREEN_PAD
+	style.content_margin_right = SCREEN_PAD
+	style.content_margin_top = top
+	style.content_margin_bottom = SPACE_XL
+	return style
+
+
+## O botão escuro sobre a faixa.
+static func band_button(button: Button) -> void:
+	button.add_theme_font_override("font", font(800))
+	button.add_theme_font_size_override("font_size", SIZE_BODY_S)
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color"]:
+		button.add_theme_color_override(state, TEXT)
+	var dark := box(BACKGROUND, RADIUS)
+	dark.content_margin_left = 8
+	dark.content_margin_right = 8
+	for state: String in ["normal", "hover", "pressed"]:
+		button.add_theme_stylebox_override(state, dark)
+
+
+## O voltar da faixa: a seta desenhada, e não o caractere "<" — a mesma forma do
+## voltar das partidas.
+static func band_back(button: Button) -> void:
+	band_button(button)
+	button.text = ""
+	button.custom_minimum_size = Vector2(44, 44)
+	button.draw.connect(func() -> void:
+		var center := button.size * 0.5
+		var reach := 7.0
+		button.draw_polyline(PackedVector2Array([
+			center + Vector2(reach * 0.6, -reach),
+			center + Vector2(-reach * 0.6, 0.0),
+			center + Vector2(reach * 0.6, reach),
+		]), TEXT, 3.0, true)
+	)
+
+
 ## Caixa com contorno fino, para o que é secundário sobre a noite. Mesmas margens
 ## de conteúdo de `box()` — trocar um pelo outro num botão não mexe no tamanho.
 static func framed(fill: Color, border: Color, radius := RADIUS) -> StyleBoxFlat:

@@ -27,7 +27,7 @@ func _ready() -> void:
 	await _probe_favorite()
 	await _probe_tile_star()
 	await _probe_rejoin_offer()
-	await _probe_game_sheet()
+	await _probe_game_page()
 	await _probe_formats()
 	await _probe_room_list()
 	await _probe_host()
@@ -235,9 +235,27 @@ func _click(at: Vector2) -> InputEventMouseButton:
 	return event
 
 
-## A primeira tela responde uma pergunta só: qual jogo. Tocar numa linha escolhe o
-## jogo e sobe a folha dele — antes a linha levava a uma tela de modos, e a folha
-## juntou as duas.
+## Faz `action` trocar de cena de verdade e devolve a tela a que se chegou. Uma cena
+## de mentira fica no lugar da atual: a troca apagaria este teste.
+func _follow(action: Callable) -> Node:
+	var stub := Control.new()
+	get_tree().root.add_child(stub)
+	get_tree().current_scene = stub
+	action.call()
+	await get_tree().scene_changed
+	await get_tree().process_frame
+	return get_tree().current_scene
+
+
+## Tira a tela a que `_follow` chegou e devolve o lugar ao teste.
+func _leave_scene(screen: Node) -> void:
+	screen.free()
+	get_tree().current_scene = self
+	await get_tree().process_frame
+
+
+## A primeira tela responde uma pergunta só: qual jogo. Tocar num bloco abre a
+## página dele.
 func _probe_game_picker() -> void:
 	print("escolha do jogo")
 	Game.reset_to_menu()
@@ -274,13 +292,13 @@ func _probe_game_picker() -> void:
 			"com a conta par, a grade não tem destaque"
 		)
 
-	# A estrela é um segundo alvo dentro do bloco: guarda o jogo sem abrir a folha e
+	# A estrela é um segundo alvo dentro do bloco: guarda o jogo sem abrir a página e
 	# sem refazer a grade debaixo do dedo que acabou de tocar.
 	tiles[1].favorite_toggled.emit()
 	_check(tiles[1].favorite, "tocar na estrela acende o favorito")
 	_check(Prefs.is_favorite(Game.CHECKERS), "e grava no disco, não na sessão")
 	_check(_tiles(list)[1] == tiles[1], "sem refazer a grade no mesmo toque")
-	_check(not menu._sheet_open(), "e sem abrir a folha")
+	_check(not menu._leaving, "e sem abrir o jogo")
 
 	# A ordem nova vale na próxima vez que a tela é montada.
 	menu._fill_games()
@@ -291,30 +309,45 @@ func _probe_game_picker() -> void:
 	menu._fill_games()
 	await get_tree().process_frame
 
-	# Tocar no bloco abre a folha por cima, em vez de trocar de tela — e o gesto de
-	# voltar fecha a folha antes de pensar em sair do app.
+	# Tocar no bloco abre a página do jogo, e voltar dela é voltar à coleção.
 	var second: GameTile = _tiles(list)[1]
-	second.pressed.emit()
-	await get_tree().process_frame
-	_equals(Game.game_id, Game.CHECKERS, "tocar no bloco escolhe o jogo")
-	_check(menu._sheet_open(), "e abre a folha dele")
-	menu.go_back()
-	_check(not menu._sheet_open(), "o gesto de voltar fecha a folha, e não o app")
-
+	var page := await _follow(second.pressed.emit)
+	_equals(page.scene_file_path, Nav.GAME_SCENE, "tocar no bloco abre a página do jogo")
+	_equals(Game.game_id, Game.CHECKERS, "do jogo escolhido")
+	_equals(page.setup.game_id, Game.CHECKERS, "com as escolhas dele")
 	menu.free()
-	await get_tree().process_frame
+	var back := await _follow(page.go_back)
+	page.free()
+	_equals(back.scene_file_path, Nav.MENU_SCENE, "o gesto de voltar leva à coleção, e não para fora do app")
+	await _leave_scene(back)
 
-	# Quem volta de uma partida ou da sala chega com a folha daquele jogo aberta: ele
-	# está escolhendo como jogar de novo, e não navegando do zero.
-	Game.pending_sheet = Game.LUDO
-	var again := MENU_SCENE.instantiate()
-	add_child(again)
+	# Sair da partida, de qualquer jogo, é escolher como jogar de novo: a página do
+	# jogo de onde se saiu.
+	for entry in Game.GAMES:
+		Game.start_hotseat(entry["id"])
+		var match_scene: Node = load(Game.match_scene()).instantiate()
+		var leave := "_exit" if match_scene.has_method(&"_exit") else ("_quit" if match_scene.has_method(&"_quit") else "_leave")
+		add_child(match_scene)
+		await get_tree().process_frame
+		var landed := await _follow(match_scene.call.bind(leave))
+		_check(
+			landed.scene_file_path == Nav.GAME_SCENE and landed.setup.game_id == entry["id"],
+			"sair da partida volta à página: %s" % entry["id"]
+		)
+		match_scene.free()
+		await _leave_scene(landed)
+
+	# E sair da sala também.
+	Game.reset_to_menu()
+	Game.game_id = Game.LUDO
+	var room: Node = load("res://scenes/pairing.tscn").instantiate()
+	add_child(room)
 	await get_tree().process_frame
-	_check(again._sheet_open(), "voltar de uma partida reabre a folha")
-	_equals(Game.game_id, Game.LUDO, "do jogo de onde se voltou")
-	_equals(Game.pending_sheet, &"", "e o pedido é consumido, para não reabrir sozinho depois")
-	again.free()
-	await get_tree().process_frame
+	var from_room := await _follow(room.go_back)
+	_equals(from_room.scene_file_path, Nav.GAME_SCENE, "sair da sala volta à página")
+	_equals(from_room.setup.game_id, Game.LUDO, "do jogo da sala")
+	room.free()
+	await _leave_scene(from_room)
 	Game.game_id = Game.CHESS
 
 
@@ -358,64 +391,62 @@ func _probe_formats() -> void:
 	Game.set_format(PoolRules.Format.KNOCKOUT, Game.POOL)
 
 
-## A folha do jogo: modo, ajustes do modo e um botão, tudo numa camada só.
+## A página do jogo: modo, ajustes do modo e um botão, tudo numa tela só.
 ##
-## Eram duas telas — a dos modos e o diálogo de ajustes por cima dela — e três
-## toques até começar. A folha responde as duas perguntas juntas, e cada seção
-## aparece só onde significa alguma coisa: uma escolha oferecida onde não vale é
-## pior que escolha nenhuma, porque o jogador mexe nela, nada acontece, e ele
-## passa a desconfiar do resto.
-##
-## Ela também não navega: avisa quem a abriu, e a tela decide. É o que deixa a
-## mesma folha servir ao cardápio de Jogos e à fileira de Online.
-func _probe_game_sheet() -> void:
-	print("folha do jogo")
+## Cada seção aparece só onde significa alguma coisa: uma escolha oferecida onde
+## não vale é pior que escolha nenhuma, porque o jogador mexe nela, nada acontece,
+## e ele passa a desconfiar do resto.
+func _probe_game_page() -> void:
+	print("página do jogo")
 	Game.reset_to_menu()
 	Game.time_control = 0
 	# O último modo é do aparelho de quem roda o teste.
 	Prefs.forget_modes()
-	var sheet := GameSheet.new()
-	add_child(sheet)
-	sheet.open(Game.CHESS)
+	Prefs.forget_rejoin()
+	Friends.pending_invite = ""
+	Game.game_id = Game.CHESS
+	var screen: Control = load(Nav.GAME_SCENE).instantiate()
+	add_child(screen)
+	var setup: GameSetup = screen.setup
+	await get_tree().process_frame
 	await get_tree().process_frame
 
-	# Depois da animação de entrada a folha está encostada embaixo. A animação
-	# escrevia `position` no painel ancorado, e ele terminava preso no topo da tela
-	# com a lista aparecendo por baixo — nenhum erro, só uma folha no lugar errado.
-	await get_tree().create_timer(GameSheet.SLIDE + 0.15).timeout
-	var panel_bottom := sheet._panel.get_global_rect().end.y
+	_equals(screen.get_node("%Title").text, Game.game_title(Game.CHESS), "a faixa diz o jogo")
+	var bottom := setup.start.get_global_rect().end.y
 	_check(
-		absf(panel_bottom - sheet.get_global_rect().end.y) < 1.0,
-		"a folha termina encostada na base da tela (%.0f de %.0f)" % [panel_bottom, sheet.get_global_rect().end.y]
+		bottom <= screen.get_global_rect().end.y and bottom > screen.get_global_rect().end.y - 60.0,
+		"o botão de começar fica à vista no rodapé (%.0f de %.0f)" % [bottom, screen.get_global_rect().end.y]
 	)
-	_check(sheet._panel.get_global_rect().position.y > 1.0, "e não no topo")
+	Prefs.forget_favorites()
+	screen.get_node("%StarButton").pressed.emit()
+	_check(Prefs.is_favorite(Game.CHESS), "a estrela da faixa guarda o favorito")
+	Prefs.forget_favorites()
 
-	var modes := GameSheet.modes_for(Game.CHESS)
+	var modes := GameSetup.modes_for(Game.CHESS)
 	_check(not modes.is_empty(), "o xadrez tem modo para oferecer")
 	_equals(modes[0], Game.Mode.SOLO, "contra o bot vem primeiro: é o que começa na hora")
 	_equals(
 		modes[modes.size() - 1], Game.Mode.ONLINE if Net.relay_available() else Game.Mode.HOTSEAT,
 		"e a sala por último, quando existe"
 	)
-	_equals(sheet._mode_box.get_child_count(), modes.size(), "um cartão por modo disponível")
-	_check((sheet._mode_box.get_child(0) as ModeCard).chosen, "com o primeiro marcado")
-	_equals(sheet.mode, modes[0], "e a folha abre no primeiro")
+	_equals(setup._mode_box.get_child_count(), modes.size(), "um cartão por modo disponível")
+	_check((setup._mode_box.get_child(0) as ModeCard).chosen, "com o primeiro marcado")
+	_equals(setup.mode, modes[0], "e a página abre no primeiro")
 
-	# Jogou num modo, a folha deste jogo volta nele — e a de outro jogo, não.
-	sheet.select_mode(Game.Mode.HOTSEAT)
-	sheet._start.pressed.emit()
-	sheet.close()
-	sheet.open(Game.CHESS)
-	_equals(sheet.mode, Game.Mode.HOTSEAT, "a folha reabre no último modo do jogo")
-	sheet.close()
-	sheet.open(Game.CHECKERS)
-	_equals(sheet.mode, GameSheet.modes_for(Game.CHECKERS)[0], "e o outro jogo não herda a escolha")
-	sheet.close()
+	# Jogou num modo, a página deste jogo volta nele — e a de outro jogo, não.
+	# `_leaving`: o botão guarda o modo sem sair desta tela.
+	screen._leaving = true
+	setup.select_mode(Game.Mode.HOTSEAT)
+	setup.start.pressed.emit()
+	setup.setup(Game.CHESS)
+	_equals(setup.mode, Game.Mode.HOTSEAT, "a página reabre no último modo do jogo")
+	setup.setup(Game.CHECKERS)
+	_equals(setup.mode, GameSetup.modes_for(Game.CHECKERS)[0], "e o outro jogo não herda a escolha")
 	Prefs.forget_modes()
-	sheet.open(Game.CHESS)
-	var rhythms := sheet._clock.find_children("*", "Button", true, false)
+	setup.setup(Game.CHESS)
+	var rhythms := setup._clock.find_children("*", "Button", true, false)
 	_equals(rhythms.size(), Game.TIME_CONTROLS.size(), "um botão por ritmo")
-	_equals(sheet._clock.get_child_count(), 2, "cinco ritmos em duas linhas cheias")
+	_equals(setup._clock.get_child_count(), 2, "cinco ritmos em duas linhas cheias")
 
 	rhythms[1].pressed.emit()
 	_equals(Game.time_control, 1, "escolher o ritmo grava a escolha")
@@ -425,88 +456,109 @@ func _probe_game_sheet() -> void:
 
 	# Damas não tem relógio: a seção inteira sai, e a escolha continua gravada em
 	# `Game` — ela mora lá, não na tela.
-	sheet.open(Game.CHECKERS)
+	setup.setup(Game.CHECKERS)
 	await get_tree().process_frame
-	_check(not sheet._section("clock").visible, "damas esconde a escolha de ritmo")
+	_check(not setup._section("clock").visible, "damas esconde a escolha de ritmo")
 	_equals(Game.has_clock(), false, "e damas nunca tem relógio")
-	sheet.open(Game.CHESS)
+	setup.setup(Game.CHESS)
 	await get_tree().process_frame
-	_check(sheet._section("clock").visible, "e a escolha volta no xadrez")
+	_check(setup._section("clock").visible, "e a escolha volta no xadrez")
 
 	# O formato serve três jogos com a mesma seção: rodadas, regra da sinuca e a
 	# regra da casa do Uno.
-	sheet.open(Game.UNO)
+	setup.setup(Game.UNO)
 	await get_tree().process_frame
-	_check(sheet._section("format").visible, "o Uno pergunta o formato")
-	_check(sheet._section("players").visible, "e o tamanho da mesa")
-	_equals(sheet._players.get_child_count(), 5, "de 2 a 6 jogadores")
+	_check(setup._section("format").visible, "o Uno pergunta o formato")
+	_check(setup._section("players").visible, "e o tamanho da mesa")
+	_equals(setup._players.get_child_count(), 5, "de 2 a 6 jogadores")
 
 	# Contra o bot o painel troca de seções: nível e cor entram, "quem pode
 	# entrar" sai.
-	sheet.open(Game.CHESS, Game.Mode.SOLO)
+	setup.setup(Game.CHESS, Game.Mode.SOLO)
 	await get_tree().process_frame
-	_equals(sheet.mode, Game.Mode.SOLO, "a folha abre no modo pedido")
-	_check(sheet._section("level").visible, "contra o bot o nível aparece")
-	_check(sheet._section("side").visible, "e a escolha de cor")
-	sheet.open(Game.KART, Game.Mode.SOLO)
+	_equals(setup.mode, Game.Mode.SOLO, "a página abre no modo pedido")
+	_check(setup._section("level").visible, "contra o bot o nível aparece")
+	_check(setup._section("side").visible, "e a escolha de cor")
+	setup.setup(Game.KART, Game.Mode.SOLO)
 	await get_tree().process_frame
-	_check(sheet._section("level").visible, "o kart tem nível")
-	_check(not sheet._section("side").visible, "e não tem cor de peça")
-	_check(sheet._section("format").visible, "e pergunta a pista")
-	_equals(sheet._formats.get_child_count(), Game.KART_TRACKS.size(), "um cartão por pista")
-	_check((sheet._formats.get_child(1) as Button).icon != null, "com miniatura")
-	sheet._formats.get_child(1).pressed.emit()
+	_check(setup._section("level").visible, "o kart tem nível")
+	_check(not setup._section("side").visible, "e não tem cor de peça")
+	_check(setup._section("format").visible, "e pergunta a pista")
+	_equals(setup._formats.get_child_count(), Game.KART_TRACKS.size(), "um cartão por pista")
+	_check((setup._formats.get_child(1) as Button).icon != null, "com miniatura")
+	setup._formats.get_child(1).pressed.emit()
 	_equals(Game.kart_track, 1, "tocar escolhe a pista")
-	sheet.open(Game.CHESS, Game.Mode.SOLO)
+	setup.setup(Game.CHESS, Game.Mode.SOLO)
 	await get_tree().process_frame
-	_check(not sheet._section("visibility").visible, "sem sala, sem quem pode entrar")
+	_check(not setup._section("visibility").visible, "sem sala, sem quem pode entrar")
 	# Xadrez: seletor de título (− título +), do iniciante ao grande mestre.
 	Game.chess_level = 0
-	sheet._build_levels()
-	_equals(sheet._title_label.text, "Iniciante", "o seletor começa no título escolhido")
-	_check(sheet._levels.get_child(0).disabled, "abaixo de iniciante não há")
+	setup._build_levels()
+	_equals(setup._title_label.text, "Iniciante", "o seletor começa no título escolhido")
+	_check(setup._levels.get_child(0).disabled, "abaixo de iniciante não há")
 	for _i in Bot.CHESS_LEVELS.size() + 2:
-		sheet._levels.get_child(2).pressed.emit()
+		setup._levels.get_child(2).pressed.emit()
 	_equals(Game.chess_level, Bot.CHESS_LEVELS.size() - 1, "subir para no último título")
-	_equals(sheet._title_label.text, "Grande Mestre", "que é grande mestre")
-	_equals(sheet._elo_label.text, "Elo 2500", "com o Elo")
-	_check(sheet._levels.get_child(2).disabled, "e acima dele não há")
+	_equals(setup._title_label.text, "Grande Mestre", "que é grande mestre")
+	_equals(setup._elo_label.text, "Elo 2500", "com o Elo")
+	_check(setup._levels.get_child(2).disabled, "e acima dele não há")
 	# A cor escolhida é a do jogador; o que fica guardado é a do bot.
-	sheet._sides.get_child(1).pressed.emit()
+	setup._sides.get_child(1).pressed.emit()
 	_equals(Game.bot_side, Board.Side.WHITE, "escolher pretas deixa as brancas com o bot")
-	sheet._sides.get_child(0).pressed.emit()
+	setup._sides.get_child(0).pressed.emit()
 	_equals(Game.bot_side, Board.Side.BLACK, "e vice-versa")
-	_check(sheet._start.text.begins_with("Jogar"), "fora de rede o botão diz jogar (obtido: '%s')" % sheet._start.text)
+	_check(setup.start.text.begins_with("Jogar"), "fora de rede o botão diz jogar (obtido: '%s')" % setup.start.text)
 
 	if Net.relay_available():
-		sheet.select_mode(Game.Mode.ONLINE)
+		setup.select_mode(Game.Mode.ONLINE)
 		await get_tree().process_frame
-		_check(sheet._section("visibility").visible, "numa sala quem pode entrar volta")
-		_check(not sheet._section("level").visible, "e o nível some")
-		_check(sheet._start.text.to_upper().contains("CRIAR"), "e o botão diz criar sala")
+		_check(setup._section("visibility").visible, "numa sala quem pode entrar volta")
+		_check(not setup._section("level").visible, "e o nível some")
+		_check(setup.start.text.to_upper().contains("CRIAR"), "e o botão diz criar sala")
 
 	var heard := [0]
-	sheet.confirmed.connect(func(_mode: int) -> void: heard[0] += 1)
-	sheet._start.pressed.emit()
-	_equals(heard[0], 1, "o botão avisa quem abriu a folha, em vez de navegar sozinho")
+	setup.confirmed.connect(func(_mode: int) -> void: heard[0] += 1)
+	setup.start.pressed.emit()
+	_equals(heard[0], 1, "o botão avisa a página, em vez de navegar sozinho")
 
-	# "Como jogar" abre por cima da folha, e o gesto de voltar fecha só a página:
-	# a folha continua aberta, com o que já estava escolhido.
-	_check(sheet._rules_link.visible, "a folha tem o botão de regras")
-	var page := sheet.open_rules()
+	# "Regras" abre por cima, e o gesto de voltar fecha só ela: a página continua
+	# aberta, com o que já estava escolhido.
+	_check(screen.get_node("%RulesButton").visible, "a página tem o botão de regras")
+	var rules: RulesPage = screen.open_rules()
 	await get_tree().process_frame
-	_equals(page.doc.title, Game.game_title(Game.CHESS), "que abre as regras do jogo da folha")
+	_equals(rules.doc.title, Game.game_title(Game.CHESS), "que abre as regras do jogo")
 	Nav.go_back()
 	await get_tree().process_frame
 	# Fecha descendo, e só sai da árvore no fim da animação.
-	_check(not page.is_open(), "o gesto de voltar fecha a página")
-	_check(sheet.is_open(), "e deixa a folha aberta")
+	_check(not rules.is_open(), "o gesto de voltar fecha as regras")
+	_equals(get_tree().current_scene, self, "e não sai da página")
 
-	sheet.close()
+	# Desligado no painel: o recado no lugar das escolhas, e nada para começar.
+	Prefs.set_games_off({})
+	Account.games_off = {"chess": "Volta hoje à noite."}
+	Account.games_changed.emit()
+	_check(not setup.start.visible, "fora do ar, não oferece começar")
+	_equals(setup._unavailable.text, "Volta hoje à noite.", "e mostra o recado")
+	Account.games_off = {}
+	Account.games_changed.emit()
+	_check(setup.start.visible, "de volta ao ar, oferece")
+	screen.free()
 	await get_tree().process_frame
-	_check(not sheet.is_open(), "fechar fecha")
-	sheet.free()
-	await get_tree().process_frame
+
+	# Quem caiu e saiu da partida encontra a volta na página daquele jogo, e só nela.
+	if Net.relay_available():
+		Prefs.remember_rejoin("VOLTA7", Game.UNO, "k-assento", int(Time.get_unix_time_from_system()))
+		for id: StringName in [Game.UNO, Game.CHESS]:
+			Game.game_id = id
+			var fallen: Control = load(Nav.GAME_SCENE).instantiate()
+			add_child(fallen)
+			await get_tree().process_frame
+			_equals(_resume_cards(fallen).size(), 1 if id == Game.UNO else 0, "cartão de voltar na página: %s" % id)
+			fallen.free()
+		Prefs.forget_rejoin()
+
+	Prefs.forget_modes()
+	Game.game_id = Game.CHESS
 	Game.time_control = 0
 
 

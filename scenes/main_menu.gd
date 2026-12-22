@@ -6,8 +6,8 @@ extends Control
 ##
 ## O cabeçalho com o logo e o nome de quem está jogando, o cartão de voltar para a
 ## partida guardada (quando há uma), a grade de jogos e as abas na base. Escolher
-## um jogo não troca de tela: sobe a **folha do jogo** por cima desta, com o modo
-## e os ajustes.
+## um jogo abre a **página dele** (`scenes/game_page.tscn`), com o modo e os
+## ajustes.
 ##
 ## ## Grade de blocos na cor do jogo
 ##
@@ -20,7 +20,7 @@ extends Control
 ##
 ## ## Para onde esta tela leva
 ##
-## Para a folha do jogo, para as outras duas abas, e para a partida guardada. Ela
+## Para a página do jogo, para as outras duas abas, e para a partida guardada. Ela
 ## é a raiz: o gesto de voltar fecha as camadas que estiverem abertas e, sem
 ## nenhuma, sai do app — é o que o Android promete quando não sobrou tela.
 ##
@@ -38,7 +38,6 @@ const CHAT_WAIT_SECONDS := 10.0
 const FEATURED_HEIGHT := 116.0
 
 var _leaving := false
-var _sheet: GameSheet = null
 ## A tela de versão nova obrigatória, enquanto está na tela.
 var _gate: UpdateGate = null
 ## Os presentes que o menu já avisou nesta sessão (ver `_show_gifts`).
@@ -89,11 +88,6 @@ func _ready() -> void:
 		%Tabs.disabled = [AppTabs.ONLINE] as Array[StringName]
 	%Tabs.picked.connect(_go_tab)
 
-	_sheet = GameSheet.new()
-	add_child(_sheet)
-	_sheet.confirmed.connect(_launch)
-	_sheet.closed.connect(func() -> void: Friends.pending_invite = "")
-
 	_fill_games()
 	Account.games_changed.connect(_fill_games)
 	_offer_rejoin()
@@ -112,13 +106,6 @@ func _ready() -> void:
 			_nudge_protect()
 	)
 	_nudge_protect()
-
-	# A folha volta aberta para quem chegou aqui saindo de uma partida ou da sala:
-	# quem voltou está escolhendo como jogar de novo, e não navegando do zero.
-	var pending: StringName = Game.pending_sheet
-	Game.pending_sheet = &""
-	if not pending.is_empty():
-		_sheet.open(pending)
 
 
 # --- catálogo -----------------------------------------------------------------
@@ -187,7 +174,7 @@ func _tile(id: StringName) -> GameTile:
 	tile.favorite = Prefs.is_favorite(id)
 	tile.maintenance = Game.is_off(id)
 	tile.unavailable = not tile.maintenance and not Game.playable(id)
-	tile.pressed.connect(_open_sheet.bind(id))
+	tile.pressed.connect(_open_game.bind(id))
 	tile.favorite_toggled.connect(_toggle_favorite.bind(id, tile))
 	return tile
 
@@ -213,30 +200,16 @@ func _toggle_favorite(id: StringName, tile: GameTile) -> void:
 	Sound.play(Sound.Cue.TAP)
 
 
-# --- folha do jogo ------------------------------------------------------------
+# --- página do jogo -----------------------------------------------------------
 
 
-func _open_sheet(id: StringName) -> void:
-	if _leaving:
-		return
-	Sound.play(Sound.Cue.TAP)
-	_sheet.open(id)
-	# O jogo pode ter saído do ar com o app aberto nesta tela. A folha não espera:
-	# se a resposta mudar alguma coisa, ela se refaz.
-	Account.fetch_games()
-
-
-func _launch(mode: int) -> void:
+func _open_game(id: StringName) -> void:
 	if _leaving:
 		return
 	_leaving = true
-	if mode != Game.Mode.ONLINE:
-		Friends.pending_invite = ""
-	GameSheet.launch(get_tree(), mode)
-
-
-func _sheet_open() -> bool:
-	return _sheet != null and _sheet.is_open()
+	Sound.play(Sound.Cue.TAP)
+	Game.game_id = id
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 # --- navegação ----------------------------------------------------------------
@@ -259,8 +232,8 @@ func _go_tab(route: StringName) -> void:
 ## anterior. Fechar é a resposta certa — é o que o Android promete quando não
 ## sobrou tela — e é a única tela do app onde ela é certa.
 ##
-## Antes disso, as camadas: com a folha do jogo aberta o gesto fecha **ela**, e com
-## as boas-vindas abertas, elas.
+## Antes disso, as camadas: com a gaveta ou as boas-vindas abertas, o gesto fecha
+## elas.
 func go_back() -> void:
 	# A versão nova obrigatória não tem "voltar": a única saída é fechar o app.
 	if _gate != null:
@@ -282,9 +255,6 @@ func go_back() -> void:
 		return
 	if is_instance_valid(_missions):
 		_missions.close()
-		return
-	if _sheet_open():
-		_sheet.close()
 		return
 	var welcome := _welcome()
 	if welcome != null:
@@ -381,12 +351,12 @@ func _watch_friend(code: String) -> void:
 	get_tree().change_scene_to_file(JOIN_SCENE)
 
 
-## A folha do jogo já em Online, para escolher o ritmo; o convite sai quando a
-## sala abrir (`scenes/pairing.gd`). Fechar a folha desiste do convite.
+## A página do jogo já em Online, para escolher o ritmo; o convite sai quando a
+## sala abrir (`scenes/pairing.gd`). Voltar da página desiste do convite.
 func _invite_friend(friend_id: String, game: StringName) -> void:
 	Friends.pending_invite = friend_id
 	Game.listed_room = false
-	_sheet.open(game, Game.Mode.ONLINE)
+	_open_game(game)
 
 
 func _welcome() -> WelcomePanel:
@@ -419,20 +389,10 @@ func _open_settings() -> void:
 ## jogadores estão numa mesa com uma máquina no lugar de quem caiu. O catálogo
 ## continua abaixo para quem prefere começar outra.
 func _offer_rejoin() -> void:
-	if not Net.relay_available():
+	var card := ResumeCard.pending()
+	if card == null:
 		return
-	var pending := Prefs.pending_rejoin(int(Time.get_unix_time_from_system()))
-	if pending.is_empty():
-		return
-	var card := ResumeCard.new()
-	card.game_id = pending["game"]
-	card.code = pending["code"]
-	card.saved_at = pending["at"]
 	card.resume_pressed.connect(_rejoin)
-	card.dismissed.connect(func() -> void:
-		Prefs.forget_rejoin()
-		card.queue_free()
-	)
 	# Irmão da grade, e não filho dela: a grade é refeita quando os favoritos
 	# mudam, e o cartão sumiria junto.
 	%Content.add_child(card)
@@ -657,7 +617,7 @@ func _show_gate(offer: Dictionary, start := false) -> void:
 			_gate.queue_free()
 		_gate = UpdateGate.new()
 		_gate.offer = offer
-		# Por último, por cima da folha, das boas-vindas e do cartão de voltar.
+		# Por último, por cima das boas-vindas e do cartão de voltar.
 		add_child(_gate)
 	if start:
 		_gate.start()

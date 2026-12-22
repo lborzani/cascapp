@@ -1,7 +1,7 @@
 class_name SegmentedControl
 extends PanelContainer
 
-## Abas curtas de uma escolha só: o modo de jogo na folha do jogo, o formato na
+## Abas curtas de uma escolha só: o modo de jogo na página do jogo, o formato na
 ## página de regras.
 ##
 ## Uma fileira de botões dentro de um contorno, e só o marcado preenchido de

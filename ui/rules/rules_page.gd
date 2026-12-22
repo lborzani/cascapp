@@ -3,7 +3,7 @@ extends BottomSheet
 
 ## "Como jogar": a página inteira das regras de um jogo.
 ##
-## Abre por cima de qualquer tela — da folha do jogo, pelo link, e da partida, pela
+## Abre por cima de qualquer tela — da página do jogo, pelo botão, e da partida, pela
 ## gaveta de regras da mesa — e lê tudo de um [GameRulesDoc]. Objetivo em cima,
 ## porque é a primeira pergunta de quem nunca jogou; passos numerados, porque são
 ## uma sequência de verdade; e os avisos por último, porque só fazem sentido para

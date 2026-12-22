@@ -16,9 +16,7 @@ extends Control
 ## quem abriu: ele chama [method close].
 ##
 ## Toda folha do app passa por aqui: as missões e o convite de proteger a conta
-## usam direto; a `GameSheet` e a `RulesPage` herdam. A folha do jogo é reaberta
-## várias vezes em vez de criada a cada uso: com [member keep], fechar só esconde,
-## e [method present] mostra de novo.
+## usam direto; a `RulesPage` herda.
 
 signal closed
 
@@ -34,12 +32,6 @@ var top := 0.16
 ## Largura máxima, centrada; zero é a largura da tela. Para texto corrido, que
 ## deitado viraria uma linha que ninguém acompanha até o fim.
 var max_width := 0.0
-## Fechar esconde em vez de liberar; [method present] reabre. Começa escondida.
-var keep := false:
-	set(value):
-		keep = value
-		if keep:
-			visible = false
 ## Onde vai o conteúdo.
 var body := VBoxContainer.new()
 
@@ -90,8 +82,7 @@ func _init() -> void:
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	_place()
-	if not keep:
-		_rise()
+	_rise()
 
 
 func _notification(what: int) -> void:
@@ -104,38 +95,20 @@ func is_open() -> bool:
 	return visible and not _closing
 
 
-## Mostra de novo a folha [member keep] fechada. Aberta, não faz nada.
-func present() -> void:
-	if is_open():
-		return
-	_closing = false
-	visible = true
-	_rise()
-
-
-## Desce, avisa [signal closed] e sai da árvore — ou só some, com [member keep].
-## Chamar de novo não faz nada.
+## Desce, avisa [signal closed] e sai da árvore. Chamar de novo não faz nada.
 func close() -> void:
 	if not is_open():
 		return
 	_closing = true
 	closed.emit()
 	if not is_inside_tree():
-		_finish()
+		queue_free()
 		return
 	_stop()
 	_motion = create_tween().set_parallel()
 	_motion.tween_property(self, "modulate:a", 0.0, SLIDE * 0.6)
 	_motion.tween_property(_slider, "position:y", TRAVEL, SLIDE * 0.6)
-	_motion.chain().tween_callback(_finish)
-
-
-func _finish() -> void:
-	if keep:
-		visible = false
-		_closing = false
-	else:
-		queue_free()
+	_motion.chain().tween_callback(queue_free)
 
 
 func _rise() -> void:

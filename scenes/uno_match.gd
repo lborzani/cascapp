@@ -33,7 +33,6 @@ extends Control
 ## Cadeira vazia vira bot, e **um aparelho só** os dirige (`Net.bot_driver`): dois
 ## escolhendo o lance do mesmo bot dariam dois lances para a mesma vez.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 ## Tamanho de uma etiqueta de assento. Fixo, e não medido: elas são posicionadas à
 ## mão sobre a mesa, e um tamanho que muda com o texto faria a mesa dançar a cada
 ## carta comprada.
@@ -1194,7 +1193,7 @@ func go_back() -> void:
 
 func _leave() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.

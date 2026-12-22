@@ -3,7 +3,6 @@ extends Control
 ## Drives one game. Both devices run the identical ruleset, so a move that
 ## arrives over the network is only accepted if it is also legal locally.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 ## Piso de espera antes de o bot jogar, mesmo que ele já tenha decidido. Sem ele
 ## o nível fácil responde antes de o próprio lance do jogador terminar de andar,
 ## e a partida vira um pingue-pongue em que ninguém vê o que aconteceu.
@@ -1983,7 +1982,7 @@ func _exit() -> void:
 	if _outcome == Ruleset.Outcome.ONGOING and _flagged < 0 and not _abandoned:
 		_report_result(Board.opponent(Game.local_side))
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Sair da cena com a busca viva derruba o processo, e é uma queda que só aparece

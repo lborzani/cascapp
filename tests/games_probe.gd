@@ -66,18 +66,20 @@ func _menu() -> void:
 	await get_tree().process_frame
 	_check(_tile(menu, Game.POOL).maintenance, "o bloco da sinuca mostra a manutenção")
 	_check(not _tile(menu, Game.CHESS).maintenance, "e o do xadrez não")
-	menu._open_sheet(Game.POOL)
-	var sheet: GameSheet = menu._sheet
-	_check(sheet.is_open(), "o toque ainda abre a folha")
-	_check(sheet._unavailable.visible and sheet._unavailable.text == NOTICE, "com o recado")
-	_check(not sheet._start.visible, "e sem botão de começar")
-	_check(not (sheet._section("format") as Control).visible, "nem escolhas de uma partida que não vai haver")
+	Game.game_id = Game.POOL
+	var page: Control = load(Nav.GAME_SCENE).instantiate()
+	add_child(page)
+	var setup: GameSetup = page.setup
+	_check(setup._unavailable.visible and setup._unavailable.text == NOTICE, "a página do jogo mostra o recado")
+	_check(not setup.start.visible, "e sem botão de começar")
+	_check(not (setup._section("format") as Control).visible, "nem escolhas de uma partida que não vai haver")
 
 	await _set_enabled("pool", true)
 	await Account.fetch_games()
-	_check(sheet._start.visible and not sheet._start.disabled, "religada, a folha aberta volta")
-	_check(not sheet._unavailable.visible and sheet._modes.size() > 0, "com os modos")
-	_check((sheet._section("format") as Control).visible, "e o formato")
+	_check(setup.start.visible and not setup.start.disabled, "religada, a página aberta volta")
+	_check(not setup._unavailable.visible and setup._modes.size() > 0, "com os modos")
+	_check((setup._section("format") as Control).visible, "e o formato")
+	page.queue_free()
 	_check(not _tile(menu, Game.POOL).maintenance, "e o bloco ganha a cor de volta")
 	menu.queue_free()
 	await get_tree().process_frame

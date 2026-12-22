@@ -73,10 +73,12 @@ enum Loop {
 const MUSIC_BUS := &"Music"
 const SFX_BUS := &"SFX"
 
-## As cenas com música: as abas do cardápio (Jogos, Online, Loja, Você). Fora
+## As cenas com música: as abas do cardápio (Jogos, Online, Loja, Você) e a
+## página do jogo. Fora
 ## delas — partida, pareamento — a música desce e pausa, e volta de onde parou.
 const MUSIC_SCENES := [
 	"res://scenes/main_menu.tscn",
+	"res://scenes/game_page.tscn",
 	"res://scenes/join.tscn",
 	"res://scenes/shop.tscn",
 	"res://scenes/settings.tscn",

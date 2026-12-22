@@ -1,14 +1,13 @@
-class_name GameSheet
-extends BottomSheet
+class_name GameSetup
+extends VBoxContainer
 
-## A folha do jogo: como jogar este jogo, numa camada só.
+## Como jogar este jogo: o modo, os ajustes do modo e o botão que termina.
 ##
-## Eram duas telas — a dos modos e o diálogo de ajustes por cima dela —, e três
-## toques entre escolher o jogo e começar. Aqui o modo é um cartão por opção no
-## topo da folha (`ModeCard`), os ajustes **daquele modo** ficam logo abaixo, e um botão termina.
+## É o miolo da página do jogo (`scenes/game_page.tscn`). O modo é um cartão por
+## opção no topo (`ModeCard`) e os ajustes **daquele modo** ficam logo abaixo.
 ##
-## A folha abre no modo em que o jogo foi jogado da última vez (`Prefs.last_mode`),
-## e na primeira vez no que começa na hora: contra o bot. Jogo repetido são dois
+## Abre no modo em que o jogo foi jogado da última vez (`Prefs.last_mode`), e na
+## primeira vez no que começa na hora: contra o bot. Jogo repetido são dois
 ## toques — o bloco e o botão.
 ##
 ## Cada seção aparece só onde significa alguma coisa: damas não pergunta ritmo,
@@ -16,22 +15,19 @@ extends BottomSheet
 ## quantos são. Uma escolha oferecida onde ela não vale é pior que escolha
 ## nenhuma — o jogador mexe nela, nada acontece, e passa a desconfiar do resto.
 ##
-## **A folha não navega.** Ela avisa `confirmed(mode)` e quem a abriu decide; o
-## caminho de verdade está em [method launch], que é o mesmo para as duas telas
-## que a mostram — o cardápio de Jogos e a fileira de Online.
+## **Não navega.** Avisa `confirmed(mode)`, e o caminho de verdade está em
+## [method launch].
 
 signal confirmed(mode: int)
 
-const ICON := 60.0
 const PAIRING_SCENE := "res://scenes/pairing.tscn"
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 
 var mode := Game.Mode.HOTSEAT
 var game_id: StringName = &""
+## O botão de começar. Fora da coluna: a página o põe no rodapé, à vista por mais
+## que os ajustes rolem.
+var start: Button = null
 
-var _title: Label = null
-var _meta: Label = null
-var _icon: Control = null
 ## Um cartão por modo, na ordem de `_modes`.
 var _mode_box: VBoxContainer = null
 var _modes: Array[int] = []
@@ -45,12 +41,10 @@ var _elo_label: Label = null
 var _sides: HBoxContainer = null
 var _opponent: HBoxContainer = null
 var _visibility: HBoxContainer = null
-var _start: Button = null
 var _unavailable: Label = null
-var _rules_link: Button = null
 
 
-## Os modos que este jogo oferece **neste build**, na ordem da folha. Duas
+## Os modos que este jogo oferece **neste build**, na ordem da página. Duas
 ## perguntas separadas: o catálogo aceita o modo, e o aparelho consegue executá-lo
 ## (uma sala precisa de servidor).
 static func modes_for(id: StringName) -> Array[int]:
@@ -65,7 +59,7 @@ static func modes_for(id: StringName) -> Array[int]:
 	return available
 
 
-## O caminho depois do "Começar", igual para toda tela que mostra a folha.
+## O caminho depois do botão.
 static func launch(tree: SceneTree, chosen_mode: int) -> void:
 	if chosen_mode == Game.Mode.ONLINE:
 		Game.mode = Game.Mode.ONLINE
@@ -81,118 +75,57 @@ static func launch(tree: SceneTree, chosen_mode: int) -> void:
 	tree.change_scene_to_file(Game.match_scene())
 
 
-## Reaberta a cada jogo, e não criada: fechar só esconde ([member keep]). A
-## altura é a do conteúdo, que muda com o modo escolhido.
 func _init() -> void:
-	# O `_init` da `BottomSheet` monta a folha; o de quem herda não o chama sozinho.
-	super()
-	keep = true
-	top = -1.0
-	body.add_child(_build_body())
-
-
-func _ready() -> void:
-	super()
-	# O jogo saiu do ar, ou voltou, com a folha dele na tela.
-	Account.games_changed.connect(func() -> void:
-		if is_open():
-			open(game_id, mode)
-	)
-
-
-func _build_body() -> VBoxContainer:
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", AppTheme.SPACE_M)
-
-	var grab := ColorRect.new()
-	grab.color = Color(AppTheme.TEXT_DIM, 0.45)
-	grab.custom_minimum_size = Vector2(40, 4)
-	grab.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	column.add_child(grab)
-
-	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", AppTheme.SPACE_M)
-	column.add_child(header)
-	# O ladrilho na cor do jogo, com o mesmo ícone do bloco que abriu a folha.
-	_icon = Control.new()
-	_icon.custom_minimum_size = Vector2(ICON, ICON + AppTheme.PLATE_EDGE)
-	_icon.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_icon.draw.connect(_draw_icon)
-	header.add_child(_icon)
-	var words := VBoxContainer.new()
-	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	words.add_theme_constant_override("separation", 0)
-	header.add_child(words)
-	_title = Label.new()
-	_title.theme_type_variation = &"Title"
-	words.add_child(_title)
-	_meta = Label.new()
-	_meta.theme_type_variation = &"Hint"
-	words.add_child(_meta)
-
-	# "Como jogar" no cabeçalho, ao lado do nome: é a pergunta de quem abriu a
-	# folha de um jogo que não conhece, e ela vem antes de escolher o modo.
-	_rules_link = Button.new()
-	_rules_link.text = "Regras"
-	_rules_link.theme_type_variation = &"GhostButton"
-	_rules_link.focus_mode = Control.FOCUS_NONE
-	_rules_link.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	_rules_link.add_theme_font_override("font", AppTheme.font(800))
-	_rules_link.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
-	_rules_link.pressed.connect(open_rules)
-	header.add_child(_rules_link)
+	add_theme_constant_override("separation", AppTheme.SPACE_M)
 
 	_mode_box = VBoxContainer.new()
 	_mode_box.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_mode_box)
+	add_child(_mode_box)
 
 	_players = HBoxContainer.new()
 	_players.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("players", "Jogadores", _players))
+	add_child(_wrap("players", "Jogadores", _players))
 
 	_clock = VBoxContainer.new()
 	_clock.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("clock", "Ritmo", _clock))
+	add_child(_wrap("clock", "Ritmo", _clock))
 
 	_formats = GridContainer.new()
 	_formats.columns = 2
 	_formats.add_theme_constant_override("h_separation", AppTheme.SPACE_S)
 	_formats.add_theme_constant_override("v_separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("format", "Formato", _formats))
+	add_child(_wrap("format", "Formato", _formats))
 
 	_opponent = HBoxContainer.new()
 	_opponent.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("opponent", "Do outro lado", _opponent))
+	add_child(_wrap("opponent", "Do outro lado", _opponent))
 
 	_levels = HBoxContainer.new()
 	_levels.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("level", "Nível do bot", _levels))
+	add_child(_wrap("level", "Nível do bot", _levels))
 
 	_sides = HBoxContainer.new()
 	_sides.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("side", "Você joga de", _sides))
+	add_child(_wrap("side", "Você joga de", _sides))
 
 	_visibility = HBoxContainer.new()
 	_visibility.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	column.add_child(_wrap("visibility", "Quem pode entrar", _visibility))
+	add_child(_wrap("visibility", "Quem pode entrar", _visibility))
 
 	_unavailable = Label.new()
 	_unavailable.theme_type_variation = &"Hint"
 	_unavailable.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_unavailable.visible = false
-	column.add_child(_unavailable)
+	add_child(_unavailable)
 
-	_start = Button.new()
-	_start.theme_type_variation = &"PrimaryButton"
-	_start.custom_minimum_size.y = 60
-	_start.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
-	_start.pressed.connect(func() -> void:
+	start = Button.new()
+	start.theme_type_variation = &"PrimaryButton"
+	start.custom_minimum_size.y = 60
+	start.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
+	start.pressed.connect(func() -> void:
 		Prefs.remember_mode(game_id, mode)
 		confirmed.emit(mode)
 	)
-	column.add_child(_start)
-	return column
 
 
 ## Legenda mais grupo, guardados juntos: esconder a escolha sem esconder o rótulo
@@ -213,20 +146,10 @@ func _section(key: String) -> Control:
 	return _sections.get(key) as Control
 
 
-## Abre "Como jogar" por cima da folha — na tela que a mostra, e não dentro dela:
-## a página fecha sozinha e a folha continua lá, com o que já estava escolhido.
-func open_rules() -> RulesPage:
-	var host: Node = get_parent() if get_parent() != null else self
-	return RulesPage.open(host, game_id)
-
-
-func open(id: StringName, preferred_mode := -1) -> void:
+## Mostra as escolhas de `id`. Chamar de novo troca de jogo ou refaz as mesmas.
+func setup(id: StringName, preferred_mode := -1) -> void:
 	game_id = id
 	Game.game_id = id
-	_title.text = Game.game_title(id)
-	_meta.text = _meta_text(id)
-	_icon.queue_redraw()
-	_rules_link.visible = GameRulesDoc.load_for(id) != null
 	_modes = modes_for(id)
 
 	_clear(_mode_box)
@@ -245,7 +168,7 @@ func open(id: StringName, preferred_mode := -1) -> void:
 	_unavailable.text = (
 		Game.off_notice(id) if Game.is_off(id) else "Este jogo não tem nenhum modo disponível neste build."
 	)
-	_start.disabled = _modes.is_empty()
+	start.disabled = _modes.is_empty()
 
 	_build_players()
 	_build_clock()
@@ -265,8 +188,6 @@ func open(id: StringName, preferred_mode := -1) -> void:
 	elif not _modes.is_empty():
 		wanted = _modes[0]
 	select_mode(wanted)
-
-	present()
 
 
 func select_mode(chosen: int) -> void:
@@ -290,11 +211,11 @@ func select_mode(chosen: int) -> void:
 	_section("side").visible = tunable and Game.entry_of(game_id).get("coin_toss", false)
 	_section("visibility").visible = online
 	# O botão diz o que vai acontecer, com as palavras do cartão escolhido.
-	_start.visible = not Game.is_off(game_id)
-	if not _start.visible:
+	start.visible = not Game.is_off(game_id)
+	if not start.visible:
 		for section: Control in _sections.values():
 			section.visible = false
-	_start.text = "Criar sala" if online else ("Jogar contra o bot" if solo else ("Treinar" if training else "Jogar aqui"))
+	start.text = "Criar sala" if online else ("Jogar contra o bot" if solo else ("Treinar" if training else "Jogar aqui"))
 
 
 ## O selo, a cor dele, o nome e a linha de um modo: [selo, cor, título, detalhe].
@@ -320,11 +241,8 @@ func _mode_words(candidate: int, id: StringName) -> Array:
 			]
 
 
-func _draw_icon() -> void:
-	GameTile.draw_badge(_icon, game_id, Rect2(0.0, 0.0, ICON, ICON))
-
-
-func _meta_text(id: StringName) -> String:
+## "2 jogadores · tabuleiro", para o cabeçalho da página.
+static func meta_text(id: StringName) -> String:
 	if Game.is_off(id):
 		return "Em manutenção"
 	var span := Game.players_range(id)

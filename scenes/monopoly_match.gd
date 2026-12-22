@@ -57,7 +57,6 @@ extends Control
 ## não aparece em lugar nenhum durante a partida — a coluna da esquerda mostra o
 ## caixa, que é outra coisa.
 
-const MENU_SCENE := "res://scenes/main_menu.tscn"
 
 ## Altura da faixa dos jogadores, embaixo de ponta a ponta. Era uma coluna à esquerda de 168 de largura, a tela inteira
 ## de altura: um quarto da tela para seis números. Deitada, a tela sobra em largura
@@ -1612,7 +1611,7 @@ func go_back() -> void:
 
 func _leave() -> void:
 	Game.reset_to_menu()
-	get_tree().change_scene_to_file(MENU_SCENE)
+	get_tree().change_scene_to_file(Nav.GAME_SCENE)
 
 
 ## Onde a reação do chat de `seat` aparece (ver `ChatButton`): o cartão dele no
