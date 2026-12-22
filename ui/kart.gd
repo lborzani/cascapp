@@ -261,6 +261,9 @@ func _process(delta: float) -> void:
 	# O kart inclina com o chão e escorrega de lado no drift (o corpo aponta
 	# para dentro da curva; a conta já anda com o rumo menos o escorregão).
 	var up := _remote_up if remote else (get_floor_normal() if is_on_floor() else Vector3.UP)
+	# Subindo em outro kart, o motor diz "no chão" e devolve uma normal zerada.
+	if up.is_zero_approx():
+		up = Vector3.UP
 	var local_up := (global_basis.inverse() * up).normalized()
 	var tilt := Quaternion(Vector3.UP, local_up)
 	var target := Basis(tilt * Quaternion(Vector3.UP, physics.slip * 0.6))

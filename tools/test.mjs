@@ -83,6 +83,8 @@ const REDE = [
   // Três corridas abertas de verdade: com o canal UDP fora do ar e com ele no ar.
   { name: 'kart_net_smoke', tscn: true },
   { name: 'kart_net_smoke', as: 'kart_net_smoke_udp', tscn: true, needs: 'udp' },
+  { name: 'kart_net_smoke', as: 'kart_net_volta', tscn: true, args: ['--', 'volta'] },
+  { name: 'kart_net_smoke', as: 'kart_net_volta_udp', tscn: true, needs: 'udp', args: ['--', 'volta'] },
   { name: 'friends_smoke', tscn: true, needs: 'friends' },
   ...PARTIDAS,
 ];

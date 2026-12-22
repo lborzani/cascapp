@@ -14,6 +14,11 @@ extends Node3D
 ## de chegada é o de quem calcula o kart. A contagem começa quando todos carregaram a
 ## pista, e a pergunta de sair não para ninguém.
 ##
+## Quem cai vira bot de onde estava: o kart passa a quem dirige os bots, que segue da
+## última pose. Quem volta (ou senta na cadeira de um bot) diz que carregou, recebe a
+## corrida inteira de quem ficou ([method _send_go]) e só então pega o kart de volta; até a
+## primeira pose dele chegar, quem o dirigia continua. Ver [member _holders].
+##
 ## A pista vem do Blender (`art/kart/build_tracks.py`): o `.glb` com o asfalto, a
 ## mureta e o cenário, e o `.json` com a linha central e as cores do céu.
 
@@ -44,6 +49,12 @@ const GO_SHOWN := 0.8
 const WAIT_LIMIT := 10000
 const LOADED_EVERY := 30
 const RESULT_WAIT := 0.7
+## A largada enquanto se espera a sala. Não basta ser negativa: o relógio conta desde que o
+## app abriu, e quem o reabre no meio da corrida entra numa que largou antes disso.
+const WAITING := -(1 << 40)
+## A próxima corrida espera todas as pessoas chegarem, mas não mais que isto depois de
+## quem a começa (s).
+const AGAIN_WAIT := 30.0
 
 ## Para as provas, antes de entrar na árvore: quantos correm, se o kart do
 ## jogador também é da máquina, o nível (-1 é o escolhido, `Game.bot_level`) e
@@ -79,18 +90,28 @@ var _held := false
 var _result_rows: GridContainer = null
 var _leave: LeaveButton = null
 var _net: KartNet = null
-## O número da corrida nesta sala, e os ticks desde que a cena abriu.
+## O número da corrida nesta sala, e os ticks da cena. Em rede eles partem do relógio do
+## aparelho: quem fecha o app e volta não repete carimbo, que o canal joga fora.
 var _number := 1
 var _tick := 0
-## Quando a cena abriu e quando a corrida larga, no relógio do aparelho (ms); -1 é
-## esperando a sala.
+## Quando a cena abriu e quando a corrida larga, no relógio do aparelho (ms).
 var _opened := 0
-var _start_at := -1
-## Quem já carregou a pista, e de quem veio a última pose de cada kart.
+var _start_at := WAITING
+## Quem já carregou a pista.
 var _loaded := {}
-var _owners := {}
+## Quem calcula cada kart agora. Em geral é [method _rightful]; na volta de alguém, quem o
+## dirigia fica até a primeira pose de quem voltou.
+var _holders: Array = []
+## Este aparelho caiu, e ainda não sabe como a corrida ficou sem ele.
+var _resync := false
+## A rede não volta mais: o resto da corrida é só daqui.
+var _alone := false
+## O visual que cada kart veste.
+var _dressed := {}
 ## Quantos já tinham chegado quando a tabela do fim foi escrita.
 var _ranked := 0
+var _again_button: Button = null
+var _banner: Banner = null
 
 
 func _ready() -> void:
@@ -135,7 +156,18 @@ func _enter_room() -> void:
 	level = Game.kart_level_of(link.option)
 	race_seed = Game.kart_seed_of(link.option)
 	_opened = Time.get_ticks_msec()
+	_tick = int(Time.get_unix_time_from_system()) * 60 & 0x7FFFFF
 	link.live_received.connect(_on_live)
+	link.link_lost.connect(_on_link_lost)
+	link.link_restored.connect(_on_link_restored)
+	link.opponent_left.connect(_on_link_over)
+	link.seat_left.connect(func(seat: int) -> void:
+		_banner.show_message("%s saiu. Um bot dirige até a volta." % _person(seat), Banner.Kind.ALERT))
+	link.seat_returned.connect(func(seat: int) -> void:
+		if seat != player:
+			_banner.show_message("%s assumiu o kart do bot." % _person(seat), Banner.Kind.INFO))
+	# O nome e o visual de quem senta no meio chegam depois da cadeira.
+	link.names_changed.connect(_dress_people)
 	link.open_live()
 
 
@@ -146,9 +178,11 @@ func start_race() -> void:
 	race = KartRace.new(curve.get_baked_length(), racers)
 	bots.clear()
 	_net = KartNet.new(racers)
-	_owners.clear()
 	_ranked = 0
-	_start_at = -1
+	_start_at = WAITING
+	_resync = false
+	if link != null:
+		_holders = range(racers).map(_rightful)
 	var grid := _grid_order()
 	for i in racers:
 		var seed_value := race_seed * 31 + i
@@ -156,8 +190,8 @@ func start_race() -> void:
 		var spot := _grid(grid.find(i))
 		karts[i].place(spot[0], spot[1])
 		_drive(karts[i], 0.0, false, false, false)
-		var look := _look_of(i, seed_value)
-		karts[i].dress(look, COLORS[i + RACERS - racers])
+		_dressed[i] = _look_of(i, seed_value)
+		karts[i].dress(_dressed[i], COLORS[i + RACERS - racers])
 		if i != player:
 			karts[i].pilot_shadow(false)
 	_count = COUNTDOWN
@@ -190,9 +224,16 @@ func _look_of(i: int, seed_value: int) -> Dictionary:
 	return Game.seat_look(Game.local_seat) if link == null and i == player else Cosmetics.random_look(seed_value)
 
 
+## Quem deve calcular o kart `i`: a pessoa da cadeira ou, na de um bot, quem os dirige.
+func _rightful(i: int) -> int:
+	if _alone:
+		return player
+	return link.bot_driver() if link.bot_seats.has(i) else i
+
+
 ## Este aparelho calcula o kart `i`.
 func _mine(i: int) -> bool:
-	return link == null or i == link.local_seat or (link.bot_seats.has(i) and link.drives_bots())
+	return link == null or _holders[i] == player
 
 
 # --- a rede ---------------------------------------------------------------------
@@ -202,51 +243,146 @@ func _mine(i: int) -> bool:
 func _wait_start() -> void:
 	hud.show_count("Esperando os outros…")
 	if _tick % LOADED_EVERY == 1:
-		link.send_live(KartNet.LOADED, Time.get_ticks_msec(), PackedByteArray(), true)
-	if not link.drives_bots():
+		_say_loaded()
+	if not link.drives_bots() and not _alone:
 		return
 	var all := range(racers).all(func(i: int) -> bool: return _mine(i) or link.bot_seats.has(i) or _loaded.has(i))
 	if all or Time.get_ticks_msec() - _opened > WAIT_LIMIT:
-		_start_at = Time.get_ticks_msec() + int(COUNTDOWN * 1000.0)
+		_start(0)
+
+
+func _say_loaded() -> void:
+	link.send_live(KartNet.LOADED, _tick, PackedByteArray([1]), true)
+
+
+## O kart `i` passa a `seat`. O que chegou do anterior vinha com outro relógio.
+func _hand(i: int, seat: int) -> void:
+	if _holders[i] != seat:
+		_holders[i] = seat
+		_net.forget(i)
+
+
+## A largada, daqui a uma contagem menos o tempo que já passou dela (ms).
+func _start(elapsed: int) -> void:
+	_start_at = Time.get_ticks_msec() - elapsed + int(COUNTDOWN * 1000.0)
+	_count = _left()
+	if _count <= 0.0:
+		hud.show_count("")
+	# Cada corrida da sala é uma partida, com o seu prêmio. Quem volta para a mesma não
+	# começa outra: o começo guardado no aparelho já é o dela.
+	if Game.match_started_at < int(Time.get_unix_time_from_system()) - elapsed / 1000 - 2:
+		Game.restart_match()
+	if elapsed == 0:
 		_send_go()
 
 
-## A largada, com o tempo que já passou dela: quem carregou depois entra no meio.
+## Conta a corrida inteira: qual é, há quanto tempo a contagem começou e onde está cada
+## kart. É a largada para quem espera por ela, e o que põe em dia quem voltou.
 func _send_go() -> void:
 	var elapsed := Time.get_ticks_msec() - _start_at + int(COUNTDOWN * 1000.0)
-	link.send_live(KartNet.GO, Time.get_ticks_msec(), PackedInt32Array([_number, race_seed, elapsed]).to_byte_array(), true)
+	var body := PackedInt32Array([_number, race_seed, elapsed]).to_byte_array()
+	for i in racers:
+		body.append_array(KartNet.pack(i, karts[i], race.racers[i]))
+	link.send_live(KartNet.GO, KartNet.stamp(_number, _tick), body, true)
+
+
+func _take_go(body: PackedByteArray) -> void:
+	if body.size() < 12:
+		return
+	var go := body.slice(0, 12).to_int32_array()
+	var waiting := _start_at == WAITING
+	var same := go[0] == _number and go[1] == race_seed
+	# A corrida que já corre aqui, ou uma anterior: resposta a outro aparelho.
+	if not waiting and (go[0] < _number or (same and not _resync)):
+		return
+	if not same:
+		_number = go[0]
+		race_seed = go[1]
+		start_race()
+	_resync = false
+	var elapsed := maxi(go[2], 1)
+	_start(elapsed)
+	if elapsed > COUNTDOWN * 1000.0:
+		_adopt(KartNet.unpack(body.slice(12)), waiting or not same)
+	_holders = range(racers).map(_rightful)
+	_net = KartNet.new(racers)
+
+
+## Os karts como quem ficou na corrida os vê. O daqui só vai para o lugar que o bot o
+## levou se este aparelho perdeu a corrida (`all`); quem só ficou sem rede continua de onde
+## está, a não ser que o bot já tenha chegado por ele.
+func _adopt(poses: Array[Dictionary], all: bool) -> void:
+	for pose in poses:
+		var i: int = pose["seat"]
+		if i >= racers:
+			continue
+		var keep := i == player and not all
+		if keep and (pose["finish"] < 0.0 or race.finished(i)):
+			continue
+		_score(i, pose)
+		if keep:
+			continue
+		# Duas vezes: o desenho anda entre as duas últimas poses.
+		karts[i].follow(pose, Vector3.UP)
+		karts[i].follow(pose, Vector3.UP)
+	_camera_yaw = kart.physics.yaw
+	_place_camera(1.0)
+
+
+func _score(i: int, pose: Dictionary) -> void:
+	var racer := race.racers[i]
+	racer.lap = pose["lap"]
+	racer.next = pose["next"] % race.sections
+	racer.distance = pose["distance"]
+	racer.finish = pose["finish"]
+
+
+func _on_link_lost() -> void:
+	_resync = true
+	_banner.show_message("Sem conexão. Tentando voltar…", Banner.Kind.DANGER, true)
+
+
+## Também chega a quem não caiu, quando é ele que recebe a volta de outro.
+func _on_link_restored() -> void:
+	if _resync:
+		_banner.show_message("Conexão de volta.", Banner.Kind.INFO)
+
+
+func _on_link_over() -> void:
+	_alone = true
+	_banner.show_message("A conexão não voltou. Os bots terminam a corrida com você.", Banner.Kind.DANGER)
+
+
+## Veste quem sentou depois da largada. Quem caiu continua com o visual dele.
+func _dress_people() -> void:
+	for i in racers:
+		if i == player or link.bot_seats.has(i) or _dressed.get(i) == link.look_of(i):
+			continue
+		_dressed[i] = link.look_of(i)
+		karts[i].dress(_dressed[i], COLORS[i])
 
 
 func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
 	match kind:
 		KartNet.LOADED:
 			_loaded[seat] = true
-			if _start_at >= 0 and link.drives_bots():
+			# Todos respondem, e não só quem dirige os bots: pode ser justo ele que voltou.
+			if _start_at != WAITING:
 				_send_go()
 		KartNet.GO:
-			if _start_at >= 0 or body.size() != 12:
-				return
-			var go := body.to_int32_array()
-			if go[0] != _number or go[1] != race_seed:
-				_number = go[0]
-				race_seed = go[1]
-				start_race()
-			_start_at = Time.get_ticks_msec() - maxi(go[2], 0) + int(COUNTDOWN * 1000.0)
-			_count = _left()
-			if _count <= 0.0:
-				hud.show_count("")
+			_take_go(body)
 		KartNet.POSE:
 			if stamp >> KartNet.RACE_SHIFT != _number & 0xFF:
 				return
 			for pose in KartNet.unpack(body):
 				var i: int = pose["seat"]
-				# Cada um só fala pelo próprio kart, e pelos bots só quem os dirige.
-				if i >= racers or _mine(i) or seat != (link.bot_driver() if link.bot_seats.has(i) else i):
+				if i >= racers:
 					continue
-				if _owners.get(i, seat) != seat:
-					_net.forget(i)
-				_owners[i] = seat
-				_net.push(pose, stamp & 0xFFFFFF, _tick * KartPhysics.DT)
+				# Só fala pelo kart quem o calcula, ou quem tem direito a ele e está chegando.
+				if seat == _rightful(i):
+					_hand(i, seat)
+				if seat == _holders[i]:
+					_net.push(pose, stamp & 0xFFFFFF, _tick * KartPhysics.DT)
 
 
 ## O que falta para a largada (s), em rede; negativo, a prova já corre.
@@ -260,11 +396,7 @@ func _follow(i: int) -> void:
 	var pose := _net.sample(i, _tick * KartPhysics.DT)
 	if pose.is_empty():
 		return
-	var racer := race.racers[i]
-	racer.lap = pose["lap"]
-	racer.next = pose["next"]
-	racer.distance = pose["distance"]
-	racer.finish = pose["finish"]
+	_score(i, pose)
 	var at: Vector3 = pose["at"]
 	var offset := curve.get_closest_offset(at)
 	var frame := _frame(offset)
@@ -289,8 +421,17 @@ func _send_poses(sure: bool) -> void:
 func _physics_process(_delta: float) -> void:
 	_tick += 1
 	for i in racers:
+		# Quem calculava este kart saiu.
+		if link != null and (_alone or link.bot_seats.has(_holders[i])):
+			_hand(i, _rightful(i))
 		karts[i].remote = not _mine(i)
-	if link != null and _start_at < 0:
+	if _resync and link.connected:
+		# Sem mais ninguém na sala, não há o que perguntar.
+		if link.bot_seats.size() == racers - 1:
+			_resync = false
+		elif _tick % LOADED_EVERY == 0:
+			_say_loaded()
+	if link != null and _start_at == WAITING:
 		_wait_start()
 		return
 	# A pergunta de sair para a corrida: quem respondeu "continuar" volta de onde estava.
@@ -326,8 +467,13 @@ func _physics_process(_delta: float) -> void:
 		if not karts[i].remote:
 			var racing := not race.finished(i)
 			race.update(i, offsets[i])
-			arrived = arrived or (racing and race.finished(i))
-	if link != null and (arrived or _tick % KartNet.EVERY == 0):
+			if racing and race.finished(i):
+				arrived = true
+				if link != null:
+					# Só os centésimos da tela: o número viaja com menos casas que o daqui, e o
+					# resto mudaria o arredondamento de um aparelho para outro.
+					race.racers[i].finish = snappedf(race.racers[i].finish, 0.01)
+	if link != null and not _resync and (arrived or _tick % KartNet.EVERY == 0):
 		_send_poses(arrived)
 	for i in racers:
 		var each := karts[i]
@@ -364,6 +510,8 @@ func _process(delta: float) -> void:
 	if link != null:
 		for i in racers:
 			karts[i].tag("" if i == player or link.bot_seats.has(i) else _name_of(i))
+		if _result.visible:
+			_refresh_again()
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), KartRace.LAPS, time, kart.physics.speed)
 
 
@@ -386,11 +534,16 @@ func _grid(i: int) -> Array:
 
 func _name_of(i: int) -> String:
 	if link != null and not link.bot_seats.has(i):
-		var known: String = link.name_of(i)
-		return known if not known.is_empty() else "Jogador %d" % (i + 1)
+		return _person(i)
 	if link != null:
 		return "Máquina %d" % (i + 1)
 	return Prefs.player_name() if i == player else "Máquina %d" % (i + 1)
+
+
+## Quem se senta (ou se sentava) na cadeira `i`, mesmo que agora seja de um bot.
+func _person(i: int) -> String:
+	var known: String = link.name_of(i)
+	return known if not known.is_empty() else "Jogador %d" % (i + 1)
 
 
 func _arrived() -> int:
@@ -435,9 +588,26 @@ func _show_result() -> void:
 
 
 func _again() -> void:
-	Game.restart_match()
 	race_seed += 1
+	if link == null:
+		Game.restart_match()
+		start_race()
+		return
+	_number += 1
 	start_race()
+	_start(0)
+
+
+## Em rede, a próxima corrida é de quem abriu a sala; sem ele, da próxima pessoa (é a
+## mesma conta de quem dirige os bots). E ela espera as pessoas que ainda correm.
+func _refresh_again() -> void:
+	_again_button.visible = not _alone
+	var starter: int = link.bot_driver()
+	var racing := range(racers).any(func(i: int) -> bool: return not link.bot_seats.has(i) and not race.finished(i))
+	var early := racing and race.time < race.finish_time(player) + AGAIN_WAIT
+	_again_button.disabled = starter != player or early or _resync
+	_again_button.text = "Esperando %s" % _person(starter) if starter != player else ("Esperando a chegada" if early else "Correr de novo")
+	GameLock.apply(_again_button, Game.KART)
 
 
 ## A câmera segue o rumo do kart com atraso (as curvas se sentem) e abre o campo
@@ -562,6 +732,12 @@ func _build_ui() -> void:
 	report.offset_bottom = 56.0
 	root.add_child(report)
 	_build_result(root)
+	_banner = Banner.new()
+	_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	_banner.offset_left = 130.0
+	_banner.offset_right = -130.0
+	_banner.offset_top = 8.0
+	root.add_child(_banner)
 
 
 ## O gesto de voltar pergunta, como o botão de sair. Com o resultado na tela,
@@ -631,5 +807,5 @@ func _build_result(root: Control) -> void:
 	again.theme_type_variation = &"PrimaryButton"
 	again.pressed.connect(_again)
 	GameLock.guard(again, Game.KART)
-	again.visible = link == null
+	_again_button = again
 	buttons.add_child(again)

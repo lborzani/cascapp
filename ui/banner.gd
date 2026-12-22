@@ -113,6 +113,8 @@ func show_message(
 
 	if _timer != null and _timer.time_left > 0.0:
 		_timer.timeout.disconnect(_fade_out)
+		# O permanente não cria outro: guardado, este seria desligado de novo no próximo aviso.
+		_timer = null
 	if not persistent:
 		var visible_for := minf(
 			AUTO_HIDE + text.length() * AUTO_HIDE_PER_CHARACTER, AUTO_HIDE_MAX

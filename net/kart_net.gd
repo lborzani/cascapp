@@ -90,7 +90,8 @@ static func unpack(body: PackedByteArray) -> Array[Dictionary]:
 			"lap": body[from + 20],
 			"next": body[from + 21],
 			"distance": distance,
-			"finish": finish,
+			# Nos mesmos centésimos de quem mandou: o número perde casas no caminho.
+			"finish": snappedf(finish, 0.01),
 		})
 	return poses
 
