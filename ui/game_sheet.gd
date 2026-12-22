@@ -285,7 +285,9 @@ func select_mode(chosen: int) -> void:
 	_section("opponent").visible = training
 	_section("format").visible = not Game.formats_of(game_id).is_empty()
 	_section("level").visible = tunable
-	_section("side").visible = tunable
+	# Brancas e pretas só nos jogos em que a moeda as decide: o kart tem nível e não
+	# tem lado.
+	_section("side").visible = tunable and Game.entry_of(game_id).get("coin_toss", false)
 	_section("visibility").visible = online
 	# O botão diz o que vai acontecer, com as palavras do cartão escolhido.
 	_start.visible = not Game.is_off(game_id)

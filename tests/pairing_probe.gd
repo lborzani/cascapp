@@ -448,6 +448,12 @@ func _probe_game_sheet() -> void:
 	_equals(sheet.mode, Game.Mode.SOLO, "a folha abre no modo pedido")
 	_check(sheet._section("level").visible, "contra o bot o nível aparece")
 	_check(sheet._section("side").visible, "e a escolha de cor")
+	sheet.open(Game.KART, Game.Mode.SOLO)
+	await get_tree().process_frame
+	_check(sheet._section("level").visible, "o kart tem nível")
+	_check(not sheet._section("side").visible, "e não tem cor de peça")
+	sheet.open(Game.CHESS, Game.Mode.SOLO)
+	await get_tree().process_frame
 	_check(not sheet._section("visibility").visible, "sem sala, sem quem pode entrar")
 	# Xadrez: seletor de título (− título +), do iniciante ao grande mestre.
 	Game.chess_level = 0
