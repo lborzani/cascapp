@@ -312,9 +312,17 @@ export function cleanName(value: unknown): string {
   let clean = '';
   for (const character of value) {
     const code = character.codePointAt(0) ?? 0;
-    if (code >= 0x20 && code !== 0x7f) clean += character;
+    // Meio emoji (um surrogate sozinho) vira `\ud83c` no JSON, e o Godot de quem
+    // recebe recusa a mensagem inteira.
+    const half = code >= 0xd800 && code <= 0xdfff;
+    if (code >= 0x20 && code !== 0x7f && !half) clean += character;
   }
-  return clean.trim().slice(0, MAX_NAME_LENGTH);
+  return cut(clean.trim(), MAX_NAME_LENGTH);
+}
+
+/** Corta por caractere. O `slice` conta em UTF-16 e parte um emoji ao meio. */
+export function cut(text: string, max: number): string {
+  return [...text].slice(0, max).join('');
 }
 
 /** O formato do id do PocketBase: 15 caracteres, minúsculas e dígitos. */

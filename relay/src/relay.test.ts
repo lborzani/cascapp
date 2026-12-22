@@ -157,6 +157,19 @@ describe('relay', () => {
     guest.close();
   });
 
+  // Uma Metrópole longa passa de 32 KB, e a volta de uma queda leva o histórico
+  // inteiro numa mensagem só.
+  it('leva o histórico de uma partida longa, e derruba o que passa do teto', async () => {
+    const { host, guest } = await pair('LONGA1');
+    const sync = { t: 'sync', m: Array.from({ length: 6000 }, () => ({ p: [1, 6, 6], pr: 0 })) };
+    guest.send({ t: 'msg', d: sync });
+    assert.deepEqual(await host.next(), { t: 'msg', d: sync, from: 1 });
+
+    guest.send({ t: 'msg', d: 'x'.repeat(128 * 1024) });
+    await guest.closed();
+    host.close();
+  });
+
   // A razão de o relay ter mudado: quatro jogadores numa sala só, e cada lance
   // chegando aos outros três assinado por quem o jogou.
   it('leva o lance de um aos outros três, dizendo de quem veio', async () => {

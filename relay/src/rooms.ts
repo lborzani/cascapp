@@ -128,6 +128,14 @@ export function peersOf<S extends OpenState>(room: Room<S>, seat: Seat): S[] {
   return peers;
 }
 
+/**
+ * Partida de dois em andamento: a cadeira vazia é de quem caiu e está voltando.
+ * Na mesa maior ela vira máquina na hora, e quem chega pode assumi-la.
+ */
+function awaitsReturn<S extends OpenState>(room: Room<S>): boolean {
+  return room.started && room.capacity === 2;
+}
+
 /** Espectadores com socket vivo. */
 export function watchersOf<S extends OpenState>(room: Room<S>): S[] {
   return [...room.watchers].filter((socket) => isOpen(socket));
@@ -172,9 +180,7 @@ export class RoomRegistry<S extends OpenState> {
   /**
    * Abre a sala, ou devolve o assento 0 a quem caiu e voltou.
    *
-   * O assento só é recusado quando já existe um socket **aberto** nele. Um
-   * socket fechado no assento é exatamente o celular que trocou de Wi-Fi para
-   * 4G — recusá-lo transformaria toda queda de rede em partida perdida.
+   * Quem volta apresenta a chave que recebeu no `joined`.
    *
    * A capacidade é de quem abriu e não muda depois: ela é o que os outros
    * jogadores estão entrando para jogar, e uma sala que encolhe no meio
@@ -195,11 +201,17 @@ export class RoomRegistry<S extends OpenState> {
     }
     const existing = this.rooms.get(code);
     if (existing !== undefined) {
-      // Aberto **e** sem a chave dele: é outro aparelho tentando a mesma sala.
-      // Com a chave é quem abriu voltando, e o socket aberto é o zumbi que a
-      // troca de rede deixou — o mesmo caso que o `join` resolve derrubando-o.
-      if (isOpen(existing.seats[0]) && (key === '' || existing.keys[0] !== key)) {
-        return { ok: false, reason: 'room_taken' };
+      // Só a chave prova quem abriu: o código, o convidado também tem. Com ela, um
+      // socket ainda aberto é o zumbi que a troca de rede deixou — o mesmo caso
+      // que o `join` resolve derrubando-o.
+      if (existing.keys[0] !== key) {
+        // A exceção é a rede ter caído entre o `host` e o `joined`: a sala existe
+        // e a chave não chegou a ninguém. Sem partida e sem gente, a cadeira não
+        // é de ninguém, e ganha chave nova como em `joinRoom`.
+        if (key !== '' || existing.started || occupied(existing) > 0) {
+          return { ok: false, reason: 'room_taken' };
+        }
+        existing.keys[0] = this.newKey();
       }
       return this.take(existing, 0, socket);
     }
@@ -244,7 +256,7 @@ export class RoomRegistry<S extends OpenState> {
   listPublic(limit: number): Room<S>[] {
     const open: Room<S>[] = [];
     for (const room of this.rooms.values()) {
-      if (!room.listed) continue;
+      if (!room.listed || awaitsReturn(room)) continue;
       if (!room.started && this.gameOff(room.game)) continue;
       const taken = occupied(room);
       if (taken === 0 || taken >= room.capacity) continue;
@@ -373,6 +385,12 @@ export class RoomRegistry<S extends OpenState> {
     // A partida que já começou segue até o fim, inclusive com quem volta sem a chave.
     if (!room.started && this.gameOff(room.game)) {
       return { ok: false, reason: 'game_off', game: room.game };
+    }
+    // O código de uma sala listada é público (`/live` o mostra), então sem a chave
+    // quem chega é um estranho. Numa sala privada o código ainda basta: é um dos
+    // dois, que perdeu a chave.
+    if (room.listed && awaitsReturn(room)) {
+      return { ok: false, reason: 'room_full' };
     }
     // O assento 0 por último. Livre, ele quase sempre é de quem abriu e está
     // voltando de uma queda; sentado nele, quem chega ficava sozinho na sala, e a

@@ -40,6 +40,14 @@ describe('cleanName', () => {
     assert.equal(cleanName('José 🎲'), 'José 🎲');
   });
 
+  // Meio emoji vira `\ud83c` no JSON, e o Godot recusa a mensagem inteira: um
+  // nome desses numa sala pública derrubava a lista de todo mundo.
+  it('não deixa meio emoji, nem no corte nem vindo do cliente', () => {
+    const long = 'a'.repeat(MAX_NAME_LENGTH - 1) + '🎲🎲';
+    assert.equal(cleanName(long), 'a'.repeat(MAX_NAME_LENGTH - 1) + '🎲');
+    assert.equal(cleanName('Ana\ud83c'), 'Ana');
+  });
+
   it('trata como vazio tudo que não é texto', () => {
     assert.equal(cleanName(undefined), '');
     assert.equal(cleanName(null), '');

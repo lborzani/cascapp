@@ -122,12 +122,45 @@ describe('RoomRegistry', () => {
   it('quem entra sem chave não pega o assento 0 de quem abriu', () => {
     const rooms = registry();
     const host = new FakeSocket();
-    rooms.openRoom('ABC123', 'chess', host);
+    const opened = rooms.openRoom('ABC123', 'chess', host);
+    const key = opened.ok ? opened.key : '';
     host.kill();
 
     const guest = rooms.joinRoom('ABC123', new FakeSocket());
     assert.equal(guest.ok && guest.seat, 1);
-    assert.equal(rooms.openRoom('ABC123', 'chess', new FakeSocket()).ok, true, 'e quem abriu volta');
+    const back = rooms.openRoom('ABC123', 'chess', new FakeSocket(), false, 0, 2, '', key);
+    assert.equal(back.ok, true, 'e quem abriu volta');
+  });
+
+  // O código da sala não é segredo de quem abriu: o convidado o tem, e a lista de
+  // partidas ao vivo o mostra. Só a chave prova quem é o dono da cadeira.
+  it('com quem abriu fora do ar, o código sozinho não entrega a cadeira dele', () => {
+    const rooms = registry();
+    const host = new FakeSocket();
+    const opened = rooms.openRoom('ABC123', 'chess', host);
+    const key = opened.ok ? opened.key : '';
+    rooms.joinRoom('ABC123', new FakeSocket());
+    host.kill();
+
+    for (const wrong of ['', 'errada']) {
+      const thief = rooms.openRoom('ABC123', 'chess', new FakeSocket(), false, 0, 2, '', wrong);
+      assert.equal(thief.ok === false && thief.reason, 'room_taken');
+    }
+    const back = rooms.openRoom('ABC123', 'chess', new FakeSocket(), false, 0, 2, '', key);
+    assert.equal(back.ok && back.seat, 0);
+  });
+
+  // A rede caiu entre o `host` e o `joined`: a sala existe e a chave nunca chegou.
+  // Sem partida nem convidado não há cadeira de ninguém para tomar.
+  it('quem abriu e não recebeu a chave volta enquanto a sala está vazia', () => {
+    const rooms = registry();
+    const host = new FakeSocket();
+    const opened = rooms.openRoom('ABC123', 'chess', host);
+    host.kill();
+
+    const back = rooms.openRoom('ABC123', 'chess', new FakeSocket());
+    assert.equal(back.ok, true);
+    assert.notEqual(back.ok && back.key, opened.ok && opened.key, 'dono novo, chave nova');
   });
 
   it('o assento 0 ainda serve quando é o único livre', () => {
@@ -350,6 +383,34 @@ describe('RoomRegistry', () => {
     assert.deepEqual(rooms.listPublic(10).map((room) => room.code), []);
   });
 
+  // Quem caiu de uma partida de dois está voltando. Anunciada, a cadeira dele ia
+  // para um estranho, e ele ouvia `room_full` da própria partida.
+  it('a partida de dois que perdeu um não volta à lista nem recebe estranho', () => {
+    const rooms = registry();
+    rooms.openRoom('PUB002', 'chess', new FakeSocket(), true);
+    const guest = new FakeSocket();
+    const seated = rooms.joinRoom('PUB002', guest);
+    const key = seated.ok ? seated.key : '';
+    rooms.get('PUB002')!.started = true;
+    guest.kill();
+
+    assert.deepEqual(rooms.listPublic(10), []);
+    const stranger = rooms.joinRoom('PUB002', new FakeSocket());
+    assert.equal(stranger.ok === false && stranger.reason, 'room_full');
+    const back = rooms.joinRoom('PUB002', new FakeSocket(), key);
+    assert.equal(back.ok && back.seat, 1);
+  });
+
+  // Na mesa maior a cadeira vira máquina na hora, e quem chega a assume.
+  it('a mesa de quatro começada continua na lista', () => {
+    const rooms = registry();
+    rooms.openRoom('LUDO05', 'ludo', new FakeSocket(), true, 0, 4);
+    rooms.get('LUDO05')!.started = true;
+
+    assert.equal(rooms.listPublic(10).length, 1);
+    assert.equal(rooms.joinRoom('LUDO05', new FakeSocket()).ok, true);
+  });
+
   // Uma sala de quatro com dois dentro continua valendo o anúncio: é o caso em
   // que a lista mais serve, porque a partida ainda precisa de gente.
   it('mantém na lista a sala de quatro que ainda tem lugar', () => {
@@ -462,7 +523,7 @@ describe('espectadores', () => {
     rooms.joinRoom('LIVE02', new FakeSocket());
 
     assert.deepEqual(rooms.listLive(10), [], 'cheia, mas quem abriu ainda não começou');
-    for (const room of rooms.all()) room.started = true;
+    for (const code of ['PRIV02', 'LIVE01', 'LIVE02']) rooms.get(code)!.started = true;
     assert.deepEqual(rooms.listLive(10).map((room) => room.code), ['LIVE02', 'LIVE01']);
     assert.deepEqual(rooms.listLive(1).map((room) => room.code), ['LIVE02']);
     assert.deepEqual(

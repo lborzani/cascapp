@@ -107,7 +107,10 @@ const DEFAULTS = {
   helloTimeoutMs: 10_000,
   sweepIntervalMs: 15_000,
   pingIntervalMs: 25_000,
-  maxPayload: 32 * 1024,
+  // O histórico inteiro viaja numa mensagem só quando alguém volta de uma queda.
+  // Na Metrópole são ~19 bytes por lance: cabem perto de 6900. O app aceita o
+  // dobro (`BUFFER_SIZE` em `net/relay_bridge.gd`).
+  maxPayload: 128 * 1024,
   rateWindowMs: 1_000,
   rateMaxMessages: 40,
   roomListLimit: 40,

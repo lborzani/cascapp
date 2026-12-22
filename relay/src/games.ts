@@ -1,3 +1,5 @@
+import { cut } from './protocol.js';
+
 /**
  * Os jogos desligados no painel de administração, lidos do PocketBase
  * (`GET /api/cascapp/games`, em `pocketbase/pb_hooks/jogos.pb.js`).
@@ -30,7 +32,7 @@ export function parseOff(body: unknown): Map<string, string> | null {
   const off = (body as { off?: unknown } | null)?.off;
   if (typeof off !== 'object' || off === null || Array.isArray(off)) return null;
   return new Map(
-    Object.entries(off).map(([game, notice]) => [game, typeof notice === 'string' ? notice.slice(0, NOTICE_MAX) : ''])
+    Object.entries(off).map(([game, notice]) => [game, typeof notice === 'string' ? cut(notice, NOTICE_MAX) : ''])
   );
 }
 

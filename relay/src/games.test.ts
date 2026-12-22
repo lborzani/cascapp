@@ -8,6 +8,8 @@ import { Client } from './testing.js';
 describe('a lista de jogos desligados', () => {
   it('lê o recado, e o que não é a resposta da rota não vale', () => {
     assert.deepEqual([...(parseOff({ off: { pool: 'Volta já', uno: 3 } }) ?? [])], [['pool', 'Volta já'], ['uno', '']]);
+    // Meio emoji faria o Godot recusar a resposta (ver `cut`).
+    assert.equal(parseOff({ off: { pool: 'a'.repeat(139) + '🎲🎲' } })?.get('pool'), 'a'.repeat(139) + '🎲');
     for (const body of [null, {}, { off: null }, { off: ['pool'] }, 'x']) assert.equal(parseOff(body), null);
   });
 

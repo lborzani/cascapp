@@ -121,6 +121,10 @@ const RETRY_DELAYS: Array[float] = [0.5, 2.0, 4.0, 8.0, 15.0]
 ## reconexão que o outro lado já não pode aceitar.
 const GIVE_UP_AFTER := 90.0
 
+## O dobro do `maxPayload` do relay. O padrão do Godot é 64 KB, e o histórico de
+## uma Metrópole longa passa disso numa mensagem só.
+const BUFFER_SIZE := 256 * 1024
+
 ## Código de fechamento que o servidor usa para recusar (`fail()` em
 ## `relay/src/server.ts`). Fechamento com este código não é queda de rede: é
 ## resposta, e não se insiste numa resposta.
@@ -407,6 +411,8 @@ func _open_socket() -> void:
 		_socket = BleSocket.new(ble, _room, _role == "host", _key.is_empty())
 	else:
 		_socket = WebSocketPeer.new()
+		_socket.inbound_buffer_size = BUFFER_SIZE
+		_socket.outbound_buffer_size = BUFFER_SIZE
 	var error: int = _socket.connect_to_url(url)
 	if error != OK:
 		_socket = null

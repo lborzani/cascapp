@@ -21,6 +21,9 @@ const NetLink := preload("res://autoload/net_link.gd")
 const FakeBle := preload("res://tests/fake_ble.gd")
 const CODE := "TST123"
 const TIMEOUT_SECONDS := 20.0
+## Uma Metrópole longa: ~100 KB numa mensagem só, acima dos 64 KB que o Godot
+## aceita por padrão.
+const LONG_HISTORY := 5000
 
 var _host: Node
 var _guest: Node
@@ -83,6 +86,13 @@ func _setup() -> void:
 	_host.resigned.connect(func(seat: int, ply: int): _host_resign = [seat, ply])
 	_host.chat_received.connect(func(entry: Dictionary): _host_chat.append(entry))
 	_guest.chat_received.connect(func(entry: Dictionary): _guest_chat.append(entry))
+
+
+func _long_history() -> Array:
+	var moves := []
+	moves.resize(LONG_HISTORY)
+	moves.fill({"p": [12, 28], "pr": 0})
+	return moves
 
 
 func _spawn_side(side_name: String) -> Node:
@@ -157,7 +167,7 @@ func _process(delta: float) -> bool:
 			if not _received.is_empty():
 				# O resync que toda reconexão dispara: o convidado manda o que
 				# tem, o anfitrião recebe a lista inteira e os dois relógios.
-				_guest.send_sync([{"p": [12, 28], "pr": 0}], [178.0, 176.5])
+				_guest.send_sync(_long_history(), [178.0, 176.5])
 				_phase = 5
 		5:
 			if not _synced.is_empty():
@@ -225,7 +235,7 @@ func _report() -> void:
 	_equals(PackedInt32Array(_received.get("p", [])), PackedInt32Array([12, 28]), "lance intacto")
 	_equals(int(_received.get("n", -1)), 0, "índice do lance preservado")
 	_equals(Array(_received.get("c", [])), [178.0, 180.0], "relógios viajam com o lance")
-	_equals(_synced.size(), 1, "histórico recebido no resync")
+	_equals(_synced.size(), LONG_HISTORY, "histórico recebido no resync")
 	_equals(_clocks, [178.0, 176.5], "e os relógios junto")
 	_equals(_rejected, "", "nenhuma recusa")
 	_equals(_guest_draw, ["draw", 1, 0], "a proposta de empate chega com o lance e o assento de quem propôs")
