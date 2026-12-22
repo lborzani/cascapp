@@ -70,6 +70,8 @@ var _leave: LeaveButton = null
 
 func _ready() -> void:
 	Orientation.to_landscape(get_tree())
+	# Só aqui a tela principal desenha 3D; ao sair, volta como estava.
+	get_viewport().msaa_3d = Viewport.MSAA_2X
 	if track.is_empty():
 		track = _last_track
 	_last_track = track
@@ -91,6 +93,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	get_viewport().msaa_3d = Viewport.MSAA_DISABLED
 	Orientation.reset(get_tree())
 
 
