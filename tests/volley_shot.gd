@@ -1,6 +1,7 @@
 extends Node
 
-## Folha de print do vôlei: um momento por foto, em 16:9 e 20:9.
+## Folha de print do vôlei: um momento por foto, em 16:9 e 20:9, na praia; e cada cenário
+## no saque, com a bola no alto e no ponto.
 ##
 ##   godot --path . --fixed-fps 60 res://tests/volley_shot.tscn
 ##
@@ -15,6 +16,7 @@ func _ready() -> void:
 	for label: String in SIZES:
 		var stage := ShotStage.make(self, SIZES[label])
 		var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
+		scene.scenery = 0
 		stage.add_child(scene)
 		scene.pad.set_process(false)
 		await _frames(30)
@@ -34,6 +36,21 @@ func _ready() -> void:
 		await RenderingServer.frame_post_draw
 		ShotStage.save(stage, "user://shots/volei_%s_resultado.png" % label)
 		stage.queue_free()
+		for pick in scene.SCENES.size():
+			stage = ShotStage.make(self, SIZES[label])
+			scene = load("res://scenes/volley_match.tscn").instantiate()
+			scene.scenery = pick
+			stage.add_child(scene)
+			scene.pad.set_process(false)
+			await _frames(30)
+			await RenderingServer.frame_post_draw
+			ShotStage.save(stage, "user://shots/volei_%s_%s_saque.png" % [label, scene.SCENES[pick]["model"]])
+			for moment: String in ["espera", "ponto"]:
+				_stage(scene, moment)
+				await _frames(34)
+				await RenderingServer.frame_post_draw
+				ShotStage.save(stage, "user://shots/volei_%s_%s_%s.png" % [label, scene.SCENES[pick]["model"], moment])
+			stage.queue_free()
 	get_tree().quit()
 
 

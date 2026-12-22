@@ -19,6 +19,8 @@ var camera: Camera3D = null
 var _path: Array[Vector3] = []
 var _trail := ImmediateMesh.new()
 var _sand: Array[CPUParticles3D] = []
+## A cor do que levanta do chão, uma para as quatro nuvens.
+var _dust := StandardMaterial3D.new()
 var _next := 0
 var _flash: MeshInstance3D = null
 var _flash_left := 0.0
@@ -26,6 +28,7 @@ var _shake_left := 0.0
 
 
 func _ready() -> void:
+	_dust.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	var ribbon := MeshInstance3D.new()
 	ribbon.mesh = _trail
 	ribbon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -72,10 +75,7 @@ func _cloud() -> CPUParticles3D:
 	p.gravity = Vector3(0.0, -9.0, 0.0)
 	var mesh := BoxMesh.new()
 	mesh.size = Vector3.ONE * 0.12
-	var material := StandardMaterial3D.new()
-	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	material.albedo_color = Color("cf9f55")
-	mesh.material = material
+	mesh.material = _dust
 	p.mesh = mesh
 	var shrink := Curve.new()
 	shrink.add_point(Vector2(0.0, 1.0))
@@ -83,6 +83,11 @@ func _cloud() -> CPUParticles3D:
 	p.scale_amount_curve = shrink
 	add_child(p)
 	return p
+
+
+## O chão do cenário: areia, neve ou o pó da quadra dura.
+func dust(color: Color) -> void:
+	_dust.albedo_color = color
 
 
 ## Areia para cima em `at`; `power` 1 é a queda de uma bola cortada.

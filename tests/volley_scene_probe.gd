@@ -26,6 +26,7 @@ func _run() -> void:
 		_check(await _probe_camera(size) == true, "câmera %s conferida" % size)
 	_check(await _probe_play() == true, "jogo conferido")
 	_check(await _probe_match() == true, "partida conferida")
+	_check(await _probe_scenery() == true, "cenários conferidos")
 	if _failures == 0:
 		print("OK — cena do vôlei.")
 	else:
@@ -175,6 +176,40 @@ func _probe_match() -> bool:
 	scene._again()
 	await _frames(2)
 	_check(not scene._result.visible and sim.score == [0, 0] and sim.phase == VolleySim.Phase.SERVE, "jogar de novo zera tudo")
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func _probe_scenery() -> bool:
+	print("os cenários")
+	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
+	root.add_child(scene)
+	await _frames(2)
+	var count: int = scene.SCENES.size()
+	for pick in count:
+		scene.scenery = pick
+		scene.start_match()
+		await _frames(2)
+		var parts := ["ground", "props", "net", "crowd"].filter(func(part: String) -> bool: return scene._place.has_node(part))
+		_check(parts.size() == 4 and (scene._foam != null) == scene._place.has_node("foam"), "%s tem chão, rede e plateia" % scene.SCENES[pick]["model"])
+	scene.scenery = -1
+	var seen := {}
+	var repeated := 0
+	for i in 60:
+		var before: int = scene.last_scenery
+		scene._again()
+		seen[scene.last_scenery] = true
+		repeated += int(scene.last_scenery == before)
+	_equals([repeated, seen.size()], [0, count], "jogar de novo muda sempre, e todos saem")
+	var left: int = scene.last_scenery
+	scene.queue_free()
+	await process_frame
+	scene = load("res://scenes/volley_match.tscn").instantiate()
+	root.add_child(scene)
+	await _frames(2)
+	_check(scene.last_scenery != left, "e sair e entrar também muda")
+	_equals(scene.get_children().filter(func(node: Node) -> bool: return node.has_node("crowd")).size(), 1, "com um cenário só na tela")
 	scene.queue_free()
 	await process_frame
 	return true

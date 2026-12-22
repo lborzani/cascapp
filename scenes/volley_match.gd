@@ -8,9 +8,19 @@ extends Node3D
 ## os avatares, a câmera, o placar e o cartão do fim. A câmera é parada, de lado e do
 ## alto: a rede fica no meio da tela e a quadra inteira aparece. Ela não segue nada, e
 ## a leitura da bola vem da sombra e do círculo que marca onde ela cai.
+##
+## Cada partida sorteia um cenário ([constant SCENES]), nunca o da anterior. Ele muda só
+## o que se vê e o som da queda: a quadra e a conta são as mesmas.
 
-const BEACH := preload("res://assets/volley/beach.glb")
-const BALL := preload("res://assets/volley/ball.glb")
+## Os cenários (`art/volley/build_volley.py`): o modelo, a luz ambiente e a do sol, a cor
+## do que levanta do chão, a da sombra da bola e se o chão é duro.
+const SCENES := [
+	{"model": "beach", "ambient": Color("fff3dc"), "fill": 0.55, "sun": Color.WHITE, "power": 0.75, "dust": Color("cf9f55"), "shadow": Color(0.2, 0.12, 0.04, 0.55), "hard": false},
+	{"model": "luau", "ambient": Color("cfd0ff"), "fill": 0.6, "sun": Color("dfe4ff"), "power": 0.6, "dust": Color("e0cfe6"), "shadow": Color(0.08, 0.05, 0.2, 0.6), "hard": false},
+	{"model": "plaza", "ambient": Color("fff3dc"), "fill": 0.55, "sun": Color.WHITE, "power": 0.75, "dust": Color("f1e6cf"), "shadow": Color(0.05, 0.12, 0.14, 0.55), "hard": true},
+	{"model": "snow", "ambient": Color("eaf3ff"), "fill": 0.55, "sun": Color("fff6e6"), "power": 0.7, "dust": Color("8fb4d4"), "shadow": Color(0.08, 0.16, 0.32, 0.5), "hard": false},
+	{"model": "table", "ambient": Color("ffeed6"), "fill": 0.55, "sun": Color("fff1da"), "power": 0.75, "dust": Color("8fd0a4"), "shadow": Color(0.02, 0.12, 0.05, 0.6), "hard": true},
+]
 const SKY := Color("9fe0f2")
 
 const CAMERA_AT := Vector3(0.0, 9.8, 15.0)
@@ -25,12 +35,16 @@ const SCORE_X := 190.0
 const KIND_TEXT := {VolleySim.Kind.SPIKE: "Cortada!", VolleySim.Kind.BLOCK: "Bloqueio!"}
 
 ## Para as provas, antes de entrar na árvore: se o jogador também é da máquina, o nível
-## (-1 é o escolhido, `Game.bot_level`), o limite (0 é o escolhido) e a semente da
-## primeira partida (0 sorteia).
+## (-1 é o escolhido, `Game.bot_level`), o limite (0 é o escolhido), a semente da
+## primeira partida (0 sorteia) e o cenário (-1 sorteia).
 var autopilot := false
 var level := -1
 var points := 0
 var match_seed := 0
+var scenery := -1
+
+## O cenário da última partida, que o sorteio pula. Vale entre uma entrada e outra na cena.
+static var last_scenery := -1
 
 var sim := VolleySim.new()
 var me: VolleySim.Athlete = null
@@ -49,7 +63,13 @@ var _shadows: Array[MeshInstance3D] = []
 var _ball_shadow: MeshInstance3D = null
 var _marker: MeshInstance3D = null
 var _fx: VolleyFx = null
-## A espuma, que vai e volta, e quem assiste, que pula no ponto.
+## O cenário da vez, a cor das malhas dele, e a luz, que muda com ele.
+var _place: Node3D = null
+var _paint: StandardMaterial3D = null
+var _light: Environment = null
+var _sun: DirectionalLight3D = null
+var _hard_floor := false
+## A espuma (só onde há mar), que vai e volta, e quem assiste, que pula no ponto.
 var _foam: Node3D = null
 var _crowd: Node3D = null
 var _cheer := 0.0
@@ -92,6 +112,7 @@ func _ready() -> void:
 
 ## Do zero a zero, com o time do jogador sacando.
 func start_match() -> void:
+	_change_scenery()
 	var chosen := level if level >= 0 else Game.bot_level
 	bots.clear()
 	for i in 4:
@@ -142,7 +163,7 @@ func _physics_process(_delta: float) -> void:
 			"land":
 				var hard := sim.hard
 				_fx.sand(Vector3(event["at"].x, 0.0, event["at"].y), 1.0 if hard else 0.4)
-				Sound.play(Sound.Cue.SAND)
+				Sound.play(Sound.Cue.BUMP if _hard_floor else Sound.Cue.SAND)
 			"point":
 				_show_score()
 				_show_point(event["team"])
@@ -175,7 +196,8 @@ func _process(delta: float) -> void:
 	_ball.position = ball
 	_fx.follow(ball, sim.ball_vel.length() if sim.live else 0.0, delta)
 	_time += delta
-	_foam.position.z = 0.22 * sin(_time * 0.9)
+	if _foam != null:
+		_foam.position.z = 0.22 * sin(_time * 0.9)
 	_cheer = maxf(0.0, _cheer - delta)
 	_crowd.position.y = 0.22 * absf(sin(_time * 9.0)) * minf(1.0, _cheer * 2.0)
 	if travel.length() > 0.001 and travel.length() < 1.0:
@@ -257,44 +279,63 @@ func _build_world() -> void:
 	camera.fov = FOV
 	add_child(camera)
 	camera.look_at_from_position(CAMERA_AT, CAMERA_LOOK)
-	var environment := Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = SKY
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color("fff3dc")
-	environment.ambient_light_energy = 0.55
+	_light = Environment.new()
+	_light.background_mode = Environment.BG_COLOR
+	_light.background_color = SKY
+	_light.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	var world := WorldEnvironment.new()
-	world.environment = environment
+	world.environment = _light
 	add_child(world)
-	var sun := DirectionalLight3D.new()
-	sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(-25.0), 0.0)
-	sun.light_energy = 0.75
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(-25.0), 0.0)
+	add_child(_sun)
 
 
-## A praia e a bola, do Blender (`art/volley/build_volley.py`).
+## A bola e o que se desenha em volta dela. O cenário entra com a partida.
 func _build_court() -> void:
 	# A cor vem nos vértices, em sRGB: linear, o modo do celular a escurece.
-	var paint := StandardMaterial3D.new()
-	paint.vertex_color_use_as_albedo = true
-	paint.vertex_color_is_srgb = true
-	paint.roughness = 0.95
-	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var beach: Node3D = BEACH.instantiate()
-	_ball = BALL.instantiate()
-	for model: Node3D in [beach, _ball]:
-		add_child(model)
-		for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-			node.material_override = paint
+	_paint = StandardMaterial3D.new()
+	_paint.vertex_color_use_as_albedo = true
+	_paint.vertex_color_is_srgb = true
+	_paint.roughness = 0.95
+	_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_ball = _model("ball")
 	_ball.scale = Vector3.ONE * VolleySim.BALL_R
-	_foam = beach.get_node("foam")
-	_crowd = beach.get_node("crowd")
 	_fx = VolleyFx.new()
 	_fx.camera = camera
 	add_child(_fx)
 	_ball_shadow = _disc(0.26, Color(0.2, 0.12, 0.04, 0.55))
 	_marker = _ring(0.3, 0.37, Color("ff3d2e"))
 	_marker.visible = false
+
+
+func _model(file: String) -> Node3D:
+	var model: Node3D = (load("res://assets/volley/%s.glb" % file) as PackedScene).instantiate()
+	add_child(model)
+	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+		node.material_override = _paint
+	return model
+
+
+## Sorteia o cenário da partida, menos o da anterior, e troca o que está na tela.
+func _change_scenery() -> void:
+	var pick := scenery
+	if pick < 0:
+		pick = (last_scenery + randi_range(1, SCENES.size() - 1)) % SCENES.size() if last_scenery >= 0 else randi() % SCENES.size()
+	last_scenery = pick
+	var look: Dictionary = SCENES[pick]
+	if _place != null:
+		_place.queue_free()
+	_place = _model(look["model"])
+	_foam = _place.get_node_or_null("foam")
+	_crowd = _place.get_node("crowd")
+	_light.ambient_light_color = look["ambient"]
+	_light.ambient_light_energy = look["fill"]
+	_sun.light_color = look["sun"]
+	_sun.light_energy = look["power"]
+	_hard_floor = look["hard"]
+	_fx.dust(look["dust"])
+	((_ball_shadow.mesh as CylinderMesh).material as StandardMaterial3D).albedo_color = look["shadow"]
 
 
 ## Um anel deitado na areia.
