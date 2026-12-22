@@ -639,9 +639,47 @@ func _probe_host() -> void:
 	Friends.online = {}
 	Net.verified_seats = {}
 
+	# Quem começa é quem abriu: o botão só acende com a mesa cheia, e apaga se
+	# alguém sair. Presença plantada na ponte, sem servidor.
+	var relay := Pairing.relay
+	var start: Button = screen.get_node("%StartButton")
+	_sit(relay, [0])
+	_check(start.disabled, "sozinho na sala, não dá para começar")
+	_sit(relay, [0, 1])
+	_check(not start.disabled, "mesa cheia acende o botão")
+	_equals(start.text, "Começar", "que diz Começar")
+	_check(not Net.connected, "e a partida não abre sozinha")
+	start.pressed.emit()
+	_check(start.disabled, "tocado, espera o aperto de mão")
+	_sit(relay, [0])
+	_equals(start.text, "Esperando o outro jogador", "alguém saiu: volta a esperar")
+	_check(start.disabled, "com o botão apagado")
+	Game.game_id = Game.LUDO
+	_sit(relay, [0, 2])
+	_equals(start.text, "Começar com 2 bot(s)", "mesa de quatro com dois começa com bots")
+	_check(not start.disabled, "e o botão acende")
+	Game.game_id = Game.CHESS
+
+	# O convidado vê de quem está esperando.
+	var waiting := WaitingPanel.new()
+	add_child(waiting)
+	waiting.show_room(Game.CHESS, code, PackedInt32Array([0, 1]), 2, 1)
+	_check(waiting._hint.text.begins_with("Mesa cheia"), "o convidado lê que a mesa encheu")
+	waiting.show_room(Game.CHESS, code, PackedInt32Array([1]), 2, 1)
+	_check(waiting._hint.text.contains("saiu"), "e fica sabendo quando quem abriu saiu")
+	waiting.free()
+
 	screen.queue_free()
 	await get_tree().process_frame
 	Game.reset_to_menu()
+
+
+## Põe `seats` na sala, como se o relay tivesse avisado.
+func _sit(relay: RelayBridge, seats: Array) -> void:
+	relay._present = PackedInt32Array(seats)
+	relay._capacity = maxi(Game.players_of(), 2)
+	relay._sync_state()
+	relay.peer_present.emit(seats[-1])
 
 
 ## Entrar numa partida é uma tela própria, alcançada pelo botão da tela inicial e

@@ -83,9 +83,15 @@ export function isChat(d: unknown): boolean {
   return typeof d === 'object' && d !== null && (d as { t?: unknown }).t === 'chat';
 }
 
-/** O aperto de mão de quem abriu a sala: a partida começou, mesmo com cadeira vazia (bots). */
-export function isWelcome(d: unknown): boolean {
-  return typeof d === 'object' && d !== null && (d as { t?: unknown }).t === 'welcome';
+/**
+ * A mensagem diz que há partida: o `welcome` de quem abriu a sala (mesmo com
+ * cadeira vazia, de bot), ou o `resume` de quem ficou, que é o que chega depois
+ * de o relay reiniciar no meio de uma partida.
+ */
+export function startsMatch(d: unknown, seat: number): boolean {
+  if (typeof d !== 'object' || d === null) return false;
+  const { t } = d as { t?: unknown };
+  return t === 'resume' || (t === 'welcome' && seat === 0);
 }
 
 export type ClientMessage =

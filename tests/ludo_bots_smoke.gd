@@ -88,7 +88,7 @@ func _process(delta: float) -> bool:
 		2:
 			if _bridge(1).seat() == 1:
 				# Ninguém mais vem. Quem abriu fecha a mesa com máquinas.
-				_links[0].start_with_bots(PackedInt32Array([2, 3]))
+				_links[0].start_table(PackedInt32Array([2, 3]))
 				_phase = 3
 		3:
 			if _ready_seats.size() == 2:

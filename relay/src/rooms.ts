@@ -70,8 +70,8 @@ export interface Room<S extends OpenState> {
   /** Última troca pela fila, ou 0. Ver `SWAP_COOLDOWN_MS`. */
   swappedAt: number;
   /**
-   * A partida começou: a mesa encheu, ou quem abriu mandou o `welcome` para
-   * jogar com bots nas cadeiras vazias. Ver `waitingForOff`.
+   * A partida começou: quem abriu mandou o `welcome`. A mesa cheia sozinha não
+   * basta, porque ela espera quem abriu. Ver `startsMatch` e `waitingForOff`.
    */
   started: boolean;
   readonly createdAt: number;
@@ -260,7 +260,7 @@ export class RoomRegistry<S extends OpenState> {
   }
 
   /**
-   * Partidas públicas em andamento: listadas e com a mesa cheia. É o avesso de
+   * Partidas públicas em andamento: listadas, começadas e com a mesa cheia. É o avesso de
    * `listPublic` — lá aparece quem ainda espera jogador, aqui quem já está
    * jogando e pode ser assistido.
    *
@@ -270,7 +270,7 @@ export class RoomRegistry<S extends OpenState> {
   listLive(limit: number): Room<S>[] {
     const live: Room<S>[] = [];
     for (const room of this.rooms.values()) {
-      if (room.listed && occupied(room) >= room.capacity) live.push(room);
+      if (room.listed && room.started && occupied(room) >= room.capacity) live.push(room);
     }
     live.sort((a, b) => b.createdAt - a.createdAt);
     return live.slice(0, limit);
@@ -398,7 +398,6 @@ export class RoomRegistry<S extends OpenState> {
     const previous = room.seats[seat] ?? null;
     room.seats[seat] = socket;
     room.emptySince = null;
-    if (occupied(room) >= room.capacity) room.started = true;
     return {
       ok: true,
       room,

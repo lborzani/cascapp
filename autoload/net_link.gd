@@ -1066,16 +1066,23 @@ static func _clean_name(raw: Variant) -> String:
 	return text.strip_edges().substr(0, Prefs.NAME_LIMIT)
 
 
-## Começa sem esperar a mesa encher: os assentos vazios viram máquina.
+## Começa a partida. Só quem abriu pode, e só antes de começar.
 ##
-## Só quem abriu pode, e só antes de começar. É a resposta para a sala que não
-## enche — três amigos numa mesa de quatro esperando um quarto que não vem —, e
-## a alternativa era desfazer a sala e recomeçar em outro modo.
-func start_with_bots(empty_seats: PackedInt32Array) -> void:
-	if not is_host or _session_started or empty_seats.is_empty():
-		return
+## A mesa cheia espera por esta chamada: dá tempo de ver quem entrou. As cadeiras
+## em `empty_seats` viram máquina, que é a resposta para a sala que não enche —
+## três amigos numa mesa de quatro esperando um quarto que não vem.
+##
+## Falso quando ainda falta alguém que não está em `empty_seats`. Pode ser chamada
+## de novo se alguém cair no meio do aperto de mão.
+func start_table(empty_seats := PackedInt32Array()) -> bool:
+	if not is_host or _session_started or _relay_bridge() == null:
+		return false
+	if _relay_bridge().seats_taken() + empty_seats.size() < seats:
+		return false
 	bot_seats = empty_seats
+	_ready_seats = {}
 	_send_direct(_welcome())
+	return true
 
 
 ## A descrição da mesa, aplicada a partir do que o anfitrião mandou.
@@ -1406,22 +1413,21 @@ func _on_relay_seated(seat: int, capacity: int) -> void:
 		local_side = Board.Side.WHITE if seat == white_seat else Board.Side.BLACK
 
 
-## Alguém sentou. Só quem abriu reage: é dele o `welcome`.
-##
-## E ele espera a **mesa encher**. Com dois assentos isso acontecia na primeira
-## chegada, e por isso a espera nunca existiu; com quatro, apresentar a partida
-## ao segundo que chega faria dois jogarem enquanto os outros dois ainda estão
-## entrando.
-func _on_relay_peer_present(_seat: int) -> void:
+## Alguém sentou. A mesa cheia **não** começa sozinha: quem abriu é que manda o
+## `welcome`, em [method start_table].
+func _on_relay_peer_present(seat: int) -> void:
 	# Voltou dentro da carência: a contagem de ausência em curso perde a validade.
 	_absence_token += 1
 	# Depois de a partida começar, quem chega é recebido em
 	# [method _on_relay_peer_arrived] — e por quem ficou, não por quem abriu.
 	if not is_host or _session_started:
 		return
-	if _relay_bridge() != null and _relay_bridge().seats_taken() < seats:
-		return
-	_send_direct(_welcome())
+	# Sentou numa cadeira que o `welcome` acabou de dar a uma máquina, com o aperto
+	# de mão ainda em curso: a cadeira é dele, e a mesa inteira precisa saber.
+	var at := bot_seats.find(seat)
+	if at >= 0:
+		bot_seats.remove_at(at)
+		_send_direct(_welcome())
 
 
 ## Alguém chegou com a partida em curso: quem voltou de uma queda, ou quem senta

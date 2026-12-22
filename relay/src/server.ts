@@ -9,7 +9,7 @@ import {
   AUDIENCE,
   isChat,
   isValidRoomCode,
-  isWelcome,
+  startsMatch,
   parseClientMessage,
   type ClientMessage,
   type ErrorReason,
@@ -344,7 +344,7 @@ export function createRelay(options: RelayOptions = {}): Relay {
           }
           break;
         }
-        if (session.seat === 0 && isWelcome(message.d)) session.room.started = true;
+        if (startsMatch(message.d, session.seat)) session.room.started = true;
         const relayed: ServerMessage = { t: 'msg', d: message.d, from: session.seat };
         for (const peer of peersOf(session.room, session.seat)) {
           send(peer, relayed);

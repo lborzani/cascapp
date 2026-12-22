@@ -30,6 +30,11 @@ var _failures := 0
 var _elapsed := 0.0
 var _phase := 0
 var _joined := {}
+## Quando a mesa encheu, se a partida abriu sozinha, e se `start_table` aceitou.
+var _full_at := 0.0
+var _opened_alone := false
+var _started_early := true
+var _started := false
 var _received := {}
 var _synced := []
 var _clocks := []
@@ -131,7 +136,18 @@ func _process(delta: float) -> bool:
 			# comportamento correto do servidor e não o que este teste mede.
 			var bridge := _host.get_node("RelayBridge") as RelayBridge
 			if bridge.state() == RelayBridge.State.WAITING:
+				_started_early = _host.start_table()
 				_guest.join_relay(CODE, &"chess")
+				_phase = 30
+		30:
+			if (_host.get_node("RelayBridge") as RelayBridge).seats_taken() == 2:
+				_full_at = _elapsed
+				_phase = 31
+		31:
+			# A mesa cheia espera por quem abriu.
+			if _elapsed - _full_at > 0.6:
+				_opened_alone = not _joined.is_empty()
+				_started = _host.start_table()
 				_phase = 3
 		3:
 			if _joined.has("host") and _joined.has("guest"):
@@ -185,6 +201,9 @@ func _process(delta: float) -> bool:
 
 func _report() -> void:
 	print("link pelo relay (%s)" % _url)
+	_check(not _started_early, "sala com lugar vazio não começa")
+	_check(not _opened_alone, "a mesa cheia não começa sozinha")
+	_check(_started, "e começa quando quem abriu manda")
 	_check(
 		_refusal.contains("Nenhuma partida"),
 		"sala inexistente é recusada com o motivo (obtido: '%s')" % _refusal

@@ -458,6 +458,7 @@ func _next() -> void:
 			Game.mode = Game.Mode.ONLINE
 			Game.role = Game.Role.HOST
 			Game.game_id = Game.BOWLING
+			Game.table_size = 3
 			Account.look = {"frame": "frame_gold", "title": "title_strike", "name_color": "name_gold", "banner": "banner_sunset"}
 		"04_criar":
 			Game.mode = Game.Mode.ONLINE
@@ -991,10 +992,10 @@ func _stage_lobby_looks(scene: Node) -> void:
 		1: {"frame": "frame_pioneer", "title": "title_pioneer", "name_color": "name_pioneer", "banner": "banner_pioneer"},
 		2: {"frame": "frame_neon", "name_color": "name_neon"},
 	}
-	var seats: SeatList = scene.get_node("%Seats")
-	seats.capacity = 4
-	seats.present = PackedInt32Array([0, 1, 2])
-	seats.refresh()
+	# Mesa cheia, com o "Começar" aceso: a presença é plantada na ponte.
+	Pairing.relay._present = PackedInt32Array([0, 1, 2])
+	Pairing.relay._sync_state()
+	scene._refresh_seats()
 
 
 func _process(_delta: float) -> void:

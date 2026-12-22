@@ -91,6 +91,8 @@ func _spawn_side(side_name: String) -> Node:
 	bridge.url = _url
 	link.add_child(bridge)
 	branch.add_child(link)
+	# Quem abre começa assim que a mesa enche; `start_table` recusa antes disso.
+	bridge.peer_present.connect(func(_seat: int): link.start_table())
 	return link
 
 

@@ -152,6 +152,8 @@ func _spawn(index: int, url: String) -> void:
 	bridge.url = url
 	link.add_child(bridge)
 	branch.add_child(link)
+	# Quem abre começa assim que a mesa enche; `start_table` recusa antes disso.
+	bridge.peer_present.connect(func(_seat: int): link.start_table())
 	link.table_ready.connect(func(_seats: int): _ready_seats[index] = true)
 	link.live_received.connect(func(seat: int, kind: int, stamp: int, body: PackedByteArray):
 		var key := "%d:%d:%d" % [seat, kind, stamp]

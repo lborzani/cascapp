@@ -377,7 +377,8 @@ func _on_relay_state_changed(state: RelayBridge.State) -> void:
 				"Procurando a partida pelo Bluetooth…" if Pairing.relay.via_bluetooth
 				else "Falando com o servidor…"
 			)
-		RelayBridge.State.WAITING:
+		# Mesa cheia também é espera: quem começa é quem abriu a sala.
+		RelayBridge.State.WAITING, RelayBridge.State.LINKED:
 			_show_waiting()
 		RelayBridge.State.RECONNECTING:
 			_set_status("Conexão instável; tentando de novo…")

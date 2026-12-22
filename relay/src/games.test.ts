@@ -97,6 +97,8 @@ describe('jogo desligado no relay', () => {
     guest.send({ t: 'join', room: 'CCCC22' });
     const seat = await guest.nextOf('joined');
     await client.nextOf('peer');
+    client.send({ t: 'msg', d: { t: 'welcome' } });
+    await guest.nextOf('msg');
     off.set('pool', '');
     await client.quiet(150);
     guest.close();
@@ -111,6 +113,26 @@ describe('jogo desligado no relay', () => {
     await hostBack.nextOf('joined');
     hostBack.send({ t: 'msg', d: { t: 'move' } });
     await back.nextOf('msg');
+  });
+
+  it('mesa cheia que ainda não começou é desfeita', async () => {
+    const { client } = await host('EEEE22');
+    const guest = await open();
+    guest.send({ t: 'join', room: 'EEEE22' });
+    await client.nextOf('peer');
+    off.set('pool', '');
+    assert.equal((await client.nextOf('error')).reason, 'game_off');
+  });
+
+  it('partida retomada depois de o relay reiniciar conta como começada', async () => {
+    const { client } = await host('FFFF22');
+    const guest = await open();
+    guest.send({ t: 'join', room: 'FFFF22' });
+    await client.nextOf('peer');
+    guest.send({ t: 'msg', d: { t: 'resume' } });
+    await client.nextOf('msg');
+    off.set('pool', '');
+    await client.quiet(150);
   });
 
   it('mesa que começou com bots nas cadeiras vazias também continua', async () => {

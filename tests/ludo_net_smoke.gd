@@ -65,6 +65,8 @@ func _spawn(index: int) -> Node:
 	FakeBle.wire(bridge, _url, _air)
 	link.add_child(bridge)
 	branch.add_child(link)
+	# Quem abre começa assim que a mesa enche; `start_table` recusa antes disso.
+	bridge.peer_present.connect(func(_seat: int): link.start_table())
 
 	_states[index] = _rules.initial_state()
 	link.table_ready.connect(func(_seats: int):

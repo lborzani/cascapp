@@ -34,8 +34,8 @@ func _ready() -> void:
 	# Window.theme não desce para os Controls; o tema entra pela raiz da cena.
 	theme = AppTheme.shared()
 	Net.opponent_joined.connect(_on_opponent_joined)
-	# Mesa de mais de dois: a partida começa quando **enche**, não quando o
-	# primeiro chega. Os dois sinais existem porque respondem coisas diferentes.
+	# Os dois só chegam depois do toque em "Começar" (`_start_match`): a mesa cheia
+	# espera por quem abriu.
 	Net.table_ready.connect(_on_table_ready)
 	Net.relay_unavailable.connect(_on_relay_unavailable)
 	Pairing.relay.state_changed.connect(_on_relay_state_changed)
@@ -46,7 +46,7 @@ func _ready() -> void:
 	# O nome e o visual da conta de quem sentou chegam depois da chegada.
 	Net.names_changed.connect(_refresh_seats)
 	Pairing.nfc.failed.connect(_show_error)
-	%BotsButton.pressed.connect(_start_with_bots)
+	%StartButton.pressed.connect(_start_match)
 	%InviteButton.pressed.connect(_invite)
 	%BackButton.pressed.connect(_back_to_menu)
 	_dress_band()
@@ -183,6 +183,8 @@ func _on_relay_state_changed(state: RelayBridge.State) -> void:
 			var invited := Friends.send_pending_invite(Game.game_id, _code)
 			if not invited.is_empty():
 				%Toast.show_message("Chamei %s para esta sala." % invited, Banner.Kind.INFO)
+		RelayBridge.State.LINKED:
+			%StatusLabel.text = "Mesa cheia. Comece quando todos estiverem prontos."
 		RelayBridge.State.RECONNECTING:
 			%StatusLabel.text = "Conexão instável; tentando de novo…"
 		_:
@@ -222,38 +224,38 @@ func _refresh_seats() -> void:
 		parts.append(Game.round_limit_label())
 	parts.append("%d de %d" % [present.size(), maxi(players, 2)])
 	%SeatsCount.text = " · ".join(parts)
+	_refresh_start_button()
 
 
 ## Quantos já estão na mesa, quando isso é uma pergunta. Numa sala de dois,
 ## "aguardando o outro jogador" já diz tudo — contar "1 de 2" seria informar uma
 ## fração que só tem um valor possível.
 func _waiting_text() -> String:
-	_refresh_bots_button()
 	var players := Game.players_of()
 	if players <= 2:
 		return "Aguardando o outro jogador…"
 	return "Aguardando: %d de %d jogadores." % [Pairing.relay.seats_taken(), players]
 
 
-## "Começar com bots" só aparece quando ele é a saída para um problema real: a
-## mesa não enche. Antes de alguém chegar, o botão diria "jogue sozinho contra
-## três máquinas numa sala on-line", que é o modo solo com passos a mais — e
-## esse já está no menu.
+## O botão do rodapé está sempre lá: apagado, diz o que falta; aceso, começa.
 ##
-## Some assim que a mesa enche, porque aí não falta ninguém para substituir.
-func _refresh_bots_button() -> void:
+## Com a mesa cheia é "Começar". Antes disso, "Começar com bots" só aparece quando
+## ele é a saída para um problema real: a mesa não enche. Antes de alguém chegar,
+## o botão diria "jogue sozinho contra três máquinas numa sala on-line", que é o
+## modo solo com passos a mais — e esse já está no menu.
+func _refresh_start_button() -> void:
 	var taken := Pairing.relay.seats_taken()
-	var players := Game.players_of()
-	var can_start := (
-		Game.mode_available(Game.Mode.SOLO) and players > 2 and taken >= 2 and taken < players
-	)
-	# O botão do rodapé está sempre lá: apagado, diz o que falta; aceso, é a saída
-	# para a mesa que não enche.
-	%BotsButton.disabled = not can_start
-	if can_start:
-		%BotsButton.text = "Começar com %d bot(s)" % (players - taken)
+	var players := maxi(Game.players_of(), 2)
+	var linked := Pairing.relay.state() in [RelayBridge.State.WAITING, RelayBridge.State.LINKED]
+	var full := taken >= players
+	var with_bots := Game.mode_available(Game.Mode.SOLO) and players > 2 and taken >= 2
+	%StartButton.disabled = not linked or not (full or with_bots)
+	if full:
+		%StartButton.text = "Começar"
+	elif with_bots:
+		%StartButton.text = "Começar com %d bot(s)" % (players - taken)
 	else:
-		%BotsButton.text = "Esperando o outro jogador" if players <= 2 else "Esperando jogadores"
+		%StartButton.text = "Esperando o outro jogador" if players <= 2 else "Esperando jogadores"
 
 
 ## A faixa do topo na cor do jogo, e os botões escuros sobre ela.
@@ -352,20 +354,21 @@ func _invitable() -> Array:
 	)
 
 
-## As cadeiras vazias viram máquina, e a partida começa. Quem as joga é este
-## aparelho — o assento 0 —, porque dois aparelhos rolando o dado do mesmo bot
+## Começa a partida. As cadeiras vazias, se houver, viram máquina. Quem as joga é
+## este aparelho — o assento 0 —, porque dois aparelhos rolando o dado do mesmo bot
 ## produziriam dois lances para a mesma vez.
-func _start_with_bots() -> void:
+func _start_match() -> void:
 	var empty := PackedInt32Array()
 	var present := Pairing.relay.present_seats()
-	for seat_index in Game.players_of():
+	for seat_index in maxi(Game.players_of(), 2):
 		if not present.has(seat_index):
 			empty.append(seat_index)
-	if empty.is_empty():
+	if not Net.start_table(empty):
 		return
-	%BotsButton.disabled = true
-	%StatusLabel.text = "Começando com %d bot(s)…" % empty.size()
-	Net.start_with_bots(empty)
+	# Volta a acender se alguém cair no aperto de mão: a chegada e a saída de cada
+	# um redesenham o botão.
+	%StartButton.disabled = true
+	%StatusLabel.text = "Começando…" if empty.is_empty() else "Começando com %d bot(s)…" % empty.size()
 
 
 func _on_opponent_joined(_remote_side: int) -> void:

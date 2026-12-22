@@ -447,7 +447,7 @@ describe('espectadores', () => {
 
   // A lista ao vivo é o avesso da pública: só salas listadas **cheias**. Uma
   // sala privada continua só de quem tem o código.
-  it('lista ao vivo só partida pública com a mesa cheia, mais nova primeiro', () => {
+  it('lista ao vivo só partida pública começada e com a mesa cheia, mais nova primeiro', () => {
     let clock = 1_000;
     const rooms = registry(() => clock);
     rooms.openRoom('PRIV02', 'chess', new FakeSocket());
@@ -461,6 +461,8 @@ describe('espectadores', () => {
     rooms.openRoom('LIVE02', 'checkers', new FakeSocket(), true);
     rooms.joinRoom('LIVE02', new FakeSocket());
 
+    assert.deepEqual(rooms.listLive(10), [], 'cheia, mas quem abriu ainda não começou');
+    for (const room of rooms.all()) room.started = true;
     assert.deepEqual(rooms.listLive(10).map((room) => room.code), ['LIVE02', 'LIVE01']);
     assert.deepEqual(rooms.listLive(1).map((room) => room.code), ['LIVE02']);
     assert.deepEqual(

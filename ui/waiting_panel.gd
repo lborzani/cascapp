@@ -139,13 +139,16 @@ func show_room(
 	_seats.local_seat = maxi(local_seat, 0)
 	_seats.present = present
 	_seats.refresh()
-	if capacity > 2:
-		var full := present.size() >= capacity
-		_hint.text = "Mesa cheia." if full else "Quem abriu a sala começa quando quiser."
-		_start.text = "Entrando na partida…" if full else "Esperando a mesa encher"
-	else:
-		_hint.text = "A partida começa assim que quem abriu a sala estiver pronto."
+	# O assento 0 é de quem abriu, e só ele começa. Vazia, a lista ainda não chegou.
+	if not present.is_empty() and not present.has(0):
+		_hint.text = "Quem abriu a sala caiu ou saiu. Se demorar a voltar, desista e entre em outra."
 		_start.text = "Esperando quem abriu a sala"
+	elif present.size() >= seats:
+		_hint.text = "Mesa cheia. A partida começa quando quem abriu a sala tocar em Começar."
+		_start.text = "Esperando quem abriu a sala"
+	else:
+		_hint.text = "Quem abriu a sala começa quando quiser."
+		_start.text = "Esperando a mesa encher"
 	visible = true
 
 

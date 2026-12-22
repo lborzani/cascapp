@@ -485,6 +485,14 @@ describe('relay', () => {
     viewer.send({ t: 'watch', room: 'LIVE11' });
     await viewer.next();
 
+    assert.equal(
+      (await live()).rooms.some((room) => room.code === 'LIVE11'),
+      false,
+      'mesa cheia que quem abriu ainda não começou também não'
+    );
+    open.send({ t: 'msg', d: { t: 'welcome' } });
+    assert.equal((await viewer.next()).t, 'msg');
+
     const entry = (await live()).rooms.find((room) => room.code === 'LIVE11');
     assert.ok(entry, 'a mesa cheia e pública aparece');
     assert.equal(entry.game, 'chess');

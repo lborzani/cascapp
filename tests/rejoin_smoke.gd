@@ -74,6 +74,8 @@ func _spawn(player: String) -> Node:
 	bridge.url = _url
 	link.add_child(bridge)
 	branch.add_child(link)
+	# Quem abre começa assim que a mesa enche; `start_table` recusa antes disso.
+	bridge.peer_present.connect(func(_seat: int): link.start_table())
 	_ready_count[link] = 0
 	link.table_ready.connect(func(_seats: int): _ready_count[link] += 1)
 	link.opponent_joined.connect(func(_side: int): _ready_count[link] += 1)
