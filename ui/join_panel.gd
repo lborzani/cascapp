@@ -36,27 +36,18 @@ extends VBoxContainer
 ## o rodapé é onde uma mensagem morre sem ninguém ver.
 signal failed(message: String)
 
-## Tocou em "Criar a minha". Criar sala é pela folha de um jogo, e os jogos moram
+## Tocou em "Criar a minha". Criar sala é pela página de um jogo, e os jogos moram
 ## na aba Jogos: a tela leva para lá — o painel não navega, como nenhum componente
 ## do app. Um caminho só para criar, em vez de dois.
 signal create_requested
 
-## Uma sala aberta é uma pessoa esperando; a lista tem de acompanhar isso sem
-## que ninguém precise puxar para atualizar. Curto o bastante para parecer vivo,
-## longo o bastante para não virar uma requisição por segundo.
-const ROOM_REFRESH := 6.0
-## Jogos que já sabem receber espectador: os que usam `match.gd`. Os outros
-## recebem quem assiste no relay, mas nenhuma tela deles mostraria a partida.
-const WATCHABLE: Array[StringName] = [Game.CHESS, Game.CHECKERS]
-
 ## Trava contra dois toques seguidos em "Entrar", ou um QR lido no meio de uma
 ## tentativa que ainda não respondeu.
-var _joining := false
-var _rooms_timer := 0.0
-## A última resposta do servidor, como veio. O filtro por jogo redesenha a partir
-## daqui.
-var _rooms: Array = []
-var _live: Array = []
+var _joining := false:
+	set(value):
+		_joining = value
+		# Quem já está entrando não precisa da lista: ela para de perguntar.
+		%Rooms.set_process(not value)
 ## Código da sala para onde se está **voltando** com a chave guardada, ou vazio. É o
 ## que transforma um "nenhuma partida com esse código" genérico em "essa partida já
 ## acabou" — e o que diz que a cadeira guardada pode ser esquecida.
@@ -70,7 +61,6 @@ func _ready() -> void:
 	# quebrado; o rodapé da tela já diz `On-line: não` uma vez.
 	visible = Net.relay_available()
 	if not visible:
-		set_process(false)
 		return
 
 	Net.join_failed.connect(_on_join_failed)
@@ -83,8 +73,8 @@ func _ready() -> void:
 	Pairing.nfc.failed.connect(_fail)
 	Pairing.qr_scanner.failed.connect(_fail)
 
-	%RoomsRequest.request_completed.connect(_on_rooms_fetched)
-	%LiveRequest.request_completed.connect(_on_live_fetched)
+	%Rooms.enter_requested.connect(_enter_room)
+	%Rooms.watch_requested.connect(_watch_room)
 	# Não há botão de entrar: a sexta casa entra. Quem acabou de digitar o código
 	# inteiro não deveria ter de procurar um botão.
 	%CodeInput.completed.connect(func(_code: String) -> void: _join_by_code())
@@ -97,13 +87,6 @@ func _ready() -> void:
 	%CreateLink.add_theme_color_override("font_hover_color", AppTheme.ACCENT)
 	%CreateLink.add_theme_font_size_override("font_size", AppTheme.SIZE_BODY_S)
 	%CreateLink.pressed.connect(func() -> void: create_requested.emit())
-	# O ponto de "Ao vivo" pulsa: é a única seção da tela que está acontecendo agora.
-	%LiveDot.draw.connect(func() -> void:
-		%LiveDot.draw_circle(%LiveDot.size * 0.5, 5.0, AppTheme.DANGER)
-	)
-	var pulse := %LiveDot.create_tween().set_loops()
-	pulse.tween_property(%LiveDot, "modulate:a", 0.35, 0.7)
-	pulse.tween_property(%LiveDot, "modulate:a", 1.0, 0.7)
 	%ScanButton.visible = Pairing.qr_scanner.is_available()
 
 	_set_hint()
@@ -115,7 +98,6 @@ func _ready() -> void:
 		Pairing.nfc.listen()
 
 	_offer_rejoin()
-	_fetch_rooms()
 
 
 ## O mesmo cartão da tela inicial, no topo do painel. Quem caiu e vem direto para
@@ -150,132 +132,6 @@ func _exit_tree() -> void:
 	Pairing.qr_scanner.stop()
 
 
-# --- lista de salas abertas ---------------------------------------------------
-
-
-func _process(delta: float) -> void:
-	_rooms_timer -= delta
-	if _rooms_timer <= 0.0:
-		_fetch_rooms()
-
-
-## Só salas que pediram para aparecer, e só enquanto esperam alguém — o servidor
-## já filtra as cheias e as órfãs, então o que chega aqui é sempre entrável.
-func _fetch_rooms() -> void:
-	_rooms_timer = ROOM_REFRESH
-	if _joining:
-		return
-	var address := Net.rooms_url()
-	if address.is_empty():
-		return
-	# Uma requisição por vez: a anterior é abandonada em vez de enfileirada, e o
-	# resultado velho não interessa mais.
-	%RoomsRequest.cancel_request()
-	%RoomsRequest.request(address)
-	%LiveRequest.cancel_request()
-	%LiveRequest.request(Net.live_url())
-
-
-func _on_rooms_fetched(
-	_result: int, code: int, _headers: PackedStringArray, body: PackedByteArray
-) -> void:
-	if code != 200:
-		_set_rooms_placeholder("Não consegui falar com o servidor de partidas.")
-		return
-	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8())
-	if parsed is not Dictionary:
-		_set_rooms_placeholder("Resposta inesperada do servidor.")
-		return
-	show_rooms(Array(parsed.get("rooms", [])))
-
-
-## Pública porque é o que a folha de prints planta para fotografar a lista cheia
-## sem depender de haver partidas abertas de verdade no relay.
-##
-## A resposta fica guardada porque a tela a redesenha sem perguntar de novo: o
-## filtro por jogo é uma pergunta sobre a lista que já chegou, e ir à rede a cada
-## toque num chip seria uma requisição para não descobrir nada novo.
-func show_rooms(rooms: Array) -> void:
-	_rooms = rooms
-	_render_rooms()
-
-
-func _render_rooms() -> void:
-	_clear_rooms()
-	var rooms := _rooms.filter(func(entry: Variant) -> bool: return entry is Dictionary)
-	if rooms.is_empty():
-		# Curto de propósito: as duas saídas estão na tela — o campo logo acima e
-		# "Criar a minha" logo ao lado.
-		_set_rooms_placeholder("Nenhuma sala aberta agora.")
-		return
-
-	%RoomsEmpty.visible = false
-	for entry in rooms:
-		if entry is not Dictionary:
-			continue
-		var card := RoomCard.new()
-		card.code = str(entry.get("code", ""))
-		card.game_id = StringName(str(entry.get("game", Game.CHESS)))
-		card.clock_label = Game.clock_label_for(int(entry.get("tc", 0)))
-		# Um relay antigo não conta quem abriu, e o cartão volta a ser só o jogo.
-		card.host_name = str(entry.get("host", ""))
-		card.age_seconds = int(entry.get("age", 0))
-		# Um relay antigo não conta assentos; dois é o que ele quis dizer.
-		card.seats = int(entry.get("seats", 2))
-		card.taken = int(entry.get("taken", 1))
-		card.pressed.connect(_enter_room.bind(card.game_id, card.code))
-		%RoomRows.add_child(card)
-
-
-## Partidas públicas em andamento. Um relay antigo responde 404 em `/live`, e aí
-## a seção simplesmente não aparece — ela não é o caminho principal desta tela.
-func _on_live_fetched(
-	_result: int, code: int, _headers: PackedStringArray, body: PackedByteArray
-) -> void:
-	var parsed: Variant = JSON.parse_string(body.get_string_from_utf8()) if code == 200 else null
-	show_live(Array(parsed.get("rooms", [])) if parsed is Dictionary else [])
-
-
-## Pública pelo mesmo motivo de [method show_rooms]: dá para plantar a lista.
-func show_live(rooms: Array) -> void:
-	_live = rooms
-	_render_live()
-
-
-func _render_live() -> void:
-	for child in %LiveRows.get_children():
-		child.queue_free()
-	var shown := 0
-	for entry in _live:
-		if entry is not Dictionary:
-			continue
-		var id := StringName(str(entry.get("game", "")))
-		if not WATCHABLE.has(id):
-			continue
-		var card := RoomCard.new()
-		card.code = str(entry.get("code", ""))
-		card.game_id = id
-		card.clock_label = Game.clock_label_for(int(entry.get("tc", 0)))
-		card.host_name = str(entry.get("host", ""))
-		card.watchers = int(entry.get("watchers", 0))
-		card.pressed.connect(_watch_room.bind(card.code))
-		%LiveRows.add_child(card)
-		shown += 1
-	%LiveCaption.visible = shown > 0
-
-
-func _clear_rooms() -> void:
-	for child in %RoomRows.get_children():
-		if child is RoomCard:
-			child.queue_free()
-
-
-func _set_rooms_placeholder(message: String) -> void:
-	_clear_rooms()
-	%RoomsEmpty.text = message
-	%RoomsEmpty.visible = true
-
-
 # --- os quatro caminhos -------------------------------------------------------
 
 
@@ -306,7 +162,7 @@ func _watch_room(code: String) -> void:
 ## O relay confirmou a sala. Jogo que ainda não tem tela de espectador é recusado
 ## aqui, antes de esperar por uma partida que nunca seria desenhada.
 func _on_watching(game_id: String, _capacity: int) -> void:
-	if not _joining or WATCHABLE.has(StringName(game_id)):
+	if not _joining or RoomList.WATCHABLE.has(StringName(game_id)):
 		return
 	Net.leave()
 	_on_join_failed("Assistir ainda não está disponível para %s." % Game.game_title(StringName(game_id)))

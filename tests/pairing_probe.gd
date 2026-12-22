@@ -28,6 +28,7 @@ func _ready() -> void:
 	await _probe_tile_star()
 	await _probe_rejoin_offer()
 	await _probe_game_page()
+	await _probe_page_online()
 	await _probe_formats()
 	await _probe_room_list()
 	await _probe_host()
@@ -562,6 +563,99 @@ func _probe_game_page() -> void:
 	Game.time_control = 0
 
 
+## Salas, partidas ao vivo e amigos na página: só os daquele jogo, e cada toque leva
+## à tela certa.
+func _probe_page_online() -> void:
+	print("salas e amigos na página")
+	if not Net.relay_available():
+		print("  (sem relay configurado — pulando)")
+		return
+	var saved := [Friends.list, Friends.online]
+	Friends.list = []
+	Friends.online = {}
+	Game.reset_to_menu()
+	Game.game_id = Game.CHESS
+	var open_page := func() -> Control:
+		var fresh: Control = load(Nav.GAME_SCENE).instantiate()
+		add_child(fresh)
+		fresh.rooms.freeze()
+		return fresh
+	var page: Control = open_page.call()
+	await get_tree().process_frame
+	_check(Friends.watching, "aberta, a página acompanha quem está online")
+	_check(not page._friends.visible, "sem amigos a seção some")
+	page.rooms.show_rooms([])
+	_check(page.rooms._empty.visible, "sem sala, a lista diz que não há")
+	_check(not page.get_node("%RoomsPill").visible, "e a faixa não anuncia nada")
+
+	var open_rooms := [
+		{"code": "XAD001", "game": "chess", "tc": 0, "host": "Ana"},
+		{"code": "UNO001", "game": "uno", "tc": 0, "seats": 4, "taken": 2},
+		"lixo",
+	]
+	page.rooms.show_rooms(open_rooms)
+	var cards: Array = page.rooms.rows.get_children().filter(func(node: Node) -> bool: return node is RoomCard)
+	_equals(cards.size(), 1, "só as salas do jogo da página")
+	_equals(cards[0].code, "XAD001", "a do xadrez")
+	_check(page.get_node("%RoomsPill").visible, "a faixa diz que há sala")
+	_equals(page.get_node("%RoomsPill").text.strip_edges(), "1 sala", "e quantas")
+	page.rooms.show_live([
+		{"code": "LIVE01", "game": "chess", "tc": 0}, {"code": "LIVE02", "game": "checkers", "tc": 0},
+	])
+	_equals(page.rooms.live_rows.get_child_count(), 1, "ao vivo também é só do jogo")
+
+	# Amigos: quem está livre aparece; quem joga, espera numa sala ou está fora, não.
+	Friends.list = [{"id": "ana", "name": "Ana"}, {"id": "bia", "name": "Bia"}, {"id": "caio", "name": "Caio"}]
+	Friends.online = {"bia": {"id": "bia", "room": "", "game": ""}, "caio": {"id": "caio", "room": "R00M01", "game": "chess"}}
+	Friends.changed.emit()
+	_check(page._friends.visible, "com amigos a seção aparece")
+	_equals(
+		page._friend_row.get_children().map(func(tile: Node) -> String: return tile.get_meta(&"friend_id")),
+		["bia"], "só com quem está livre"
+	)
+	_check(not page._friends_empty.visible, "sem o aviso de ninguém online")
+
+	# Fora do ar: nada de sala nem de convite para uma partida que não começa.
+	Account.games_off = {"chess": "Volta já."}
+	Account.games_changed.emit()
+	_check(not page._online.visible and not page.get_node("%RoomsPill").visible, "fora do ar, salas e amigos somem")
+	Account.games_off = {}
+	Account.games_changed.emit()
+
+	Game.listed_room = true
+	var tile: Button = page._friend_row.get_child(0)
+	var room := await _follow(tile.pressed.emit)
+	_equals(room.scene_file_path, "res://scenes/pairing.tscn", "tocar no amigo abre a sala")
+	_check(not Game.listed_room, "privada")
+	page.free()
+	_equals(Friends.pending_invite, "bia", "com o convite dele esperando ela abrir")
+	await _leave_scene(room)
+	_equals(Friends.pending_invite, "", "e sair da sala desiste dele")
+	Net.leave()
+	Game.reset_to_menu()
+
+	for wanted: Array in [["XAD001", false], ["LIVE01", true]]:
+		Game.game_id = Game.CHESS
+		page = open_page.call()
+		page.rooms.show_rooms(open_rooms)
+		page.rooms.show_live([{"code": "LIVE01", "game": "chess", "tc": 0}])
+		await get_tree().process_frame
+		var source: Node = page.rooms.live_rows if wanted[1] else page.rooms.rows
+		var card: RoomCard = source.get_child(source.get_child_count() - 1)
+		var join := await _follow(card.pressed.emit)
+		_equals(join.scene_file_path, "res://scenes/join.tscn", "tocar na sala vai pela tela de entrar")
+		_equals(Net._expected_code, wanted[0], "com o código dela")
+		_equals(Net.is_spectator, wanted[1], "assistindo só na ao vivo")
+		page.free()
+		Net.leave()
+		await _leave_scene(join)
+		Game.reset_to_menu()
+	_check(not Friends.watching, "fechada, a página para de perguntar pelos amigos")
+	Friends.list = saved[0]
+	Friends.online = saved[1]
+	Game.game_id = Game.CHESS
+
+
 ## A lista pública é opt-in e o padrão é privado. Verificado contra o relay de
 ## verdade porque o que está em jogo é o acordo entre o campo `listed` do
 ## cliente e o filtro do servidor — os dois lados podem estar certos sozinhos e
@@ -597,6 +691,15 @@ func _probe_room_list() -> void:
 		if str(entry.get("code", "")) == public_code:
 			_equals(str(entry.get("game", "")), "chess", "com o jogo")
 			_equals(int(entry.get("tc", -1)), 2, "e com o ritmo")
+	# A mesma resposta pelo componente que a tela usa, com e sem filtro por jogo.
+	for wanted: Array in [[&"", true], [Game.CHESS, true], [Game.UNO, false]]:
+		var list := RoomList.new()
+		list.game_id = wanted[0]
+		add_child(list)
+		await list.counted
+		var found := list.rows.get_children().any(func(node: Node) -> bool: return node is RoomCard and node.code == public_code)
+		_equals(found, wanted[1], "a lista da tela mostra a sala, filtro: %s" % [wanted[0]])
+		list.queue_free()
 	Net.leave()
 	await get_tree().process_frame
 
@@ -785,31 +888,34 @@ func _probe_guest() -> void:
 	# responde as duas perguntas de uma vez — inclusive quando o jogo é outro.
 	Net.leave()
 	panel._joining = false
-	panel.show_rooms([{"code": "AB12CD", "game": "checkers", "tc": 0, "age": 30}])
-	var rooms := panel.get_node("%RoomRows").get_children()
+	var list: RoomList = panel.get_node("%Rooms")
+	list.show_rooms([{"code": "AB12CD", "game": "checkers", "tc": 0, "age": 30}])
+	var rooms := list.rows.get_children()
 	var card: RoomCard = rooms[rooms.size() - 1]
 	_equals(card.code, "AB12CD", "a sala vira um cartão na lista")
 	card.pressed.emit()
 	await get_tree().process_frame
 	_equals(Net._expected_code, "AB12CD", "tocar na sala procura o código dela")
+	_check(not list.is_processing(), "e a lista para de perguntar")
 	_equals(Game.game_id, Game.CHECKERS, "e leva o jogo da sala, não o que estava escolhido")
 
 	# Ao vivo: só os jogos que já têm tela de espectador, e o toque vai assistir.
 	Net.leave()
 	panel._joining = false
-	panel.show_live([
+	_check(list.is_processing(), "quem desistiu volta a ver a lista viva")
+	list.show_live([
 		{"code": "LIVE01", "game": "chess", "tc": 0, "host": "Ana", "watchers": 2},
 		{"code": "LIVE02", "game": "ludo", "tc": 0, "watchers": 0},
 	])
-	var live := panel.get_node("%LiveRows").get_children()
+	var live := list.live_rows.get_children()
 	_equals(live.size(), 1, "a lista ao vivo mostra só jogo que dá para assistir")
-	_check(panel.get_node("%LiveCaption").visible, "com o título da seção")
+	_check(list.live_caption.visible, "com o título da seção")
 	(live[0] as RoomCard).pressed.emit()
 	await get_tree().process_frame
 	_equals(Net._expected_code, "LIVE01", "tocar na partida ao vivo vai assistir")
 	_check(Net.is_spectator, "como espectador")
-	panel.show_live([])
-	_check(not panel.get_node("%LiveCaption").visible, "sem partida ao vivo a seção some")
+	list.show_live([])
+	_check(not list.live_caption.visible, "sem partida ao vivo a seção some")
 
 	_check(panel.find_child("WatchButton", true, false) == null, "assistir não é mais um botão ao lado do código")
 	_check(panel.find_child("JoinButton", true, false) == null, "nem entrar: a sexta casa entra")
@@ -828,7 +934,7 @@ func _probe_guest() -> void:
 	)
 	_check(not Net.is_spectator, "e a sala é deixada")
 
-	# Criar sala tem um caminho só: a folha de um jogo, na aba Jogos. Daqui, o
+	# Criar sala tem um caminho só: a página de um jogo, na aba Jogos. Daqui, o
 	# link leva para lá.
 	Net.leave()
 	panel._joining = false

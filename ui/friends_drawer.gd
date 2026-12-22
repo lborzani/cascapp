@@ -392,7 +392,7 @@ func _action(id: String, status: Variant) -> Button:
 			_fill()
 		)
 		return button
-	if bool(status.get("playing", false)) and JoinPanel.WATCHABLE.has(StringName(str(status.get("game", "")))):
+	if bool(status.get("playing", false)) and RoomList.WATCHABLE.has(StringName(str(status.get("game", "")))):
 		button.text = "Assistir"
 		button.theme_type_variation = &"GhostButton"
 		button.pressed.connect(func() -> void:

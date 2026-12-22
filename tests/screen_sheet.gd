@@ -21,6 +21,9 @@ const SHOTS := [
 	["res://scenes/main_menu.tscn", "01f_bonus_diario"],
 	["res://scenes/main_menu.tscn", "01j_manutencao"],
 	["res://scenes/game_page.tscn", "01k_pagina_manutencao"],
+	["res://scenes/game_page.tscn", "01l_pagina_salas"],
+	["res://scenes/game_page.tscn", "01m_pagina_salas_faixa"],
+	["res://scenes/game_page.tscn", "01n_pagina_sem_salas"],
 	["res://scenes/match.tscn", "02b_regras_mesa"],
 	["res://scenes/match.tscn", "02_xadrez"],
 	["res://scenes/match.tscn", "03_damas"],
@@ -284,6 +287,18 @@ func _next() -> void:
 			Prefs.set_welcomed()
 			Game.game_id = Game.POOL
 			Account.games_off = {"pool": "A sinuca volta hoje à noite, de mesa nova."}
+		"01l_pagina_salas", "01m_pagina_salas_faixa", "01n_pagina_sem_salas":
+			# Xadrez rolado até as salas; o nome mais comprido com a pílula na faixa;
+			# e um jogo sem sala nem amigo livre.
+			Game.game_id = {"01l": Game.CHESS, "01m": Game.BATTLESHIP, "01n": Game.UNO}[shot.left(3)]
+			Friends.list = [
+				{"id": "evaevaevaeva123", "name": "Eva", "avatar": "", "look": {"frame": "frame_gold", "hair": "hair_long", "skin": "skin_1"}},
+				{"id": "brunobrunobru12", "name": "Maria Aparecida Jr", "avatar": "", "look": {"hair": "hair_curly", "skin": "skin_4"}},
+				{"id": "carlacarlacarl1", "name": "Carla", "avatar": "", "look": {}},
+			]
+			if shot != "01n_pagina_sem_salas":
+				for friend: Dictionary in Friends.list:
+					Friends.online[friend["id"]] = {"id": friend["id"], "game": "", "room": "", "playing": false}
 		"01f_bonus_diario":
 			# O aviso que a entrada na conta deixa para o menu.
 			Prefs.set_welcomed()
@@ -589,6 +604,19 @@ func _next() -> void:
 
 	_scene = load(_shots[_index][0]).instantiate()
 	_stage.add_child(_scene)
+	if _scene.scene_file_path == Nav.GAME_SCENE:
+		# Salas plantadas em toda página do jogo, como na aba Online abaixo.
+		_scene.rooms.freeze()
+		var busy := shot in ["01l_pagina_salas", "01m_pagina_salas_faixa"]
+		_scene.rooms.show_rooms([
+			{"code": "K7QW2M", "game": "chess", "tc": 2, "age": 20, "host": "Lucas"},
+			{"code": "PX9WT4", "game": "chess", "tc": 4, "age": 3900, "host": "Maria Aparecida Jr"},
+			{"code": "N4V4L2", "game": "battleship", "tc": 0, "age": 40, "host": "Guidon"},
+		] if busy else [])
+		_scene.rooms.show_live([{"code": "W4TCH2", "game": "chess", "tc": 2, "host": "Guidon", "watchers": 3}] if busy else [])
+		if shot == "01l_pagina_salas":
+			# Depois do primeiro quadro: antes dele a página ainda não tem altura.
+			get_tree().create_timer(0.1).timeout.connect(_scene.get_node("%RoomsPill").pressed.emit)
 	if shot == "02_xadrez":
 		_setup_check(_scene)
 	elif shot == "05_entrar":
@@ -600,14 +628,13 @@ func _next() -> void:
 		# duas, a resposta real (vazia) chega no meio da contagem até o print e
 		# apaga o que foi plantado.
 		var panel: JoinPanel = _scene.get_node("%JoinPanel")
-		panel.set_process(false)
-		panel.get_node("%RoomsRequest").cancel_request()
-		panel.get_node("%LiveRequest").cancel_request()
-		panel.show_live([
+		var list: RoomList = panel.get_node("%Rooms")
+		list.freeze()
+		list.show_live([
 			{"code": "W4TCH2", "game": "chess", "tc": 2, "host": "Guidon", "watchers": 3},
 			{"code": "D4M4S9", "game": "checkers", "tc": 0, "watchers": 0},
 		])
-		panel.show_rooms([
+		list.show_rooms([
 			{"code": "K7QW2M", "game": "chess", "tc": 2, "age": 20, "host": "Lucas"},
 			# Mesa de quatro com apelido no limite: é a linha mais comprida que a
 			# lista consegue produzir, e é ela que diz se o cartão aguenta.

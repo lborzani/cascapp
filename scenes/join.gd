@@ -65,7 +65,7 @@ func _ready() -> void:
 	%Tabs.current = AppTabs.ONLINE
 	%Tabs.picked.connect(_go_tab)
 
-	# Criar sala é pela folha de um jogo, e os jogos moram na outra aba.
+	# Criar sala é pela página de um jogo, e os jogos moram na outra aba.
 	%JoinPanel.create_requested.connect(func() -> void:
 		Sound.play(Sound.Cue.TAP)
 		_back_to_menu()
