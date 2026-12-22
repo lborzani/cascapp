@@ -15,6 +15,9 @@ extends Node3D
 const TRACKS := ["metropole", "orla", "salao"]
 const TRACK_PATH := "res://assets/kart/tracks/%s"
 const ROAD_WIDTH := 10.0
+## A esta distância da câmera (m, até o meio do bloco) os prédios trocam para a
+## versão simples, com um terço dos triângulos.
+const SIMPLE_FROM := 65.0
 
 ## A câmera: atrás e acima do kart, e o ponto para onde ela olha, à frente dele.
 const CAMERA_BACK := 3.8
@@ -278,6 +281,12 @@ func _build_track(data: Dictionary) -> void:
 		# Onde o tampo do tabuleiro já é o chão, o asfalto só tem colisão.
 		if node.name == "road_ghost":
 			node.visible = false
+		if node.name.begins_with("detail_"):
+			var far: MeshInstance3D = model.find_child(node.name.replace("detail_", "simple_"), true, false)
+			# A mesma caixa nos dois: a distância é até o meio dela, e a troca é no mesmo quadro.
+			far.custom_aabb = node.get_aabb()
+			node.visibility_range_end = SIMPLE_FROM
+			far.visibility_range_begin = SIMPLE_FROM
 	var body := StaticBody3D.new()
 	var shape := CollisionShape3D.new()
 	var trimesh := ConcavePolygonShape3D.new()

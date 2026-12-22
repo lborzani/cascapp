@@ -10,6 +10,8 @@ Plano "2026-12-06 - Cascapp kart com os avatares" no vault, Fase 4. Saídas:
 - assets/kart/tracks/<nome>.glb       `road*` e `wall*` têm colisão (`road_ghost`
   só colisão, sem desenho: ali quem aparece é o tampo do tabuleiro); `scenery_*`
   é o cenário, em blocos de CHUNK m para a câmera descartar o que não vê;
+  `detail_*` e `simple_*` são os mesmos prédios, inteiros e só com as faces
+  grandes: a Godot troca um pelo outro com a distância;
 - assets/kart/tracks/<nome>.json      a linha central (eixos da Godot), e o céu.
 
 O traçado é uma volta de retas ligadas por arcos (vértice e raio), amostrada a
@@ -18,6 +20,7 @@ vértices, com um material só, como no kit da Metrópole. Metros, chão em z 0,
 largada para +y.
 """
 
+import functools
 import json
 import math
 import os
@@ -51,6 +54,7 @@ WALL_H = 0.9
 WALL_T = 0.5
 STEP = 2.5
 CHUNK = 60.0
+BLOCK = 30.0  # os prédios, que mudam de versão com a distância
 EDGE = HALF + WALL_T
 
 
@@ -202,6 +206,19 @@ def seen(verts, faces):
     return out
 
 
+def covered(verts, faces, colors):
+    """As faces atrás de outra maior, de outra cor e no mesmo plano (a parede lateral
+    do casario): na Godot as duas brigam pelo mesmo pixel."""
+    items = []
+    for face, color in zip(faces, colors):
+        p = np.array([verts[i] for i in face])
+        n = sum(np.cross(b - p[0], c - p[0]) for b, c in zip(p[1:], p[2:]))
+        area = np.linalg.norm(n) / 2
+        items.append((n / max(2 * area, 1e-12), area, p.min(0), p.max(0), p[0], color))
+    return [any(area < a and color != c and n @ m > 0.999 and abs((q - p) @ n) < 1e-3 and (lo >= l - 0.002).all() and (hi <= h + 0.002).all()
+                for m, a, l, h, q, c in items) for n, area, lo, hi, p, color in items]
+
+
 def city(name):
     """Um modelo do kit da Metrópole, do `.glb` já pintado (frente para -y)."""
     if name in LIGHT:
@@ -217,7 +234,7 @@ def city(name):
         faces = [tuple(f.vertices) for f in me.polygons]
         pick = (lambda f: f.loop_start) if color.domain == "CORNER" else (lambda f: f.vertices[0])
         colors = [tuple(color.data[pick(f)].color)[:3] for f in me.polygons]
-        keep = seen(verts, faces)
+        keep = [a and not b for a, b in zip(seen(verts, faces), covered(verts, faces, colors))]
         for k, face in enumerate(faces):
             # As beiradas finas (topo de janela, ponta de laje) somem de longe.
             pts = [V(verts[i]) for i in face]
@@ -237,6 +254,20 @@ def city(name):
         for o in loaded:
             bpy.data.objects.remove(o)
     return _city[name]
+
+
+BUILDINGS = ("casario_0", "casario_1", "casario_2", "boteco", "predio_0", "predio_1", "predio_2", "predio_3", "torre_0", "torre_1")
+
+
+@functools.cache
+def simple(name):
+    """O prédio visto de longe: só as faces grandes, com um terço dos triângulos."""
+    verts, faces, colors = city(name)
+    big = []
+    for face in faces:
+        pts = [V(verts[i]) for i in face]
+        big.append(sum(((b - pts[0]).cross(c - pts[0]) for b, c in zip(pts[1:], pts[2:])), V()).length / 2 > 0.02)
+    return (verts, *([v for v, k in zip(values, big) if k] for values in (faces, colors)))
 
 
 # --- o traçado ----------------------------------------------------------------
@@ -379,6 +410,7 @@ class World:
         self.road, self.ghost, self.wall, self.scenery = Soup(), Soup(), Soup(), Soup()
         self.rnd = random.Random(seed)
         self.boxes = []
+        self.blocks = {}  # {bloco: (prédios inteiros, prédios simples)}
 
     # O chão embaixo de um ponto: a média dos trechos perto, os de mais perto valendo mais.
     def land(self, x, y):
@@ -510,7 +542,13 @@ class World:
             c, s = math.cos(turn), math.sin(turn)
             z = min(self.ground(x + c * a * size[0] / 2 - s * b * size[1] / 2, y + s * a * size[0] / 2 + c * b * size[1] / 2)
                     for a in (-1, 0, 1) for b in (-1, 0, 1))
-        self.scenery.add(shape, (x, y, z), turn, scale, tint)
+        name = next((n for n in BUILDINGS if _city.get(n) is shape), None)
+        if name:
+            near, far = self.blocks.setdefault("%d_%d" % (x // BLOCK + 10, y // BLOCK + 10), (Soup(), Soup()))
+            near.add(shape, (x, y, z), turn, scale, tint)
+            far.add(simple(name), (x, y, z), turn, scale, tint)
+        else:
+            self.scenery.add(shape, (x, y, z), turn, scale, tint)
         return True
 
     def row(self, s0, s1, side, pick, back, margin):
@@ -1350,6 +1388,9 @@ def objects(world):
         key = "far" if wide > CHUNK else "%d_%d" % tuple(int(sum(p[k] for p in pts) / len(pts) // CHUNK) + 5 for k in (0, 1))
         chunks.setdefault(key, Soup()).poly(pts, color)
     out += [to_object("scenery_" + key, soup, mat) for key, soup in sorted(chunks.items())]
+    for key, (near, far) in sorted(world.blocks.items()):
+        out += [to_object("detail_" + key, near, mat), to_object("simple_" + key, far, mat)]
+        out[-1].hide_render = True
     return out
 
 
@@ -1371,7 +1412,7 @@ def heaviest(track, objs):
     """O máximo de triângulos na câmera do jogo ao longo da volta (os blocos que
     tocam os 68° na vertical, 16:9 deitado de celular), sem karts nem sombra."""
     half = math.atan(math.tan(math.radians(40)) * W / H)
-    items = [(np.array([v.co[:2] for v in o.data.vertices]), sum(len(p.vertices) - 2 for p in o.data.polygons)) for o in objs if o.name != "road_ghost"]
+    items = [(np.array([v.co[:2] for v in o.data.vertices]), sum(len(p.vertices) - 2 for p in o.data.polygons)) for o in objs if not o.hide_render]
     items = [([(x, y) for x in (a[:, 0].min(), a[:, 0].max()) for y in (a[:, 1].min(), a[:, 1].max())], n) for a, n in items]
     best = (0, 0)
     for i in range(0, track.n, 4):
@@ -1403,9 +1444,9 @@ def main():
         with open(os.path.join(ASSETS, name + ".json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(data, f, ensure_ascii=False)
         objs = objects(world)
-        print("  %d triângulos: pista %d, mureta %d, cenário %d em %d blocos" % (
-            sum(s.tris() for s in (world.road, world.wall, world.ghost, world.scenery)), world.road.tris() + world.ghost.tris(),
-            world.wall.tris(), world.scenery.tris(), len(objs) - 2))
+        near, far = (sum(pair[k].tris() for pair in world.blocks.values()) for k in (0, 1))
+        print("  triângulos: pista %d, mureta %d, cenário %d, prédios %d (de longe, %d); %d blocos" % (
+            world.road.tris() + world.ghost.tris(), world.wall.tris(), world.scenery.tris(), near, far, len(objs)))
         print("  no pior ponto a câmera pega %d triângulos (a %d m da largada)" % heaviest(track, objs))
         light(bpy.context.scene, spec)
         sheet(name, track, spec)
