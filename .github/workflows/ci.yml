@@ -100,7 +100,8 @@ jobs:
   contas:
     name: Contas e Stockfish (Godot headless)
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Compilar o Stockfish já levou quase nove minutos; com o cache são segundos.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
 
@@ -119,11 +120,23 @@ jobs:
       # O mesmo motor do APK: Stockfish 15.1 sem a rede embutida, com a
       # avaliação clássica (`android_plugin/build_stockfish.sh`). O do apt é
       # outra versão, com rede, e não pegaria o app esquecendo o `Use NNUE`.
-      - name: Stockfish (UCI)
+      - name: Stockfish em cache
+        id: stockfish
+        uses: actions/cache@v5
+        with:
+          path: ~/stockfish
+          key: stockfish-15.1-x86-64-modern-sem-rede
+
+      - name: Compilar o Stockfish
+        if: steps.stockfish.outputs.cache-hit != 'true'
         run: |
           curl -fsSL https://github.com/official-stockfish/Stockfish/archive/refs/tags/sf_15.1.tar.gz | tar xz -C /tmp
           make -C /tmp/Stockfish-sf_15.1/src -j"$(nproc)" build ARCH=x86-64-modern EXTRACXXFLAGS=-DNNUE_EMBEDDING_OFF > /tmp/sf-build.log 2>&1 || { tail -30 /tmp/sf-build.log; exit 1; }
-          STOCKFISH=/tmp/Stockfish-sf_15.1/src/stockfish godot --headless --path . --script res://tests/stockfish_probe.gd
+          mkdir -p ~/stockfish
+          cp /tmp/Stockfish-sf_15.1/src/stockfish ~/stockfish/
+
+      - name: Stockfish (UCI)
+        run: STOCKFISH=~/stockfish/stockfish godot --headless --path . --script res://tests/stockfish_probe.gd
 
       # A conta anônima e a loja contra um PocketBase de verdade, na mesma versão
       # do servidor (lida do Dockerfile) e com as mesmas migrations. Fora daqui o

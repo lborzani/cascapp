@@ -237,6 +237,8 @@ var queue_position := -1
 ## Histórico que chegou antes de existir tela para recebê-lo. Ver o tratador de
 ## `sync` e [method claim_sync].
 var _pending_sync := {}
+## A frota do outro lado que chegou antes da tela, pelo mesmo motivo.
+var _pending_fleet := PackedInt32Array()
 
 var _expected_code := ""
 var _relay_wired := false
@@ -300,6 +302,7 @@ func leave() -> void:
 	looks = {}
 	verified_seats = {}
 	_pending_sync = {}
+	_pending_fleet = PackedInt32Array()
 	is_spectator = false
 	_watch_started = false
 	white_seat = 0
@@ -610,6 +613,11 @@ func sync_is_news(moves: Array, mine: Array) -> bool:
 ## numa partida em curso: sem ela o histórico chega antes da cena e some, e o
 ## recém chegado joga um tabuleiro no início contra três que estão no meio.
 func claim_sync() -> void:
+	# A frota antes: sem ela o histórico da batalha naval não tem onde cair.
+	if not _pending_fleet.is_empty():
+		var fleet := _pending_fleet
+		_pending_fleet = PackedInt32Array()
+		fleet_received.emit(fleet)
 	if _pending_sync.is_empty():
 		return
 	var pending := _pending_sync
@@ -736,7 +744,11 @@ func _handle_message(message: Dictionary, from_seat: int) -> void:
 				return
 			sync_received.emit(history, clocks)
 		"fleet":
-			fleet_received.emit(_packed(message.get("f")))
+			var fleet := _packed(message.get("f"))
+			if fleet_received.get_connections().is_empty():
+				_pending_fleet = fleet
+				return
+			fleet_received.emit(fleet)
 		"rematch":
 			rematch_requested.emit()
 		"rematch_ok":

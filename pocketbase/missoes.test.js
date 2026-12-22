@@ -6,6 +6,7 @@
 const test = require("node:test")
 const assert = require("node:assert")
 const missoes = require("./pb_hooks/missoes.js")
+const { GAMES } = require("./pb_hooks/loja.js")
 
 const m = (key, track, kind, extra) =>
   Object.assign({ key, track, kind, game: "", target: 2, title: "", reward_coins: 10, reward_items: [], active: true, event: "" }, extra)
@@ -109,7 +110,7 @@ test("missão salva pelo admin", () => {
   assert.notStrictEqual(missoes.missionProblem(m("a", "event", "play")), "", "evento sem evento")
   assert.notStrictEqual(missoes.missionProblem(m("a", "daily", "play", { event: "ev1" })), "", "diária com evento")
   assert.notStrictEqual(missoes.missionProblem(m("a", "daily", "play", { reward_coins: 0 })), "", "não paga nada")
-  assert.strictEqual(missoes.missionProblem(m("a", "perm", "variety", { target: 8 })), "")
-  assert.notStrictEqual(missoes.missionProblem(m("a", "perm", "variety", { target: 9 })), "", "mais jogos do que existem")
+  assert.strictEqual(missoes.missionProblem(m("a", "perm", "variety", { target: GAMES.length })), "")
+  assert.notStrictEqual(missoes.missionProblem(m("a", "perm", "variety", { target: GAMES.length + 1 })), "", "mais jogos do que existem")
   assert.notStrictEqual(missoes.missionProblem(m("a", "perm", "variety", { game: "uno" })), "", "variados num jogo só")
 })

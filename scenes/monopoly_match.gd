@@ -816,6 +816,7 @@ func _run_bot() -> void:
 	if MonopolyRules.phase_of(_state) == MonopolyRules.Phase.DRAW:
 		return
 
+	_rules.traders = _bot_seats
 	var choice := _rules.best_move(_state, _rules.generate_moves(_state))
 	if choice == null:
 		return

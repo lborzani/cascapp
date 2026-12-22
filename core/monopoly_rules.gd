@@ -1332,6 +1332,10 @@ const BOT_RESERVE := 140
 ## o caixa é a melhor pista disponível de em que fase da partida se está.
 const BOT_BAIL_CASH := 400
 
+## Os assentos a quem o bot pode propor troca: as outras máquinas da mesa. Quem
+## preenche é a cena. Vazio, ele não propõe a ninguém.
+var traders := PackedInt32Array()
+
 
 ## Escolha do bot entre os lances legais de agora.
 ##
@@ -1370,11 +1374,9 @@ func best_move(state: MatchState, moves: Array[Move]) -> Move:
 
 ## Aceita a proposta que o deixa mais rico, pelo preço de tabela das escrituras.
 ##
-## O bot **responde, e não propõe**, e isso é deliberado. Um bot que propõe
+## A gente ele só **responde**, e isso é deliberado: um bot que propõe a uma pessoa
 ## precisa de um freio contra o laço óbvio — proponho, você recusa, proponho de
-## novo — e o freio é uma contagem de propostas por turno em `meta`, sincronizada
-## e testada, para um ganho que é conversa entre máquinas. Trocar continua sendo
-## uma jogada de quem está segurando o celular.
+## novo. Entre máquinas o freio não faz falta: ver [method _bot_offer].
 func _bot_trading(state: MatchState, responder: int, moves: Array[Move]) -> Move:
 	var balance := offer_cash(state)
 	for tile in offer_give(state):
@@ -1449,6 +1451,44 @@ func _would_complete(state: MatchState, player: int, tile: int) -> bool:
 	return true
 
 
+## Compra de outra máquina as casas que faltam para fechar uma cor.
+##
+## Sem isto a partida "até a falência" podia não acabar: com cada cor repartida
+## ninguém constrói, o aluguel não passa do salário da volta, e o caixa de todos só
+## cresce.
+##
+## O preço é o menor que [method _bot_trading] aceita, então a resposta é sempre
+## sim e a proposta não se repete.
+func _bot_offer(state: MatchState, player: int) -> Move:
+	var best: Move = null
+	var best_cost := 0
+	for group in MonopolyBoard.Group.values():
+		if group == MonopolyBoard.Group.NONE:
+			continue
+		var wanted := PackedInt32Array()
+		var partner := NO_OWNER
+		var split := false
+		for tile in MonopolyBoard.group_tiles(group):
+			var owner := owner_of(state, tile)
+			if owner == player:
+				continue
+			split = split or owner == NO_OWNER or (partner != NO_OWNER and owner != partner)
+			partner = owner
+			wanted.append(tile)
+		if split or not traders.has(partner) or wanted.size() == MonopolyBoard.group_tiles(group).size():
+			continue
+		var cost := 1
+		for tile in wanted:
+			cost += _trade_value(state, partner, tile)
+		if cash_of(state, player) - cost < BOT_RESERVE or (best != null and cost <= best_cost):
+			continue
+		var path := offer_path(partner, cost, PackedInt32Array(), wanted)
+		if _offer_is_legal(state, path):
+			best = _act(Array(path))
+			best_cost = cost
+	return best
+
+
 ## Constrói enquanto sobra reserva, resgata hipoteca quando está rico, e encerra.
 ##
 ## A ordem importa: construir é o que rende, resgatar é o que devolve renda
@@ -1456,6 +1496,9 @@ func _would_complete(state: MatchState, player: int, tile: int) -> bool:
 ## a tela pergunta de novo — assim ele constrói várias casas num turno sem que
 ## isto precise saber quantas cabem.
 func _bot_managing(state: MatchState, player: int, moves: Array[Move]) -> Move:
+	var offer := _bot_offer(state, player)
+	if offer != null:
+		return offer
 	var purse := cash_of(state, player)
 	var best: Move = null
 	var best_score := 0.0

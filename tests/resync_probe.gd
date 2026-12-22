@@ -11,6 +11,7 @@ extends Node
 ## - **o lance final que chega pelo histórico acaba a partida** na tela também;
 ## - **na Metrópole**, um lance adiantado pede o que falta, um histórico no meio da
 ##   animação não aplica o lance duas vezes, e a carta de quem saiu é tirada;
+## - **na batalha naval**, quem reabre o app encontra a frota que tinha confirmado;
 ## - **a cadeira de quem sai vira máquina e volta a ser dele**, com o aviso certo;
 ## - **quem volta para uma mesa vazia não espera para sempre**.
 
@@ -59,6 +60,7 @@ func _ready() -> void:
 	await _probe_monopoly_gap()
 	await _probe_monopoly_history_mid_roll()
 	await _probe_monopoly_card_of_who_left()
+	await _probe_fleet_after_restart()
 	await _probe_empty_pair()
 	await _probe_empty_table()
 
@@ -70,7 +72,7 @@ func _ready() -> void:
 
 
 ## A cena de `id` em rede, vista do assento `seat`, com a partida já aberta.
-func _open(id: StringName, seats: int, seat: int, option: int) -> Node:
+func _open(id: StringName, seats: int, seat: int, option: int, fleets := true) -> Node:
 	Game.mode = Game.Mode.ONLINE
 	Game.game_id = id
 	Net.game_id = id
@@ -86,9 +88,11 @@ func _open(id: StringName, seats: int, seat: int, option: int) -> Node:
 	var scene: Node = load(Game.match_scene(id)).instantiate()
 	add_child(scene)
 	await get_tree().process_frame
-	if id == Game.BATTLESHIP:
+	if id == Game.BATTLESHIP and fleets:
 		_place_fleets(scene)
-	_wire.sent.clear()
+		_wire.sent.clear()
+	elif id != Game.BATTLESHIP:
+		_wire.sent.clear()
 	return scene
 
 
@@ -237,6 +241,51 @@ func _probe_monopoly_card_of_who_left() -> void:
 	)
 	_equals(draws.size(), 1, "com uma carta só para os outros")
 	await _close(scene)
+
+
+## O processo morreu no meio da batalha naval. Na volta, a frota do outro e o
+## histórico chegam antes da tela, e a frota daqui só existe no disco.
+func _probe_fleet_after_restart() -> void:
+	print("batalha naval: o app reaberto")
+	Net._expected_code = "NAVAL7"
+	var before := await _open(Game.BATTLESHIP, 2, 1, 0, false)
+	_equals(before._phase, before.Phase.PLACING, "partida nova começa pelo posicionamento")
+	before._shuffle()
+	before._confirm_fleet()
+	var fleet: PackedInt32Array = before._draft
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 9
+	var theirs := BattleshipRules.random_fleet(rng)
+	Net.fleet_received.emit(theirs)
+	_advance(before._rules, before._state, 6)
+	var history: Array = before._state.history.duplicate(true)
+	_equals(history.size(), 6, "seis tiros dados")
+	await _close(before)
+
+	_wire.sent.clear()
+	Net._handle_message({"t": "fleet", "f": Array(theirs)}, 0)
+	Net._handle_message({"t": "sync", "m": history, "c": []}, 0)
+	var after := await _open(Game.BATTLESHIP, 2, 1, 0, false)
+	_equals(after._phase, after.Phase.FIRING, "quem volta cai direto na partida")
+	_check(BattleshipRules.fleet_of(after._state, Game.local_side) == fleet, "com a frota que tinha posicionado")
+	_equals(after._state.ply, 6, "e os seis tiros")
+	_equals(
+		_wire.sent.filter(func(message: Dictionary) -> bool: return message.get("t") == "fleet").size(), 1,
+		"a frota vai de novo para o outro lado"
+	)
+	after._start_rematch()
+	await _close(after)
+	var rematch := await _open(Game.BATTLESHIP, 2, 1, 0, false)
+	_equals(rematch._phase, rematch.Phase.PLACING, "a revanche não herda a frota")
+	await _close(rematch)
+
+	Prefs.remember_fleet("NAVAL7", fleet)
+	Net._expected_code = "OUTRA2"
+	var other := await _open(Game.BATTLESHIP, 2, 1, 0, false)
+	_equals(other._phase, other.Phase.PLACING, "nem outra sala")
+	await _close(other)
+	Prefs.forget_rejoin()
+	Net._expected_code = ""
 
 
 ## Um link com a partida em curso, cuja rede acabou de cair.

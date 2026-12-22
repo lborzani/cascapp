@@ -671,7 +671,42 @@ func _probe_trade() -> void:
 	_equals(MonopolyRules.cash_of(owing, 0), 210, "e o que sobrou fica no bolso")
 
 	_probe_trade_bot()
+	_probe_bot_offer()
 	_probe_trade_replay()
+
+
+## O bot compra de outra máquina o que falta para fechar uma cor, e só de máquina.
+## É o que faz a partida "até a falência" acabar quando a mesa é só de bots.
+func _probe_bot_offer() -> void:
+	var state := _fresh(3)
+	state.meta[MonopolyRules.PHASE] = MonopolyRules.Phase.MANAGE
+	_own(state, 1, 0)
+	_own(state, 3, 1)
+	var asked := func(traders: Array) -> int:
+		var rules := Rules.new()
+		rules.traders = PackedInt32Array(traders)
+		return MonopolyRules.act_of(rules.best_move(state, rules.generate_moves(state)))
+	_equals(asked.call([]) != MonopolyRules.Act.OFFER, true, "sem máquina na mesa, o bot não propõe")
+	_equals(asked.call([0, 2]) != MonopolyRules.Act.OFFER, true, "nem à pessoa que tem a rua que falta")
+	_equals(asked.call([0, 1]), MonopolyRules.Act.OFFER, "à máquina que a tem, propõe")
+
+	for players in [2, 4, 6]:
+		var unfinished := 0
+		for seed_value in [11, 12, 13]:
+			seed(seed_value)
+			var rules := Rules.new()
+			rules.seats = players
+			rules.traders = PackedInt32Array(range(players))
+			var game := rules.initial_state()
+			while rules.winner(game) < 0 and game.ply < 6000:
+				var move := rules.validate(game, rules.best_move(game, rules.generate_moves(game)).path)
+				if move == null:
+					_fail("o bot propôs uma troca ilegal")
+					return
+				rules.apply_move(game, move)
+			if rules.winner(game) < 0:
+				unfinished += 1
+		_equals(unfinished, 0, "%d máquinas até a falência: as três partidas acabam" % players)
 
 
 ## O bot julga a proposta pelo que ela faz com o patrimônio **dele**, e a única

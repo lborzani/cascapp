@@ -101,6 +101,7 @@ func _ready() -> void:
 	%Bar.bind()
 	_match_status = %Bar.status
 
+	_restore_fleet()
 	_refresh()
 	# Depois de montar a partida: quem entrou numa que já estava em curso recebeu o
 	# histórico antes desta cena existir, e ele ficou guardado esperando.
@@ -163,9 +164,29 @@ func _confirm_fleet() -> void:
 	_confirmed = true
 	BattleshipRules.set_fleet(_state, Game.local_side, _draft)
 	if Game.mode == Game.Mode.ONLINE:
+		Prefs.remember_fleet(Net.room_code(), _draft)
 		Net.send_fleet(_draft)
 	_adopt_enemy_fleet()
 	_refresh()
+
+
+## O app foi reaberto no meio desta partida: a frota que ele já tinha confirmado
+## volta do disco. Posicionar outra não bateria com os tiros já dados.
+##
+## Ela vai de novo para o outro lado: o processo pode ter morrido antes de a
+## mensagem sair.
+func _restore_fleet() -> void:
+	if Game.mode != Game.Mode.ONLINE:
+		return
+	var saved := Prefs.fleet_of(Net.room_code())
+	if saved.size() != Board.SQUARE_COUNT:
+		return
+	_draft = saved
+	_next_ship = BattleshipRules.SHIPS.size()
+	_confirmed = true
+	BattleshipRules.set_fleet(_state, Game.local_side, _draft)
+	Net.send_fleet(_draft)
+	_adopt_enemy_fleet()
 
 
 ## Aplica a frota do adversário se ela já chegou, e começa a partida quando as
@@ -433,6 +454,7 @@ func _start_rematch() -> void:
 	_match_status.started_at = Game.match_started_at
 	_state = _rules.initial_state()
 	_draft = BattleshipRules.empty_grid()
+	Prefs.remember_fleet("", PackedInt32Array())
 	_enemy_fleet = PackedInt32Array()
 	_next_ship = 0
 	_confirmed = false

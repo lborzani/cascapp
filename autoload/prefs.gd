@@ -343,6 +343,21 @@ static func rejoin_key(code: String) -> String:
 	return str(_file().get_value(REJOIN_SECTION, "key", ""))
 
 
+## A frota confirmada na sala `code`. Ela não é lance e não está no histórico que
+## o outro lado devolve: quem tem o processo morto só a recupera daqui.
+static func remember_fleet(code: String, cells: PackedInt32Array) -> void:
+	_file().set_value(REJOIN_SECTION, "fleet", {"code": code, "cells": cells})
+	_save()
+
+
+## Vazia quando não há frota desta sala.
+static func fleet_of(code: String) -> PackedInt32Array:
+	var saved: Variant = _file().get_value(REJOIN_SECTION, "fleet", {})
+	if code.is_empty() or not saved is Dictionary or str(saved.get("code", "")) != code:
+		return PackedInt32Array()
+	return PackedInt32Array(saved.get("cells", []))
+
+
 static func forget_rejoin() -> void:
 	if not _file().has_section(REJOIN_SECTION):
 		return

@@ -712,7 +712,9 @@ func _probe_room_list() -> void:
 
 
 func _wait_for_room() -> void:
-	for _i in 200:
+	# Pelo relógio, e não por quadros: sem tela eles passam em milissegundos.
+	var deadline := Time.get_ticks_msec() + 15000
+	while Time.get_ticks_msec() < deadline:
 		if Pairing.relay.state() == RelayBridge.State.WAITING:
 			return
 		await get_tree().process_frame

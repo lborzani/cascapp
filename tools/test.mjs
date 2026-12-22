@@ -41,7 +41,6 @@ const TELAS = [
   { name: 'pool_scene_probe', tscn: true },
   { name: 'uno_scene_probe', tscn: true },
   { name: 'truco_scene_probe', tscn: true },
-  { name: 'pairing_probe', tscn: true },
   { name: 'pool_probe' },
   { name: 'ota_probe', tscn: true },
   { name: 'ui_kit_probe' },
@@ -73,6 +72,9 @@ const PARTIDAS = [
 const REDE = [
   { name: 'lobby_stress', args: ['--', '--rounds=20'] },
   { name: 'rejoin_smoke' },
+  // Abre salas, uma delas pública: contra o relay de produção ela apareceria na
+  // lista de quem está jogando.
+  { name: 'pairing_probe', tscn: true },
   { name: 'spectate_smoke' },
   { name: 'next_up_smoke' },
   { name: 'live_smoke', needs: 'live' },
@@ -88,10 +90,11 @@ const CONTAS = [
 const cleanups = [];
 
 const groups = {
-  // Regras e telas, sem rede.
+  // Regras e telas, sem rede: o endereço do relay não responde, para nenhuma delas
+  // falar com o de produção.
   telas: {
     missing: () => tool(GODOT, 'GODOT'),
-    jobs: () => TELAS.map((suite) => () => godot('telas', suite)),
+    jobs: () => TELAS.map((suite) => () => godot('telas', suite, { CHESS_RELAY_URL: 'ws://127.0.0.1:9/ws' })),
   },
   // As partidas pelo Bluetooth falso (`tests/fake_ble.gd`), contra o relay em
   // miniatura do anfitrião (`net/ble_room.gd`).

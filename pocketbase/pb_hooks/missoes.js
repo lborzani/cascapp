@@ -5,8 +5,10 @@
 const DAILY_COUNT = 3
 // Quanto tempo, depois do fim do evento, a missão completa ainda se resgata.
 const CLAIM_MS = 7 * 24 * 60 * 60 * 1000
-// Os jogos do app: o teto de uma missão de jogos diferentes.
-const GAME_COUNT = 8
+// Os jogos do app: o teto de uma missão de jogos diferentes. O tamanho de
+// `loja.GAMES`, conferido em `missoes.test.js`: aqui um `require` não acharia o
+// arquivo no Node.
+const GAME_COUNT = 11
 
 // FNV-1a de 32 bits: o sorteio diário sai daqui, sem guardar nada.
 function hash(text) {
