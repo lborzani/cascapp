@@ -18,6 +18,9 @@ const CUE := "cue"
 const TOKEN := "token"
 ## O baralho do Uno (`UnoCardArt.deck`).
 const DECK := "deck"
+## O kart (`Kart`): cada item é um modelo de cor fixa em `assets/kart/skins/<id>`,
+## com a pose do piloto e o ícone (`art/kart/build_karts.py`).
+const KART := "kart"
 ## O perfil: a moldura da foto (`Coaster`), a capa do perfil (`ProfileCover`), um
 ## título abaixo do nome e a cor do nome (`ProfileStyle`).
 const FRAME := "frame"
@@ -49,7 +52,7 @@ const LOOK_SLOTS := 24
 ## O tipo de cada encaixe, para dizer um item fora da loja ([method label_of]).
 const KINDS := {
 	BALL: "Bola", CUE: "Taco", BOARD: "Tabuleiro", PIECES: "Peças", FINISH: "Acabamento", TOKEN: "Peão",
-	DECK: "Baralho", FRAME: "Moldura", BANNER: "Capa", TITLE: "Título", NAME_COLOR: "Cor do nome",
+	DECK: "Baralho", KART: "Kart", FRAME: "Moldura", BANNER: "Capa", TITLE: "Título", NAME_COLOR: "Cor do nome",
 }
 
 ## O taco de sempre desenrolado, só para a amostra da loja.
@@ -248,6 +251,13 @@ const ITEMS := {
 		"slot": DECK, "name": "Pioneiro", "paper": Color("d8faf0"), "back": Color("070a1f"), "spot": Color("a66bff"),
 		"back_pattern": "constellation", "face": "stars", "accent": Color("ffd25a"), "testers": true,
 	},
+	"kart_rolima": {"slot": KART, "name": "Rolimã"},
+	"kart_formula": {"slot": KART, "name": "Fórmula"},
+	"kart_calhambeque": {"slot": KART, "name": "Calhambeque"},
+	"kart_batebate": {"slot": KART, "name": "Bate-bate"},
+	"kart_banheira": {"slot": KART, "name": "Banheira"},
+	"kart_tubarao": {"slot": KART, "name": "Tubarão"},
+	"kart_pioneer": {"slot": KART, "name": "Pioneiro", "testers": true},
 	# Conjuntos de peças do xadrez (`tools/build_piece_sets.gd`): o mesmo nome de
 	# arquivo das peças de sempre, noutra pasta. As damas não mudam de formato.
 	"pieces_staunton": {"slot": PIECES, "name": "Clássico", "dir": "res://assets/pieces/sets/staunton"},
@@ -447,6 +457,11 @@ static func deck_of(look: Dictionary) -> Dictionary:
 ## A forma da peça do Metrópole (`MonopolyToken.SHAPES`), ou vazio para a do assento.
 static func token_of(look: Dictionary) -> String:
 	return str(item_of(look, TOKEN).get("shape", ""))
+
+
+## O kart de um visual, ou vazio para o padrão, que pega a cor do assento.
+static func kart_of(look: Dictionary) -> String:
+	return str(look[KART]) if not item_of(look, KART).is_empty() else ""
 
 
 ## O estilo da moldura da foto (`Coaster.frame`), ou vazio.

@@ -153,7 +153,7 @@ func _kit(a: String, b: String) -> void:
 	var testers: Array = (await _inbox())["gifts"].filter(func(g: Dictionary) -> bool: return (g.get("items", []) as Array).has("frame_pioneer"))
 	_equals(testers.size(), 1, "o kit de testador chega sozinho")
 	var tester_gift: Dictionary = testers[0] if not testers.is_empty() else {}
-	_equals((tester_gift.get("items", []) as Array).size(), 11, "com os onze itens (a Jaqueta Pioneira do avatar é o 11º)")
+	_equals((tester_gift.get("items", []) as Array).size(), 12, "com os doze itens (o Kart Pioneiro é o 12º)")
 	_equals(GiftsPanel.sender_text(tester_gift), "Do cascapp", "do cascapp, sem remetente")
 	_check(not str(tester_gift.get("message", "")).is_empty(), "e com o bilhete")
 	await admin.call_api(HTTPClient.METHOD_PATCH, "/api/collections/users/records/" + b, {"tester": false})
@@ -164,6 +164,7 @@ func _kit(a: String, b: String) -> void:
 	var tester_owned: Array = (await _record(b)).get("owned", [])
 	_check("cue_pioneer" in tester_owned, "e os itens de testador entram na conta")
 	_check("board_pioneer" in tester_owned, "inclusive o tabuleiro Pioneiro")
+	_check("kart_pioneer" in tester_owned, "e o kart Pioneiro")
 
 
 ## Um item do avatar se presenteia como os outros: A manda os óculos, B ganha e

@@ -95,6 +95,7 @@ func _run() -> void:
 	scene.queue_free()
 	await process_frame
 	await _probe_app()
+	await _probe_skins()
 
 	if _failures == 0:
 		print("OK — cena do kart.")
@@ -130,6 +131,28 @@ func _probe_app() -> void:
 	scene._again()
 	_check(not scene._result.visible and scene._count > 0.0, "correr de novo volta para a contagem")
 	scene.queue_free()
+	await process_frame
+
+
+## Os karts da loja: modelo, pose e ícone de cada um, e a troca na hora de vestir.
+func _probe_skins() -> void:
+	print("karts da loja")
+	var seat := Color("123456")
+	var kart := Kart.new()
+	kart.hold(true)
+	root.add_child(kart)
+	kart.dress({}, seat)
+	_check(kart._paint != null and kart._paint.albedo_color == seat, "o padrão pega a cor do assento")
+	for id: String in Cosmetics.of_slot(Cosmetics.KART):
+		kart.dress({"kart": id}, seat)
+		await process_frame
+		var nodes := kart._model.find_children("*", "MeshInstance3D", true, false).map(func(n: Node) -> String: return n.name)
+		nodes.sort()
+		_equals(nodes, ["body", "column", "steer", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"], "%s: todas as peças" % id)
+		_check(kart._paint == null and kart._poses.size() == 3 and ResourceLoader.exists(Kart.SKINS + id + ".png"), "%s: cor fixa, três poses e ícone" % id)
+	kart.dress({"kart": "kart_do_futuro"}, seat)
+	_check(kart._source == Kart.DEFAULT and kart._paint != null, "kart que o app não conhece vira o padrão")
+	kart.queue_free()
 	await process_frame
 
 

@@ -13,6 +13,7 @@ novidade.
 - Três pistas: as ruas da Metrópole, a orla e um salão de jogos gigante, com peças de xadrez do tamanho de prédios.
 - Segure DRIFT na curva para juntar faíscas e solte para ganhar um turbo.
 - Quanto melhor a sua posição na chegada, mais moedas.
+- Seis karts novos na loja: Rolimã, Fórmula, Calhambeque, Bate-bate, Banheira e Tubarão. Todos correm igual, só muda o visual.
 
 ## 1.99.3
 

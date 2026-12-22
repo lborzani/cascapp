@@ -21,6 +21,7 @@ const TABS := [
 	[[Cosmetics.DECK], "Cartas"],
 	[[Cosmetics.FRAME, Cosmetics.BANNER, Cosmetics.TITLE, Cosmetics.NAME_COLOR], "Perfil"],
 	[Cosmetics.AVATAR_SLOTS, "Avatar"],
+	[[Cosmetics.KART], "Kart"],
 ]
 ## As categorias de uma aba de mais de um encaixe: `[rótulo do chip, o que muda]`.
 ## Uma por vez na tela: com todas empilhadas e só um título entre elas, Formato e
@@ -100,7 +101,7 @@ func _ready() -> void:
 	for tab: Array in TABS:
 		labels.append(tab[1])
 	_tabs.setup(labels)
-	# Seis abas num celular em pé: com larguras iguais, "Tabuleiro" cortava e
+	# Oito abas num celular em pé: com larguras iguais, "Tabuleiro" cortava e
 	# "Bola" sobrava. Cada aba ganha largura pelo rótulo mais a folga do botão, que
 	# é a mesma em todas (por isso o "+ 3": sem ela, as curtas ficavam sem a folga
 	# e cortavam, "Bol" e "Tac").
@@ -173,6 +174,8 @@ func _open_item(slot: String, id: String) -> void:
 		stage.look = Account.look.merged({slot: id}, true)
 		stage.custom_minimum_size = Vector2(200, 230)
 		preview = stage
+	elif slot == Cosmetics.KART:
+		preview = _kart_stage(Account.look.merged({slot: id}, true))
 	preview.size_flags_horizontal = SIZE_SHRINK_CENTER
 	sheet.body.add_child(preview)
 	var name := Label.new()
@@ -295,6 +298,8 @@ func _fill() -> void:
 		_rows.add_child(_profile_card(Account.look))
 	if _slot in Cosmetics.AVATAR_SLOTS:
 		_rows.add_child(_avatar_header())
+	if _slot == Cosmetics.KART:
+		_rows.add_child(_kart_stage(Account.look))
 	# Três por linha: com o estado num selo, o card não precisa mais de botão.
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -319,6 +324,15 @@ static func _item_name(slot: String, id: String) -> String:
 		var default := str(Cosmetics.AVATAR_DEFAULTS.get(slot, ""))
 		return Cosmetics.name_of(default) if not default.is_empty() else "Nenhum"
 	return "Padrão"
+
+
+## O meu avatar sentado no kart de `look`, em 3D.
+func _kart_stage(look: Dictionary) -> AvatarStage:
+	var stage := AvatarStage.new()
+	stage.framing = AvatarStage.Framing.KART
+	stage.look = look
+	stage.custom_minimum_size = Vector2(300, 200)
+	return stage
 
 
 ## O meu avatar como está, em 3D, e o atalho para as cores, que são grátis.
@@ -530,7 +544,11 @@ func _on_friend(button: Button, friend: String, id: String) -> void:
 static func swatch(slot: String, id: String, side := SWATCH) -> Control:
 	var look := {slot: id}
 	if slot in Cosmetics.AVATAR_SLOTS:
-		return _avatar_swatch(Cosmetics.avatar_item(look, slot), side)
+		var item := Cosmetics.avatar_item(look, slot)
+		# "Nenhum" (sem chapéu, sem óculos) mostra a cabeça como vem, de cabelo curto.
+		return _icon_swatch("res://assets/avatar/icons/%s.png" % (item if not item.is_empty() else Cosmetics.AVATAR_DEFAULTS[Cosmetics.HAIR]), side)
+	if slot == Cosmetics.KART:
+		return _icon_swatch("%s%s.png" % [Kart.SKINS, id if not id.is_empty() else "kart_default"], side)
 	if slot in PROFILE_SLOTS:
 		return _profile_swatch(slot, Account.look.merged(look, true), side)
 	if slot == Cosmetics.CUE:
@@ -584,18 +602,15 @@ static func swatch(slot: String, id: String, side := SWATCH) -> Control:
 	return swatch
 
 
-## O ícone de um item do avatar (`assets/avatar/icons`, do `build_avatar.py`)
-## num quadrado arredondado; vazio (chapéu ou óculos nenhum), só o quadrado.
-static func _avatar_swatch(id: String, side: float) -> Control:
+## O ícone de um item do avatar ou de um kart, vindo do Blender, num quadrado
+## arredondado.
+static func _icon_swatch(path: String, side: float) -> Control:
 	var swatch := Panel.new()
 	swatch.custom_minimum_size = Vector2(side, side)
 	swatch.size_flags_horizontal = SIZE_SHRINK_CENTER
 	swatch.add_theme_stylebox_override("panel", AppTheme.box(AppTheme.SURFACE_HIGH, AppTheme.RADIUS))
-	# "Nenhum" (sem chapéu, sem óculos) mostra a cabeça como vem, de cabelo curto.
-	if id.is_empty():
-		id = Cosmetics.AVATAR_DEFAULTS[Cosmetics.HAIR]
 	var art := TextureRect.new()
-	art.texture = load("res://assets/avatar/icons/%s.png" % id)
+	art.texture = load(path)
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	art.set_anchors_and_offsets_preset(PRESET_FULL_RECT)

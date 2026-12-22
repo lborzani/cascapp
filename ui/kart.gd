@@ -1,7 +1,7 @@
 class_name Kart
 extends CharacterBody3D
 
-## Um kart na pista: o modelo (`assets/kart/kart.glb`), o piloto sentado e a
+## Um kart na pista: o modelo (o padrão ou o da loja, ver [method dress]), o piloto sentado e a
 ## conta de [KartPhysics].
 ##
 ## Quem dirige (o controle na tela, o teclado ou, depois, o bot) escreve
@@ -14,8 +14,9 @@ extends CharacterBody3D
 ## vem pronta do Blender (`assets/kart/kart.json`, três poses: curva para a
 ## esquerda, reto e curva para a direita) e aqui só é interpolada pelo volante.
 
-const MODEL := preload("res://assets/kart/kart.glb")
-const DATA_PATH := "res://assets/kart/kart.json"
+## O kart padrão e a pasta dos da loja: `.glb` com o modelo, `.json` com a pose.
+const DEFAULT := "res://assets/kart/kart"
+const SKINS := "res://assets/kart/skins/"
 ## Até esta distância da câmera (m) o piloto muda de pose.
 const POSE_RANGE := 30.0
 ## Faíscas do drift por nível de carga: sem carga, nível 1 e nível 2.
@@ -30,6 +31,9 @@ var drift := false
 var physics := KartPhysics.new()
 var pilot: AvatarModel = null
 
+## O modelo na tela e de onde ele veio (caminho sem extensão).
+var _model: Node3D = null
+var _source := ""
 var _data := {}
 var _poses := {}
 ## O desenho fica num nó filho, para inclinar com o chão sem mexer no corpo.
@@ -70,7 +74,28 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	_data = JSON.parse_string(FileAccess.get_file_as_string(DATA_PATH))
+	# Fora da hierarquia de transformação: o desenho segue [method smooth], e não
+	# o corpo, que só muda a cada tick de física.
+	_visual = Node3D.new()
+	_visual.top_level = true
+	add_child(_visual)
+	pilot = AvatarModel.new()
+	_visual.add_child(pilot)
+	_load_model(DEFAULT)
+	_build_fx()
+
+
+## Troca o modelo e tudo o que vem com ele: rodas, volante, pintura e pose.
+func _load_model(source: String) -> void:
+	if source == _source:
+		return
+	_source = source
+	if _model != null:
+		_model.free()
+	_wheels = {}
+	_wheel_base = {}
+	_paint = null
+	_data = JSON.parse_string(FileAccess.get_file_as_string(source + ".json"))
 	for key: String in _data["poses"]:
 		var turns := {}
 		var raw: Dictionary = _data["poses"][key]["turns"]
@@ -80,14 +105,9 @@ func _ready() -> void:
 		var s: Array = _data["poses"][key]["shift"]
 		_poses[key] = {"turns": turns, "shift": Vector3(s[0], s[1], s[2])}
 
-	# Fora da hierarquia de transformação: o desenho segue [method smooth], e não
-	# o corpo, que só muda a cada tick de física.
-	_visual = Node3D.new()
-	_visual.top_level = true
-	add_child(_visual)
-	var model := MODEL.instantiate()
-	_visual.add_child(model)
-	for node: Node3D in model.find_children("*", "MeshInstance3D", true, false):
+	_model = (load(source + ".glb") as PackedScene).instantiate()
+	_visual.add_child(_model)
+	for node: Node3D in _model.find_children("*", "MeshInstance3D", true, false):
 		var key := String(node.name)
 		if key.begins_with("wheel_"):
 			_wheels[key] = node
@@ -96,9 +116,6 @@ func _ready() -> void:
 			_steer_node = node
 			_steer_rest = node.quaternion
 		_take_paint(node as MeshInstance3D)
-	pilot = AvatarModel.new()
-	_visual.add_child(pilot)
-	_build_fx()
 	_pose_pilot()
 
 
@@ -114,8 +131,11 @@ func _take_paint(mesh: MeshInstance3D) -> void:
 		mesh.set_surface_override_material(surface, _paint)
 
 
-## Veste o piloto e pinta o kart com a cor do assento.
+## Veste o piloto e troca o kart pelo do visual. Só o padrão pega a cor do assento:
+## os da loja não têm `kart_paint`.
 func dress(look: Dictionary, color: Color) -> void:
+	var skin := Cosmetics.kart_of(look)
+	_load_model(DEFAULT if skin.is_empty() else SKINS + skin)
 	pilot.dress(look, color)
 	if _paint != null:
 		_paint.albedo_color = color

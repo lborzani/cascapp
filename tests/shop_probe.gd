@@ -186,6 +186,14 @@ func _avatar_shop() -> void:
 	_check(await Account.equip(Cosmetics.HAT, "hat_crown"), "e ela entra em uso")
 	_equals(Account.look.get(Cosmetics.HAT), "hat_crown", "o visual guarda a coroa")
 	_equals(Account.look.get(Cosmetics.SKIN), "skin_3", "junto da cor da pele")
+	print("kart")
+	_check(Account.prices.has("kart_formula") and not Account.prices.has("kart_pioneer"), "os karts têm preço, menos o dos testadores")
+	_equals(await Account.equip(Cosmetics.KART, "kart_formula"), false, "kart não comprado não entra")
+	_equals(await Account.equip(Cosmetics.KART, "kart_pioneer"), false, "nem o Pioneiro")
+	await _admin(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"coins": 400})
+	_equals(await Account.buy("kart_formula"), 200, "o Fórmula (300) com 400")
+	_equals(Account.coins, 100, "o saldo cai o preço dele")
+	_check(await Account.equip(Cosmetics.KART, "kart_formula"), "e ele entra em uso")
 	var full := {}
 	for slot: String in ["ball", "board", "finish", "pieces", "cue", "token", "deck", "frame", "banner", "title", "name_color"]:
 		full[slot] = slot + "_livre"

@@ -552,10 +552,10 @@ def godot_q(q):
     return [q.x, q.z, -q.y, q.w]
 
 
-def export(k, arm):
-    """O kart escolhido em `assets/kart/kart.glb` (nós `body`, `wheel_fr`,
+def export(k, arm, path=os.path.join(ASSETS, "kart")):
+    """O kart em `<path>.glb` (nós `body`, `wheel_fr`,
     `wheel_fl`, `wheel_rr`, `wheel_rl`, `column` e `steer`, a pintura em
-    `kart_paint`) e, em `kart.json`, as três poses do piloto (curva para a
+    `kart_paint`) e, em `<path>.json`, as três poses do piloto (curva para a
     esquerda, reto, curva para a direita), já nos eixos da Godot, e o que a
     Godot precisa para girar o volante e as rodas. A pose vai pronta: a Godot só
     interpola entre elas, pelo `steer`, sem refazer o encaixe no banco."""
@@ -568,6 +568,9 @@ def export(k, arm):
         turns, shift = k["pose"]
         poses[key] = {"turns": {bone: godot_q(q) for bone, q in turns.items()}, "shift": godot(shift)}
     set_steer(k, 0.0)
+    # Os nomes curtos valem só durante a exportação: dois karts na cena não podem
+    # ter os dois um `body`.
+    names = [obj.name for obj in k["parts"]]
     for obj in k["parts"]:
         obj.name = obj.name.split("_", 2)[2]
         for slot in obj.material_slots:
@@ -576,11 +579,13 @@ def export(k, arm):
     wheels = {obj.name: obj.location.z for obj in k["parts"] if obj.name.startswith("wheel_")}
     data = {"poses": poses, "column": godot(column_axis(k)), "steer_deg": STEER_DEG,
             "wheel_steer_deg": WHEEL_STEER_DEG, "wheels": wheels}
-    os.makedirs(ASSETS, exist_ok=True)
-    with open(os.path.join(ASSETS, "kart.json"), "w", encoding="utf-8") as f:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".json", "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    kit.export(k["parts"], os.path.join(ASSETS, "kart.glb"))
-    print("exportado: assets/kart/kart.glb e kart.json (%s)" % ", ".join(o.name for o in k["parts"]))
+    kit.export(k["parts"], path + ".glb")
+    print("exportado: %s.glb e .json (%s)" % (os.path.basename(path), ", ".join(o.name for o in k["parts"])))
+    for obj, name in zip(k["parts"], names):
+        obj.name = name
 
 
 if __name__ == "__main__":

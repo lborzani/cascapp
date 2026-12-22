@@ -102,6 +102,9 @@ const SHOTS := [
 	["res://scenes/kart_match.tscn", "36c_kart_corrida"],
 	["res://scenes/kart_match.tscn", "36d_kart_resultado"],
 	["res://scenes/kart_match.tscn", "36e_kart_podio"],
+	["res://scenes/shop.tscn", "36f_loja_kart"],
+	["res://scenes/shop.tscn", "36g_loja_kart_item"],
+	["res://scenes/kart_match.tscn", "36h_kart_da_loja"],
 ]
 
 ## Espanhola até a troca em c6: material trocado dos dois lados, então as duas
@@ -157,7 +160,7 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_brasileira",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
-	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -506,6 +509,22 @@ func _next() -> void:
 			# oferecesse. O print prova que a seção é genérica e não de Metrópole.
 			Game.start_hotseat(Game.UNO)
 			Game.set_format(1, Game.UNO)
+		"36f_loja_kart", "36g_loja_kart_item":
+			# Uma conta de testador que já comprou o Fórmula e está com ele.
+			Account.token = "print"
+			Account.coins = 420
+			Account.prices = {
+				"kart_rolima": 200, "kart_formula": 300, "kart_calhambeque": 400,
+				"kart_batebate": 450, "kart_banheira": 500, "kart_tubarao": 600,
+			}
+			Account.paid = Account.prices.keys() + ["kart_pioneer"]
+			Account.exclusive = []
+			Account.owned = ["kart_formula", "kart_pioneer"]
+			Account.look = {"kart": "kart_formula", "hair": "hair_curly", "top": "top_hoodie", "skin": "skin_4"}
+		"36h_kart_da_loja":
+			Account.look = {"kart": "kart_banheira"}
+			Game.start_solo(Game.KART)
+			Game.kart_track = 1
 		"36_folha_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
@@ -624,6 +643,13 @@ func _next() -> void:
 		_scene._open_gifts()
 		_scene._gifts._revealed["g1"] = Account.gifts[0]
 		_scene._gifts._fill()
+	elif shot in ["36f_loja_kart", "36g_loja_kart_item"]:
+		var shop: ShopPanel = _scene.get_node("%Shop")
+		var tab := ShopPanel.TABS.size() - 1
+		shop._tabs.set_current(tab)
+		shop._tabs.selected.emit(tab)
+		if shot == "36g_loja_kart_item":
+			shop._open_item(Cosmetics.KART, "kart_calhambeque")
 	elif shot in ["18r_loja_item", "18s_loja_item_faltam"]:
 		# A folha do item: um que dá para comprar e um que custa mais que o saldo.
 		var shop: ShopPanel = _scene.get_node("%Shop")
@@ -640,7 +666,7 @@ func _next() -> void:
 		_scene._missions._tabs.selected.emit(tab)
 	elif shot.begins_with("18u") or shot.begins_with("18v") or shot.begins_with("18w"):
 		var shop: ShopPanel = _scene.get_node("%Shop")
-		var avatar := ShopPanel.TABS.size() - 1
+		var avatar := ShopPanel.TABS.find([Cosmetics.AVATAR_SLOTS, "Avatar"])
 		shop._tabs.set_current(avatar)
 		shop._tabs.selected.emit(avatar)
 		if shot.begins_with("18v"):
