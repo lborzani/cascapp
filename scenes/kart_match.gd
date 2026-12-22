@@ -8,6 +8,12 @@ extends Node3D
 ## ou um `KartBot`), a câmera atrás do jogador, o `KartHud` e o cartão do fim.
 ## A largada é uma grade de 3 filas de 2 atrás da linha, com o jogador em último.
 ##
+## Em rede ([member link]) são sempre seis: a cadeira `i` da sala é o kart `i`, e a vazia é
+## de um bot. Cada aparelho calcula o próprio kart, e o menor assento humano
+## (`Net.bot_driver`) também os dos bots; os outros chegam prontos por [KartNet]. O tempo
+## de chegada é o de quem calcula o kart. A contagem começa quando todos carregaram a
+## pista, e a pergunta de sair não para ninguém.
+##
 ## A pista vem do Blender (`art/kart/build_tracks.py`): o `.glb` com o asfalto, a
 ## mureta e o cenário, e o `.json` com a linha central e as cores do céu.
 
@@ -32,6 +38,12 @@ const COLORS := [Color("3a7be8"), Color("f2c230"), Color("3cb371"), Color("9b59d
 ## A contagem da largada (s) e quanto tempo o "Vai!" fica na tela.
 const COUNTDOWN := 3.0
 const GO_SHOWN := 0.8
+## Em rede: quanto se espera por quem ainda carrega a pista (ms), de quantos em quantos
+## ticks cada um diz que carregou, e quanto o resultado espera pela chegada de quem cruzou
+## a linha quase junto (s).
+const WAIT_LIMIT := 10000
+const LOADED_EVERY := 30
+const RESULT_WAIT := 0.7
 
 ## Para as provas, antes de entrar na árvore: quantos correm, se o kart do
 ## jogador também é da máquina, o nível (-1 é o escolhido, `Game.bot_level`) e
@@ -42,6 +54,9 @@ var level := -1
 var race_seed := 0
 ## A pista (`track` de `Game.KART_TRACKS`); vazia é a escolhida na página do jogo.
 var track := ""
+
+## A sala, ou nulo fora de rede. A prova põe a de cada aparelho.
+var link: Node = null
 
 var curve := Curve3D.new()
 var karts: Array[Kart] = []
@@ -63,9 +78,24 @@ var _result_header: ResultHeader = null
 var _held := false
 var _result_rows: GridContainer = null
 var _leave: LeaveButton = null
+var _net: KartNet = null
+## O número da corrida nesta sala, e os ticks desde que a cena abriu.
+var _number := 1
+var _tick := 0
+## Quando a cena abriu e quando a corrida larga, no relógio do aparelho (ms); -1 é
+## esperando a sala.
+var _opened := 0
+var _start_at := -1
+## Quem já carregou a pista, e de quem veio a última pose de cada kart.
+var _loaded := {}
+var _owners := {}
+## Quantos já tinham chegado quando a tabela do fim foi escrita.
+var _ranked := 0
 
 
 func _ready() -> void:
+	if Game.mode == Game.Mode.ONLINE:
+		_enter_room()
 	Orientation.to_landscape(get_tree())
 	# Só aqui a tela principal desenha 3D; ao sair, volta como estava.
 	get_viewport().msaa_3d = Viewport.MSAA_2X
@@ -81,7 +111,7 @@ func _ready() -> void:
 		var each := Kart.new()
 		add_child(each)
 		karts.append(each)
-	player = racers - 1
+	player = racers - 1 if link == null else link.local_seat
 	kart = karts[player]
 	camera = Camera3D.new()
 	camera.fov = FOV
@@ -96,19 +126,37 @@ func _exit_tree() -> void:
 	Orientation.reset(get_tree())
 
 
+## A corrida da sala: a pista, o nível dos bots e a semente vieram de quem a abriu.
+func _enter_room() -> void:
+	if link == null:
+		link = Net
+	racers = RACERS
+	track = Game.KART_TRACKS[Game.kart_track_of(link.option)]["track"]
+	level = Game.kart_level_of(link.option)
+	race_seed = Game.kart_seed_of(link.option)
+	_opened = Time.get_ticks_msec()
+	link.live_received.connect(_on_live)
+	link.open_live()
+
+
 ## Põe todos na grade e começa a contagem. Cada corrida sorteia outros visuais
 ## e outras faixas para os bots.
 func start_race() -> void:
 	var chosen := level if level >= 0 else Game.bot_level
 	race = KartRace.new(curve.get_baked_length(), racers)
 	bots.clear()
+	_net = KartNet.new(racers)
+	_owners.clear()
+	_ranked = 0
+	_start_at = -1
+	var grid := _grid_order()
 	for i in racers:
 		var seed_value := race_seed * 31 + i
 		bots.append(KartBot.new(chosen, ROAD_WIDTH * 0.5, seed_value))
-		var spot := _grid(i)
+		var spot := _grid(grid.find(i))
 		karts[i].place(spot[0], spot[1])
 		_drive(karts[i], 0.0, false, false, false)
-		var look := Game.seat_look(Game.local_seat) if i == player else Cosmetics.random_look(seed_value)
+		var look := _look_of(i, seed_value)
 		karts[i].dress(look, COLORS[i + RACERS - racers])
 		if i != player:
 			karts[i].pilot_shadow(false)
@@ -119,9 +167,134 @@ func start_race() -> void:
 	_place_camera(1.0)
 
 
+## Quem larga em cada lugar da grade. Sozinho, o jogador é o último. Em rede, a semente
+## embaralha, e os bots vão na frente das pessoas.
+func _grid_order() -> Array:
+	var order := range(racers)
+	if link == null:
+		return order
+	var rng := RandomNumberGenerator.new()
+	rng.seed = race_seed
+	for i in range(racers - 1, 0, -1):
+		var j := rng.randi_range(0, i)
+		var other: int = order[i]
+		order[i] = order[j]
+		order[j] = other
+	var machine := func(i: int) -> bool: return link.bot_seats.has(i)
+	return order.filter(machine) + order.filter(func(i: int) -> bool: return not machine.call(i))
+
+
+func _look_of(i: int, seed_value: int) -> Dictionary:
+	if link != null and not link.bot_seats.has(i):
+		return link.look_of(i)
+	return Game.seat_look(Game.local_seat) if link == null and i == player else Cosmetics.random_look(seed_value)
+
+
+## Este aparelho calcula o kart `i`.
+func _mine(i: int) -> bool:
+	return link == null or i == link.local_seat or (link.bot_seats.has(i) and link.drives_bots())
+
+
+# --- a rede ---------------------------------------------------------------------
+
+## Antes da largada: cada um avisa que carregou, e quem dirige os bots dá a largada
+## quando todos avisaram ou a espera acabou.
+func _wait_start() -> void:
+	hud.show_count("Esperando os outros…")
+	if _tick % LOADED_EVERY == 1:
+		link.send_live(KartNet.LOADED, Time.get_ticks_msec(), PackedByteArray(), true)
+	if not link.drives_bots():
+		return
+	var all := range(racers).all(func(i: int) -> bool: return _mine(i) or link.bot_seats.has(i) or _loaded.has(i))
+	if all or Time.get_ticks_msec() - _opened > WAIT_LIMIT:
+		_start_at = Time.get_ticks_msec() + int(COUNTDOWN * 1000.0)
+		_send_go()
+
+
+## A largada, com o tempo que já passou dela: quem carregou depois entra no meio.
+func _send_go() -> void:
+	var elapsed := Time.get_ticks_msec() - _start_at + int(COUNTDOWN * 1000.0)
+	link.send_live(KartNet.GO, Time.get_ticks_msec(), PackedInt32Array([_number, race_seed, elapsed]).to_byte_array(), true)
+
+
+func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
+	match kind:
+		KartNet.LOADED:
+			_loaded[seat] = true
+			if _start_at >= 0 and link.drives_bots():
+				_send_go()
+		KartNet.GO:
+			if _start_at >= 0 or body.size() != 12:
+				return
+			var go := body.to_int32_array()
+			if go[0] != _number or go[1] != race_seed:
+				_number = go[0]
+				race_seed = go[1]
+				start_race()
+			_start_at = Time.get_ticks_msec() - maxi(go[2], 0) + int(COUNTDOWN * 1000.0)
+			_count = _left()
+			if _count <= 0.0:
+				hud.show_count("")
+		KartNet.POSE:
+			if stamp >> KartNet.RACE_SHIFT != _number & 0xFF:
+				return
+			for pose in KartNet.unpack(body):
+				var i: int = pose["seat"]
+				# Cada um só fala pelo próprio kart, e pelos bots só quem os dirige.
+				if i >= racers or _mine(i) or seat != (link.bot_driver() if link.bot_seats.has(i) else i):
+					continue
+				if _owners.get(i, seat) != seat:
+					_net.forget(i)
+				_owners[i] = seat
+				_net.push(pose, stamp & 0xFFFFFF, _tick * KartPhysics.DT)
+
+
+## O que falta para a largada (s), em rede; negativo, a prova já corre.
+func _left() -> float:
+	return (_start_at - Time.get_ticks_msec()) / 1000.0
+
+
+## Põe o kart de outro aparelho onde ele está agora. A pose andou um pouco além da que
+## chegou, em linha reta: aqui ela volta para dentro da mureta e para a altura da pista.
+func _follow(i: int) -> void:
+	var pose := _net.sample(i, _tick * KartPhysics.DT)
+	if pose.is_empty():
+		return
+	var racer := race.racers[i]
+	racer.lap = pose["lap"]
+	racer.next = pose["next"]
+	racer.distance = pose["distance"]
+	racer.finish = pose["finish"]
+	var at: Vector3 = pose["at"]
+	var offset := curve.get_closest_offset(at)
+	var frame := _frame(offset)
+	var side: Vector3 = frame[1]
+	var aside := (at - (frame[0] as Vector3)).dot(side)
+	var limit := ROAD_WIDTH * 0.5 - 0.5
+	at += side * (clampf(aside, -limit, limit) - aside)
+	at.y += (frame[0] as Vector3).y - (_frame(offset - pose["ahead"])[0] as Vector3).y
+	pose["at"] = at
+	karts[i].follow(pose, side.cross(frame[2]).normalized())
+
+
+## As poses dos karts daqui. A da chegada vai pelo relay, que não perde.
+func _send_poses(sure: bool) -> void:
+	var body := PackedByteArray()
+	for i in racers:
+		if _mine(i):
+			body.append_array(KartNet.pack(i, karts[i], race.racers[i]))
+	link.send_live(KartNet.POSE, KartNet.stamp(_number, _tick), body, sure)
+
+
 func _physics_process(_delta: float) -> void:
+	_tick += 1
+	for i in racers:
+		karts[i].remote = not _mine(i)
+	if link != null and _start_at < 0:
+		_wait_start()
+		return
 	# A pergunta de sair para a corrida: quem respondeu "continuar" volta de onde estava.
-	if _leave.asking() != _held:
+	if link == null and _leave.asking() != _held:
 		_held = _leave.asking()
 		for each in karts:
 			each.hold(_held)
@@ -129,7 +302,7 @@ func _physics_process(_delta: float) -> void:
 		return
 	var dt := KartPhysics.DT
 	if _count > 0.0:
-		_count -= dt
+		_count = _count - dt if link == null else _left()
 		hud.show_count(str(ceili(_count)) if _count > 0.0 else "Vai!")
 		if _count <= 0.0:
 			_go = GO_SHOWN
@@ -138,16 +311,28 @@ func _physics_process(_delta: float) -> void:
 		_go -= dt
 		if _go <= 0.0:
 			hud.show_count("")
-	race.time += dt
+	# Em rede o tempo é o do relógio: um aparelho que engasga não corre com o tempo parado.
+	race.time = race.time + dt if link == null else -_left()
+	for i in racers:
+		if karts[i].remote:
+			_follow(i)
 	var offsets: Array[float] = []
 	var spots: Array[Vector3] = []
 	for each in karts:
 		offsets.append(curve.get_closest_offset(each.global_position))
 		spots.append(each.global_position)
+	var arrived := false
 	for i in racers:
-		race.update(i, offsets[i])
+		if not karts[i].remote:
+			var racing := not race.finished(i)
+			race.update(i, offsets[i])
+			arrived = arrived or (racing and race.finished(i))
+	if link != null and (arrived or _tick % KartNet.EVERY == 0):
+		_send_poses(arrived)
 	for i in racers:
 		var each := karts[i]
+		if each.remote:
+			continue
 		# Caiu da pista: volta para a linha central, onde estava.
 		var frame := _frame(offsets[i])
 		if each.global_position.y < frame[0].y - 2.0:
@@ -155,7 +340,10 @@ func _physics_process(_delta: float) -> void:
 		var human := i == player and not autopilot
 		each.physics.top_scale = (1.0 if human else bots[i].top_speed()) * (1.0 + race.assist(i))
 		if human and not race.finished(i):
-			_drive(each, pad.steer, pad.gas, pad.brake, pad.drift)
+			if _leave.asking():
+				_drive(each, 0.0, false, false, false)
+			else:
+				_drive(each, pad.steer, pad.gas, pad.brake, pad.drift)
 			continue
 		# Os bots, e o jogador depois da chegada, que segue no piloto automático.
 		var others := spots.duplicate()
@@ -163,13 +351,19 @@ func _physics_process(_delta: float) -> void:
 		var bot := bots[i]
 		bot.think(spots[i], each.physics, curve, offsets[i], others)
 		_drive(each, bot.steer, bot.gas, bot.brake, bot.drift)
-	if not _result.visible and race.finished(player):
-		_show_result()
+	if not _result.visible:
+		if race.finished(player) and (link == null or race.time > race.finish_time(player) + RESULT_WAIT):
+			_show_result()
+	elif link != null and _ranked != _arrived():
+		_fill_rows()
 
 
 func _process(delta: float) -> void:
 	_place_camera(delta)
 	var time := race.finish_time(player) if race.finished(player) else race.time
+	if link != null:
+		for i in racers:
+			karts[i].tag("" if i == player or link.bot_seats.has(i) else _name_of(i))
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), KartRace.LAPS, time, kart.physics.speed)
 
 
@@ -191,18 +385,27 @@ func _grid(i: int) -> Array:
 
 
 func _name_of(i: int) -> String:
+	if link != null and not link.bot_seats.has(i):
+		var known: String = link.name_of(i)
+		return known if not known.is_empty() else "Jogador %d" % (i + 1)
+	if link != null:
+		return "Máquina %d" % (i + 1)
 	return Prefs.player_name() if i == player else "Máquina %d" % (i + 1)
 
 
-## O fim do jogador: a posição dele e a tabela dos 6. Quem ainda corre entra
-## com o tempo estimado (`KartRace.finish_time`), marcado com "~".
-func _show_result() -> void:
+func _arrived() -> int:
+	return range(racers).filter(race.finished).size()
+
+
+## A tabela dos 6, e a posição do jogador nela. Quem ainda corre entra com o tempo
+## estimado (`KartRace.finish_time`), marcado com "~"; em rede ela é refeita a cada um
+## que chega.
+func _fill_rows() -> int:
+	_ranked = _arrived()
 	var order: Array[int] = []
 	for i in racers:
 		order.append(i)
 	order.sort_custom(func(a: int, b: int) -> bool: return race.finish_time(a) < race.finish_time(b))
-	var mine := order.find(player) + 1
-	_result_title.text = "Você venceu!" if mine == 1 else "%dº lugar" % mine
 	for child in _result_rows.get_children():
 		child.queue_free()
 	for place in order.size():
@@ -214,6 +417,13 @@ func _show_result() -> void:
 			if i == player:
 				cell.add_theme_color_override("font_color", AppTheme.ACCENT)
 			_result_rows.add_child(cell)
+	return order.find(player) + 1
+
+
+## O fim do jogador: a posição dele, o prêmio e a tabela.
+func _show_result() -> void:
+	var mine := _fill_rows()
+	_result_title.text = "Você venceu!" if mine == 1 else "%dº lugar" % mine
 	_result.visible = true
 	# O prêmio é o dos outros jogos: 1º paga como vitória, 2º e 3º como empate e o
 	# resto como derrota.
@@ -421,4 +631,5 @@ func _build_result(root: Control) -> void:
 	again.theme_type_variation = &"PrimaryButton"
 	again.pressed.connect(_again)
 	GameLock.guard(again, Game.KART)
+	again.visible = link == null
 	buttons.add_child(again)

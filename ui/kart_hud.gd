@@ -41,9 +41,10 @@ func show_race(place: int, count: int, lap: int, laps: int, time: float, speed: 
 	_speed.text = "%d km/h" % roundi(absf(speed) * 3.6)
 
 
-## A contagem da largada ("3", "2", "1", "Vai!"); vazio a esconde.
+## A contagem da largada ("3", "2", "1", "Vai!") ou um recado, que vai menor; vazio a esconde.
 func show_count(text: String) -> void:
 	_count.text = text
+	_count.add_theme_font_size_override("font_size", 96 if text.length() < 5 else 34)
 	_count.visible = not text.is_empty()
 
 

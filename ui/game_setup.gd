@@ -205,7 +205,8 @@ func select_mode(chosen: int) -> void:
 	_section("clock").visible = Game.supports_clock(game_id) and not training
 	_section("opponent").visible = training
 	_section("format").visible = not Game.formats_of(game_id).is_empty()
-	_section("level").visible = tunable
+	# Na sala de um jogo com bots de nível (kart), quem abre escolhe o das cadeiras vazias.
+	_section("level").visible = tunable or (online and Game.bot_levels(game_id) and Game.players_of(game_id) > 2)
 	# Brancas e pretas só nos jogos em que a moeda as decide: o kart tem nível e não
 	# tem lado.
 	_section("side").visible = tunable and Game.entry_of(game_id).get("coin_toss", false)

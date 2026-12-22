@@ -33,7 +33,8 @@ const UDP_SECRET = 'segredo-de-teste-sem-valor-nenhum-fora-daqui';
 // esperar o relógio: a física roda inteira em segundos. As demoradas vêm antes,
 // para não sobrarem sozinhas no fim.
 const TELAS = [
-  { name: 'kart_race_probe', fps: true },
+  ...['metropole', 'orla', 'salao'].map((track) => (
+    { name: 'kart_race_probe', as: `kart_race_${track}`, fps: true, args: ['--', track] })),
   { name: 'scene_probe', tscn: true },
   { name: 'resync_probe', tscn: true },
   { name: 'test_runner' },
@@ -53,6 +54,7 @@ const TELAS = [
   { name: 'bowling_scene_probe', fps: true, tscn: true },
   { name: 'kart_physics_probe', fps: true },
   { name: 'kart_scene_probe', fps: true },
+  { name: 'kart_net_probe', fps: true },
   { name: 'volley_scene_probe', fps: true },
   { name: 'sound_probe', fps: true, tscn: true },
   { name: 'avatar_import_probe' },
@@ -78,6 +80,9 @@ const REDE = [
   { name: 'spectate_smoke' },
   { name: 'next_up_smoke' },
   { name: 'live_smoke', needs: 'live' },
+  // Três corridas abertas de verdade: com o canal UDP fora do ar e com ele no ar.
+  { name: 'kart_net_smoke', tscn: true },
+  { name: 'kart_net_smoke', as: 'kart_net_smoke_udp', tscn: true, needs: 'udp' },
   { name: 'friends_smoke', tscn: true, needs: 'friends' },
   ...PARTIDAS,
 ];
@@ -115,9 +120,14 @@ const groups = {
         undefined: await startRelay('relay', '127.0.0.1:9'),
         live: await startRelay('relay-live', '127.0.0.1:7777'),
         friends: await startFriendsRelay(),
+        udp: await startRelay('relay-udp', '127.0.0.1:7778'),
       };
+      // O das partidas em tempo real fica no ar; o `live_smoke` derruba o dele.
+      const server = start(live, [], { CASCAPP_UDP_SECRET: UDP_SECRET, PORT: '7778' }, path.join(OUT, 'live-udp.log'));
+      cleanups.push(() => server.kill());
       return REDE.map((suite) => () => godot('rede', suite, {
         CHESS_RELAY_URL: `ws://127.0.0.1:${ports[suite.needs]}/ws`,
+        ...(suite.needs === 'udp' ? { EXPECT_UDP: '1' } : {}),
         ...(suite.needs === 'live' ? { CASCAPP_UDP_SECRET: UDP_SECRET, LIVE_BIN: live } : {}),
       }));
     },
@@ -181,10 +191,11 @@ process.exit(failed > 0 || results.length === 0 ? 1 : 0);
 
 /** Uma suíte do Godot, com `user://` próprio. */
 function godot(group, suite, env = {}) {
-  const home = path.join(OUT, `${group}-${suite.name}-user`);
+  const name = suite.as ?? suite.name;
+  const home = path.join(OUT, `${group}-${name}-user`);
   const target = suite.tscn ? [`res://tests/${suite.name}.tscn`] : ['--script', `res://tests/${suite.name}.gd`];
   const args = ['--headless', '--path', '.', ...(suite.fps ? ['--fixed-fps', '60'] : []), ...target, ...(suite.args ?? [])];
-  return run(group, suite.name, GODOT, args, { APPDATA: home, XDG_DATA_HOME: home, ...env });
+  return run(group, name, GODOT, args, { APPDATA: home, XDG_DATA_HOME: home, ...env });
 }
 
 /** Roda e conta. `null` quando a suíte não foi pedida. */

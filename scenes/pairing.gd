@@ -52,7 +52,8 @@ func _ready() -> void:
 	%QrButton.pressed.connect(_toggle_qr)
 	# Só onde há rádio para isso: num aparelho sem Bluetooth LE o botão prometeria
 	# uma partida que não acontece.
-	if Pairing.ble.is_available():
+	# Jogo em tempo real só pela internet: a taxa pelo Bluetooth nunca foi medida.
+	if Pairing.ble.is_available() and Game.game_id != Game.KART:
 		_bluetooth_button = Button.new()
 		_bluetooth_button.name = "BluetoothButton"
 		_bluetooth_button.theme_type_variation = &"GhostButton"

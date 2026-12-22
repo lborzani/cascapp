@@ -28,6 +28,9 @@ var gas := false
 var brake := false
 var drift := false
 
+## Quem calcula este kart é outro aparelho: ele só vai para onde [method follow] manda.
+var remote := false
+
 var physics := KartPhysics.new()
 var pilot: AvatarModel = null
 
@@ -43,12 +46,15 @@ var _wheel_base := {}
 var _steer_node: Node3D = null
 var _steer_rest := Quaternion.IDENTITY
 var _paint: StandardMaterial3D = null
+var _tag: Label3D = null
 var _spin := 0.0
 ## O volante na tela anda atrás do comando, para a pose não pular.
 var _shown_steer := 0.0
 var _hop := 0.0
 var _was_drifting := false
 var _against_wall := false
+## A normal do chão de um kart remoto, que não encosta em nada.
+var _remote_up := Vector3.UP
 ## O corpo nos dois últimos ticks de física, para [method smooth].
 var _prev := Transform3D.IDENTITY
 var _curr := Transform3D.IDENTITY
@@ -141,6 +147,22 @@ func dress(look: Dictionary, color: Color) -> void:
 		_paint.albedo_color = color
 
 
+## O nome de quem dirige, em cima do kart. Vazio some.
+func tag(text: String) -> void:
+	if _tag == null:
+		if text.is_empty():
+			return
+		_tag = Label3D.new()
+		_tag.position.y = 1.75
+		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		_tag.pixel_size = 0.008
+		_tag.font = AppTheme.font(800)
+		_tag.font_size = 40
+		_tag.outline_size = 12
+		_visual.add_child(_tag)
+	_tag.text = text
+
+
 ## A sombra do piloto custa mais que a do kart; a dos bots fica só a do kart.
 func pilot_shadow(on: bool) -> void:
 	for mesh: MeshInstance3D in pilot.find_children("*", "MeshInstance3D", true, false):
@@ -165,6 +187,25 @@ func hold(on: bool) -> void:
 	_prev = _curr
 
 
+## Um tick do kart que outro aparelho calcula: a pose (`KartNet.sample`) e a normal do
+## chão ali. A conta fica em dia com ela: é dela que saem as faíscas, a chama e as
+## rodas, e é de onde este aparelho segue se passar a mandar no kart.
+func follow(pose: Dictionary, up: Vector3) -> void:
+	physics.yaw = pose["yaw"]
+	physics.speed = pose["speed"]
+	physics.slip = pose["slip"]
+	physics.drift_dir = pose["drift"]
+	physics.drift_time = [0.0, KartPhysics.CHARGE_1, KartPhysics.CHARGE_2, KartPhysics.CHARGE_2][pose["charge"]]
+	physics.boost_time = 0.1 if pose["boost"] else 0.0
+	steer = pose["steer"]
+	_remote_up = up
+	velocity = physics.velocity()
+	global_position = pose["at"]
+	rotation = Vector3(0.0, physics.yaw, 0.0)
+	_prev = _curr
+	_curr = global_transform
+
+
 ## O kart entre o tick de física anterior e o atual, na fração em que o quadro
 ## está. A física anda a 60 Hz e a tela do celular a 60, 90 ou 120: desenhar o
 ## corpo direto faz o kart (e a câmera atrás dele) andar aos solavancos.
@@ -173,6 +214,8 @@ func smooth() -> Transform3D:
 
 
 func _physics_process(delta: float) -> void:
+	if remote:
+		return
 	physics.step(steer, gas, brake, drift)
 	rotation.y = physics.yaw
 	var fall: float = velocity.y - ProjectSettings.get_setting("physics/3d/default_gravity", 9.8) * delta
@@ -217,7 +260,7 @@ func _process(delta: float) -> void:
 
 	# O kart inclina com o chão e escorrega de lado no drift (o corpo aponta
 	# para dentro da curva; a conta já anda com o rumo menos o escorregão).
-	var up := get_floor_normal() if is_on_floor() else Vector3.UP
+	var up := _remote_up if remote else (get_floor_normal() if is_on_floor() else Vector3.UP)
 	var local_up := (global_basis.inverse() * up).normalized()
 	var tilt := Quaternion(Vector3.UP, local_up)
 	var target := Basis(tilt * Quaternion(Vector3.UP, physics.slip * 0.6))

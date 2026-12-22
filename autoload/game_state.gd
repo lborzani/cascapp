@@ -271,15 +271,15 @@ const GAMES := [
 		"bot_levels": false,
 		"visible": true,
 	},
-	# Kart: corrida arcade com os avatares, em paisagem. Só contra bots: são seis na
-	# pista, e o online precisa da posição de cada kart em tempo real.
+	# Kart: corrida arcade com os avatares, em paisagem. São sempre seis na pista: as
+	# cadeiras vazias da sala são de bots, no nível que quem abriu escolheu.
 	{
 		"id": KART,
 		"title": "Kart",
 		"category": CAT_SPORT,
 		"icon": Board.Kind.PIN,
 		"scene": "res://scenes/kart_match.tscn",
-		"modes": [Mode.SOLO],
+		"modes": [Mode.ONLINE, Mode.SOLO],
 		"clock": false,
 		"players": 6,
 		"bot_levels": true,
@@ -481,7 +481,8 @@ func set_format(value: int, id: StringName = game_id) -> void:
 ##   do 7 no bit 30. É o único que usa o campo para **duas** respostas, e elas
 ##   viajam juntas de propósito — separá-las em dois campos seria admitir um
 ##   estado em que o baralho chegou e a regra não;
-## - **Truco**: só a semente do baralho, que é rembaralhado a cada mão.
+## - **Truco**: só a semente do baralho, que é rembaralhado a cada mão;
+## - **Kart**: a pista, o nível dos bots e a semente. Ver [method kart_option].
 ##
 ## A semente é sorteada aqui, e não na cena da partida: quando a cena abre, quem
 ## entrou já precisa tê-la recebido, e o `welcome` sai desta tela.
@@ -500,7 +501,27 @@ func host_option(id: StringName = game_id) -> int:
 		return pool_format
 	if supports_rounds(id):
 		return round_limit
+	if id == KART:
+		return kart_option(kart_track, bot_level, randi())
 	return 0
+
+
+## O kart leva a pista (2 bits), o nível dos bots (2 bits) e a semente da grade e dos
+## bots (20 bits).
+static func kart_option(track: int, level: int, seed_value: int) -> int:
+	return track | (level << 2) | ((seed_value & 0xFFFFF) << 4)
+
+
+static func kart_track_of(option: int) -> int:
+	return clampi(option & 3, 0, KART_TRACKS.size() - 1)
+
+
+static func kart_level_of(option: int) -> int:
+	return clampi((option >> 2) & 3, 0, KartBot.LEVELS.size() - 1)
+
+
+static func kart_seed_of(option: int) -> int:
+	return ((option >> 4) & 0xFFFFF) + 1
 
 
 ## As duas metades de `option` no Uno.
