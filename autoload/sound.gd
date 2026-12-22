@@ -2,7 +2,7 @@ extends Node
 
 ## Autoload `Sound`: o som e a vibração do app inteiro.
 ##
-## Oito sinais, e não oito arquivos por jogo. Um toque de peça soa igual no
+## Um vocabulário só, e não um banco de sons por jogo. Um toque de peça soa igual no
 ## xadrez, nas damas e no Ludo porque **é** a mesma coisa acontecendo, e um banco
 ## de sons por jogo seria cinco vocabulários que divergem no dia em que alguém
 ## trocar um deles.
@@ -59,6 +59,11 @@ enum Cue {
 	ALERT,
 	## Uma folha subiu: um sopro curto e abafado.
 	SHEET,
+	## A bola do vôlei: um toque de mão, a cortada, a queda na areia e o apito.
+	BUMP,
+	SMASH,
+	SAND,
+	WHISTLE,
 }
 
 ## Os sons que ficam tocando em laço, gerados numa thread na abertura (ver
@@ -111,6 +116,10 @@ const LEVELS := {
 	Cue.WIN: -7.0,
 	Cue.ALERT: -9.0,
 	Cue.SHEET: -17.0,
+	Cue.BUMP: -10.0,
+	Cue.SMASH: -6.0,
+	Cue.SAND: -9.0,
+	Cue.WHISTLE: -16.0,
 }
 
 ## Duração da vibração, em milissegundos, nos sinais que a têm. Curtíssimas de
@@ -121,6 +130,7 @@ const BUZZ := {
 	Cue.MOVE: 16,
 	Cue.CAPTURE: 34,
 	Cue.DICE: 24,
+	Cue.SMASH: 30,
 }
 
 var _streams := {}
@@ -344,6 +354,37 @@ func _bake(cue: int) -> AudioStreamWAV:
 				low[0] += 0.12 * (_noise(t) - low[0])
 				var swell := sin(PI * clampf(t / 0.16, 0.0, 1.0))
 				return low[0] * 3.0 * swell * swell
+			)
+		Cue.BUMP:
+			# Couro cheio de ar: a nota cai enquanto some, que é o que separa bola
+			# de madeira.
+			return _wave(0.12, func(t: float, _n: float) -> float:
+				return (
+					sin(TAU * (260.0 * t - 500.0 * t * t)) * 0.8 * _fall(t, 0.12, 24.0)
+					+ _noise(t) * 0.25 * _fall(t, 0.12, 90.0)
+				)
+			)
+		Cue.SMASH:
+			# O tapa: um estalo de ruído na frente de um baque que desce mais.
+			return _wave(0.20, func(t: float, _n: float) -> float:
+				return (
+					sin(TAU * (240.0 * t - 380.0 * t * t)) * 0.8 * _fall(t, 0.20, 14.0)
+					+ _noise(t) * 0.9 * _fall(t, 0.20, 55.0)
+				)
+			)
+		Cue.SAND:
+			# Areia: ruído abafado, sem nota nenhuma.
+			var grain := [0.0]
+			return _wave(0.18, func(t: float, _n: float) -> float:
+				grain[0] += 0.25 * (_noise(t) - grain[0])
+				return grain[0] * 1.8 * _fall(t, 0.18, 16.0)
+			)
+		Cue.WHISTLE:
+			# Apito de juiz: duas notas altas quase iguais, com o tremido da bolinha.
+			return _wave(0.32, func(t: float, _n: float) -> float:
+				var trill := 0.65 + 0.35 * sin(TAU * 34.0 * t)
+				var hold := minf(1.0, minf(t / 0.015, (0.32 - t) / 0.06))
+				return (sin(TAU * 2350.0 * t) + sin(TAU * 2480.0 * t)) * 0.35 * trill * hold
 			)
 	return _wave(0.02, func(_t: float, _n: float) -> float: return 0.0)
 

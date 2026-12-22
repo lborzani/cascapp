@@ -20,6 +20,8 @@ const STRIDE := 3.4
 const SIZE := 1.3
 
 var avatar: AvatarModel = null
+## Depois do ponto: 1 comemora, -1 lamenta, 0 joga.
+var mood := 0
 
 ## O avatar deita no mergulho em volta dos pés; este nó é quem inclina.
 var _tilt: Node3D = null
@@ -69,6 +71,12 @@ func follow(a: VolleySim.Athlete, at: Vector3, delta: float) -> void:
 		_legs_air(target)
 	elif speed > 1.0:
 		shift = _legs_run(target, clampf(speed / VolleySim.RUN_SPEED, 0.0, 1.0))
+	elif mood > 0:
+		# Pulinhos no lugar, com os braços para cima; cada um no seu compasso.
+		var hop := absf(sin(_time * 7.0 + position.z))
+		_leg(target, "l", 0.5 * (1.0 - hop), -0.5 * (1.0 - hop))
+		_leg(target, "r", 0.5 * (1.0 - hop), -0.5 * (1.0 - hop))
+		shift = Vector3(0.0, 0.32 * hop - 0.06, 0.0)
 	else:
 		shift = _legs_wait(target)
 	if not lying:
@@ -79,6 +87,16 @@ func follow(a: VolleySim.Athlete, at: Vector3, delta: float) -> void:
 			_arms_cocked(target)
 		elif speed > 1.0:
 			_arms_run(target)
+		elif mood > 0:
+			var wave := 0.25 * sin(_time * 14.0)
+			_arm(target, "l", Vector3(-0.5, 0.9, -0.1), Vector3(-0.2 + wave, 1.0, -0.1))
+			_arm(target, "r", Vector3(0.5, 0.9, -0.1), Vector3(0.2 + wave, 1.0, -0.1))
+		elif mood < 0:
+			# Cabeça baixa e braços caídos.
+			target["neck"] = Quaternion(Vector3.RIGHT, -0.5)
+			target["head"] = Quaternion(Vector3.RIGHT, -0.75)
+			_arm(target, "l", Vector3(-0.15, -1.0, -0.25), Vector3(-0.05, -1.0, -0.3))
+			_arm(target, "r", Vector3(0.15, -1.0, -0.25), Vector3(0.05, -1.0, -0.3))
 		else:
 			_arm(target, "l", Vector3(-0.35, -0.8, -0.45), Vector3(0.15, 0.0, -1.0))
 			_arm(target, "r", Vector3(0.35, -0.8, -0.45), Vector3(-0.15, 0.0, -1.0))

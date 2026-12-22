@@ -118,6 +118,20 @@ func _probe_play() -> bool:
 	var drawn: Vector3 = scene.players[0].position
 	_check(drawn.distance_to(me.pos) < 0.2, "o avatar está onde a conta diz")
 	_check(scene._marker.visible, "e o círculo marca a queda")
+	print("a cortada e a areia")
+	sim.last = -1
+	sim.touches = 2
+	me.pos = Vector3(-1.5, 1.2, 0.0)
+	me.vel = Vector3(0.0, 1.0, 0.0)
+	sim.throw_ball(Vector3(-1.1, 3.0, 0.0), Vector2(-1.0, 0.0), 3.2)
+	sim.touches = 2
+	_touch(1, pad._buttons()["hit"][0], true)
+	_touch(1, pad._buttons()["hit"][0], false)
+	await _frames(3)
+	_equals(me.swing, VolleySim.Kind.SPIKE, "BATER no ar corta")
+	_check(scene._fx._flash.visible and scene._fx._shake_left > 0.0, "a cortada estala e a câmera treme")
+	await _frames(30)
+	_check(is_zero_approx(scene.camera.h_offset) and not scene._fx._flash.visible, "e a câmera volta ao lugar")
 	scene.go_back()
 	await _frames(2)
 	var held := sim.ball

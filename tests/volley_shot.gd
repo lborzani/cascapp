@@ -20,9 +20,9 @@ func _ready() -> void:
 		await _frames(30)
 		await RenderingServer.frame_post_draw
 		ShotStage.save(stage, "user://shots/volei_%s_saque.png" % label)
-		for moment: String in ["espera", "corrida", "passe", "levantamento", "armado", "cortada", "mergulho", "fundo"]:
+		for moment: String in ["espera", "corrida", "passe", "levantamento", "armado", "cortada", "mergulho", "fundo", "ponto"]:
 			_stage(scene, moment)
-			await _frames({"corrida": 22, "cortada": 4, "mergulho": 9, "passe": 6, "levantamento": 6, "armado": 14}.get(moment, 30))
+			await _frames({"corrida": 22, "cortada": 4, "mergulho": 9, "passe": 6, "levantamento": 6, "armado": 14, "ponto": 34}.get(moment, 30))
 			await RenderingServer.frame_post_draw
 			ShotStage.save(stage, "user://shots/volei_%s_%s.png" % [label, moment])
 		scene.start_match()
@@ -80,6 +80,14 @@ func _stage(scene: Node3D, moment: String) -> void:
 			# O canto mais perto dos controles.
 			me.pos = Vector3(-7.4, 0.0, 3.6)
 			sim.throw_ball(Vector3(4.6, 2.2, 0.0), Vector2(-5.6, 2.6), 4.3)
+		"ponto":
+			sim.goal = 7
+			sim.score = [2, 3]
+			sim.throw_spike(Vector3(1.0, 1.0, 1.0), Vector2(5.0, 2.4), 14.0)
+			for i: int in [2, 3]:
+				sim.athletes[i].pos = Vector3(1.6 + i * 0.6, 0.0, -2.6)
+				sim.athletes[i].vel = Vector3.ZERO
+				sim.athletes[i].down = 0.4
 
 
 func _frames(n: int) -> void:

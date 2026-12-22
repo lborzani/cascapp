@@ -9,9 +9,8 @@ extends Node3D
 ## alto: a rede fica no meio da tela e a quadra inteira aparece. Ela não segue nada, e
 ## a leitura da bola vem da sombra e do círculo que marca onde ela cai.
 
-const SAND := Color("ecd39b")
-const SAND_COURT := Color("f4e0b0")
-const SEA := Color("38b6c9")
+const BEACH := preload("res://assets/volley/beach.glb")
+const BALL := preload("res://assets/volley/ball.glb")
 const SKY := Color("9fe0f2")
 
 const CAMERA_AT := Vector3(0.0, 9.8, 15.0)
@@ -42,16 +41,26 @@ var bots: Array[VolleyBot] = []
 
 ## Onde estavam os jogadores e a bola no tick anterior, para desenhar entre os dois.
 var _was: Array[Vector3] = []
+var _diving := [false, false, false, false]
 var _ball_was := Vector3.ZERO
 var _ball: Node3D = null
 var _spin := Basis.IDENTITY
 var _shadows: Array[MeshInstance3D] = []
 var _ball_shadow: MeshInstance3D = null
 var _marker: MeshInstance3D = null
+var _fx: VolleyFx = null
+## A espuma, que vai e volta, e quem assiste, que pula no ponto.
+var _foam: Node3D = null
+var _crowd: Node3D = null
+var _cheer := 0.0
+var _time := 0.0
 ## O anel no pé de quem joga.
 var _mine: MeshInstance3D = null
 var _scores: Array[Label] = []
 var _word: Label = null
+## O placar grande no meio, a cada ponto.
+var _count: Label = null
+var _count_pop: Tween = null
 var _word_left := 0.0
 var _leave: LeaveButton = null
 var _result: Control = null
@@ -91,6 +100,7 @@ func start_match() -> void:
 	_keep()
 	_show_score()
 	_result.visible = false
+	_moods(-1)
 
 
 func _exit_tree() -> void:
@@ -120,15 +130,24 @@ func _physics_process(_delta: float) -> void:
 	for event in sim.events:
 		match event["type"]:
 			"hit":
+				_show_hit(event)
 				if event["dive"]:
 					_say("Peixinho!")
 				elif KIND_TEXT.has(event["kind"]):
 					_say(KIND_TEXT[event["kind"]])
+			"land":
+				var hard := sim.hard
+				_fx.sand(Vector3(event["at"].x, 0.0, event["at"].y), 1.0 if hard else 0.4)
+				Sound.play(Sound.Cue.SAND)
 			"point":
 				_show_score()
+				_show_point(event["team"])
 				_say("Ponto!" if event["team"] == 0 else "Ponto deles")
 			"over":
 				_show_result(event["team"])
+	_show_feet()
+	if sim.phase == VolleySim.Phase.SERVE:
+		_moods(-1)
 	if sim.phase == VolleySim.Phase.SERVE and sim.server == 0 and not autopilot:
 		_say("BATER para sacar")
 
@@ -150,11 +169,16 @@ func _process(delta: float) -> void:
 	var ball := _ball_was.lerp(sim.ball, f)
 	var travel := ball - _ball.position
 	_ball.position = ball
+	_fx.follow(ball, sim.ball_vel.length() if sim.live else 0.0, delta)
+	_time += delta
+	_foam.position.z = 0.22 * sin(_time * 0.9)
+	_cheer = maxf(0.0, _cheer - delta)
+	_crowd.position.y = 0.22 * absf(sin(_time * 9.0)) * minf(1.0, _cheer * 2.0)
 	if travel.length() > 0.001 and travel.length() < 1.0:
 		var axis := Vector3.UP.cross(travel)
 		if axis.length() > 0.0001:
 			_spin = Basis(axis.normalized(), travel.length() * 1.6) * _spin
-			_ball.basis = _spin.orthonormalized()
+			_ball.basis = _spin.orthonormalized().scaled(Vector3.ONE * VolleySim.BALL_R)
 	# A sombra encolhe com a altura; o círculo aperta quando a bola chega.
 	_ball_shadow.position = Vector3(ball.x, 0.03, ball.z)
 	_ball_shadow.scale = Vector3.ONE * (1.0 - 0.45 * clampf(ball.y / 5.0, 0.0, 1.0))
@@ -176,6 +200,50 @@ func _say(text: String) -> void:
 func _show_score() -> void:
 	for team in 2:
 		_scores[team].text = str(sim.score[team])
+
+
+## O golpe: o som, e o estalo quando ele é forte.
+func _show_hit(event: Dictionary) -> void:
+	if event["kind"] in [VolleySim.Kind.SPIKE, VolleySim.Kind.BLOCK]:
+		_fx.smash(sim.ball)
+		Sound.play(Sound.Cue.SMASH)
+	else:
+		Sound.play(Sound.Cue.BUMP)
+
+
+## O ponto: apito, o placar grande e cada time com a cara do que aconteceu.
+func _show_point(team: int) -> void:
+	Sound.play(Sound.Cue.WHISTLE)
+	_moods(team)
+	_cheer = 1.6
+	_count.text = "%d x %d" % [sim.score[0], sim.score[1]]
+	_count.add_theme_color_override("font_color", TEAM_COLORS[team].lightened(0.15))
+	_count.pivot_offset = _count.size / 2.0
+	_count.scale = Vector2.ONE * 0.3
+	_count.modulate.a = 1.0
+	if _count_pop != null:
+		_count_pop.kill()
+	_count_pop = create_tween()
+	_count_pop.tween_property(_count, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_count_pop.tween_interval(0.6)
+	_count_pop.tween_property(_count, "modulate:a", 0.0, 0.2)
+
+
+## Quem ganhou o ponto comemora e quem perdeu lamenta; -1 é ninguém.
+func _moods(winner: int) -> void:
+	for i in players.size():
+		players[i].mood = 0 if winner < 0 else (1 if sim.athletes[i].team == winner else -1)
+
+
+## A areia do mergulho e de quem cai do pulo.
+func _show_feet() -> void:
+	for i in players.size():
+		var a := sim.athletes[i]
+		if a.dive > 0.0 and not _diving[i]:
+			_fx.sand(a.pos, 0.6)
+		elif _was[i].y > 0.05 and a.pos.y <= 0.0:
+			_fx.sand(a.pos, 0.1)
+		_diving[i] = a.dive > 0.0
 
 
 # --- o mundo --------------------------------------------------------------------
@@ -200,35 +268,26 @@ func _build_world() -> void:
 	add_child(sun)
 
 
-## A quadra simples; a praia de verdade vem do Blender depois.
+## A praia e a bola, do Blender (`art/volley/build_volley.py`).
 func _build_court() -> void:
-	_box(Vector3(80.0, 0.1, 40.0), Vector3(0.0, -0.06, 8.0), SAND)
-	_box(Vector3(80.0, 0.1, 40.0), Vector3(0.0, -0.08, -28.5), SEA)
-	var x := VolleySim.HALF_X
-	var z := VolleySim.HALF_Z
-	_box(Vector3(x * 2.0, 0.02, z * 2.0), Vector3.ZERO, SAND_COURT)
-	for side: float in [-1.0, 1.0]:
-		_box(Vector3(x * 2.0 + 0.08, 0.03, 0.08), Vector3(0.0, 0.005, z * side), Color.WHITE)
-		_box(Vector3(0.08, 0.03, z * 2.0), Vector3(x * side, 0.005, 0.0), Color.WHITE)
-		_box(Vector3(0.12, VolleySim.NET_H + 0.25, 0.12), Vector3(0.0, (VolleySim.NET_H + 0.25) / 2.0, (z + 0.35) * side), Color("8a5a33"))
-	_box(Vector3(0.05, 0.12, z * 2.0 + 0.6), Vector3(0.0, VolleySim.NET_H - 0.06, 0.0), Color("ffd23f"))
-	var net := _box(Vector3(0.02, 0.75, z * 2.0 + 0.6), Vector3(0.0, VolleySim.NET_H - 0.48, 0.0), Color(1.0, 1.0, 1.0, 0.35))
-	(net.mesh.surface_get_material(0) as StandardMaterial3D).transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-
-	_ball = Node3D.new()
-	add_child(_ball)
-	for slice: Array in [[Color("ffffff"), 0.0], [Color("ffd23f"), PI / 2.0]]:
-		# Duas meias bolas de cores diferentes: o giro se vê.
-		var half := SphereMesh.new()
-		half.radius = VolleySim.BALL_R
-		half.height = VolleySim.BALL_R * 2.0
-		half.radial_segments = 16
-		half.rings = 8
-		half.material = _paint(slice[0])
-		var node := MeshInstance3D.new()
-		node.mesh = half
-		node.scale = Vector3.ONE if slice[1] == 0.0 else Vector3(1.015, 1.015, 0.55)
-		_ball.add_child(node)
+	# A cor vem nos vértices, em sRGB: linear, o modo do celular a escurece.
+	var paint := StandardMaterial3D.new()
+	paint.vertex_color_use_as_albedo = true
+	paint.vertex_color_is_srgb = true
+	paint.roughness = 0.95
+	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var beach: Node3D = BEACH.instantiate()
+	_ball = BALL.instantiate()
+	for model: Node3D in [beach, _ball]:
+		add_child(model)
+		for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
+			node.material_override = paint
+	_ball.scale = Vector3.ONE * VolleySim.BALL_R
+	_foam = beach.get_node("foam")
+	_crowd = beach.get_node("crowd")
+	_fx = VolleyFx.new()
+	_fx.camera = camera
+	add_child(_fx)
 	_ball_shadow = _disc(0.26, Color(0.2, 0.12, 0.04, 0.55))
 	_marker = _ring(0.3, 0.37, Color("ff3d2e"))
 	_marker.visible = false
@@ -248,17 +307,6 @@ func _ring(inner: float, outer: float, color: Color) -> MeshInstance3D:
 	return node
 
 
-func _box(size: Vector3, at: Vector3, color: Color) -> MeshInstance3D:
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mesh.material = _paint(color)
-	var node := MeshInstance3D.new()
-	node.mesh = mesh
-	node.position = at
-	add_child(node)
-	return node
-
-
 ## Um disco deitado na areia (as sombras).
 func _disc(radius: float, color: Color) -> MeshInstance3D:
 	var mesh := CylinderMesh.new()
@@ -274,15 +322,9 @@ func _disc(radius: float, color: Color) -> MeshInstance3D:
 	return node
 
 
-static func _paint(color: Color) -> StandardMaterial3D:
+static func _flat(color: Color) -> StandardMaterial3D:
 	var material := StandardMaterial3D.new()
 	material.albedo_color = color
-	material.roughness = 0.95
-	return material
-
-
-static func _flat(color: Color) -> StandardMaterial3D:
-	var material := _paint(color)
 	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if color.a < 1.0:
 		material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -312,6 +354,14 @@ func _build_ui() -> void:
 	_word.add_theme_constant_override("outline_size", 8)
 	_word.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(_word)
+	_count = _word.duplicate()
+	_count.set_anchors_preset(Control.PRESET_CENTER)
+	_count.grow_vertical = Control.GROW_DIRECTION_BOTH
+	_count.add_theme_font_size_override("font_size", 92)
+	_count.add_theme_constant_override("outline_size", 20)
+	_count.add_theme_color_override("font_outline_color", Color.WHITE)
+	_count.modulate.a = 0.0
+	root.add_child(_count)
 	for team in 2:
 		_scores.append(_score_badge(root, team))
 	_leave = LeaveButton.new()
@@ -407,6 +457,8 @@ func _build_result(root: Control) -> void:
 func _show_result(winner: int) -> void:
 	_result_title.text = "Vocês venceram!" if winner == 0 else "Eles venceram"
 	_result.visible = true
+	if winner == 0:
+		Sound.play(Sound.Cue.WIN)
 	_result_header.celebrate(ResultHeader.Mood.WIN if winner == 0 else ResultHeader.Mood.LOSS, [["%d x %d" % [sim.score[0], sim.score[1]], "placar"]])
 
 
