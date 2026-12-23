@@ -53,7 +53,7 @@ func _ready() -> void:
 	# Só onde há rádio para isso: num aparelho sem Bluetooth LE o botão prometeria
 	# uma partida que não acontece.
 	# Jogo em tempo real só pela internet: a taxa pelo Bluetooth nunca foi medida.
-	if Pairing.ble.is_available() and Game.game_id != Game.KART:
+	if Pairing.ble.is_available() and not Game.game_id in [Game.KART, Game.VOLLEY]:
 		_bluetooth_button = Button.new()
 		_bluetooth_button.name = "BluetoothButton"
 		_bluetooth_button.theme_type_variation = &"GhostButton"

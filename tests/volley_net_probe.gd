@@ -236,7 +236,7 @@ func _test_match(label: String, delay: float, jitter: float, loss: float, seed_v
 			elif net.guest_step(a.stick, a.hit, a.jump):
 				ahead += net.tick - net.confirmed
 				samples += 1
-				if net.tick % VolleyNet.EVERY == 0 and judge >= 0 and rng.randf() >= loss:
+				if frames % VolleyNet.EVERY == 0 and judge >= 0 and rng.randf() >= loss:
 					wire.append([now + delay + rng.randf() * jitter, judge, i, VolleyNet.INPUT, net.tick - 1, net.input_body()])
 			if i != judge and moving and net.view.live:
 				_jumps.append(maxf(0.0, ball.distance_to(net.view.ball) - net.view.ball_vel.length() * VolleySim.DT * (1.0 + VolleyNet.CATCH_MAX)))

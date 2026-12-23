@@ -25,4 +25,6 @@ static func current() -> Dictionary:
 		options["players"] = Net.seats
 	if online and Game.game_id == Game.UNO:
 		options["sevens"] = Game.uno_sevens_of(Net.option)
+	if online and Game.game_id == Game.VOLLEY:
+		options["points"] = Game.volley_points_of(Net.option)
 	return options

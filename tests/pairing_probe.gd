@@ -504,6 +504,18 @@ func _probe_game_page() -> void:
 	setup._formats.get_child(3).pressed.emit()
 	_equals(Game.volley_points, 21, "tocar escolhe o limite")
 	_check(setup._section("level").visible and not setup._section("side").visible, "e tem nível, sem cor de peça")
+	_check(not setup._section("teams").visible, "contra bots não pergunta os times")
+	setup.select_mode(Game.Mode.ONLINE)
+	_check(setup._section("teams").visible and setup._section("level").visible, "na sala pergunta os times e o nível dos bots")
+	setup._teams.get_child(1).pressed.emit()
+	setup._select_level(2)
+	var packed := Game.host_option(Game.VOLLEY)
+	_equals([Game.volley_points_of(packed), Game.volley_level_of(packed), Game.volley_rivals_of(packed)], [21, 2, true], "e tudo viaja com a sala")
+	var court := preload("res://scenes/volley_match.gd")
+	court.last_scenery = 3
+	var repeated := range(200).filter(func(_i: int) -> bool: return Game.volley_seed_of(Game.host_option(Game.VOLLEY)) % court.SCENES.size() == 3)
+	_equals(repeated.size(), 0, "a sala nova não repete o cenário da última partida")
+	Game.volley_rivals = false
 	setup.setup(Game.CHESS, Game.Mode.SOLO)
 	await get_tree().process_frame
 	_check(not setup._section("visibility").visible, "sem sala, sem quem pode entrar")

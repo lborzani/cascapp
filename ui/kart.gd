@@ -46,7 +46,7 @@ var _wheel_base := {}
 var _steer_node: Node3D = null
 var _steer_rest := Quaternion.IDENTITY
 var _paint: StandardMaterial3D = null
-var _tag: Label3D = null
+var _tag: NameTag = null
 var _spin := 0.0
 ## O volante na tela anda atrás do comando, para a pose não pular.
 var _shown_steer := 0.0
@@ -152,13 +152,8 @@ func tag(text: String) -> void:
 	if _tag == null:
 		if text.is_empty():
 			return
-		_tag = Label3D.new()
+		_tag = NameTag.new()
 		_tag.position.y = 1.75
-		_tag.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-		_tag.pixel_size = 0.008
-		_tag.font = AppTheme.font(800)
-		_tag.font_size = 40
-		_tag.outline_size = 12
 		_visual.add_child(_tag)
 	_tag.text = text
 

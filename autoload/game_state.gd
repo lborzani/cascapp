@@ -286,15 +286,15 @@ const GAMES := [
 		"landscape": true,
 		"visible": true,
 	},
-	# Vôlei de praia arcade, 2 contra 2 com os avatares, em paisagem. Só contra bots: a
-	# bola é disputada por todos ao mesmo tempo, e o online precisa dela em tempo real.
+	# Vôlei de praia arcade, 2 contra 2 com os avatares, em paisagem. As cadeiras vazias da
+	# sala são de bots, e quem abriu escolhe se dois amigos jogam juntos ou um contra o outro.
 	{
 		"id": VOLLEY,
 		"title": "Vôlei",
 		"category": CAT_SPORT,
 		"icon": Board.Kind.PIN,
 		"scene": "res://scenes/volley_match.tscn",
-		"modes": [Mode.SOLO],
+		"modes": [Mode.ONLINE, Mode.SOLO],
 		"clock": false,
 		"players": 4,
 		"bot_levels": true,
@@ -393,6 +393,8 @@ var pool_format := PoolRules.Format.KNOCKOUT
 var kart_track := 0
 ## O limite de pontos do vôlei, um de [constant VOLLEY_POINTS].
 var volley_points := 5
+## Na sala de vôlei, os dois primeiros jogam um contra o outro, e não juntos.
+var volley_rivals := false
 
 ## Bit alto de [method host_option], acima da semente do baralho do Uno.
 ##
@@ -482,7 +484,8 @@ func set_format(value: int, id: StringName = game_id) -> void:
 ##   viajam juntas de propósito — separá-las em dois campos seria admitir um
 ##   estado em que o baralho chegou e a regra não;
 ## - **Truco**: só a semente do baralho, que é rembaralhado a cada mão;
-## - **Kart**: a pista, o nível dos bots e a semente. Ver [method kart_option].
+## - **Kart**: a pista, o nível dos bots e a semente. Ver [method kart_option];
+## - **Vôlei**: os pontos, o nível dos bots, os times e a semente. Ver [method volley_option].
 ##
 ## A semente é sorteada aqui, e não na cena da partida: quando a cena abre, quem
 ## entrou já precisa tê-la recebido, e o `welcome` sai desta tela.
@@ -503,6 +506,13 @@ func host_option(id: StringName = game_id) -> int:
 		return round_limit
 	if id == KART:
 		return kart_option(kart_track, bot_level, randi())
+	if id == VOLLEY:
+		var packed := volley_option(volley_points, bot_level, volley_rivals, randi())
+		# O cenário sai da semente, e quem abre a sala não repete o da última partida.
+		var court := load("res://scenes/volley_match.gd")
+		if volley_seed_of(packed) % court.SCENES.size() == court.last_scenery:
+			packed += 1 << 5
+		return packed
 	return 0
 
 
@@ -522,6 +532,29 @@ static func kart_level_of(option: int) -> int:
 
 static func kart_seed_of(option: int) -> int:
 	return ((option >> 4) & 0xFFFFF) + 1
+
+
+## O vôlei leva o limite (2 bits, a posição em [constant VOLLEY_POINTS]), o nível dos bots
+## (2 bits), se os dois primeiros são rivais (1 bit) e a semente dos bots e do cenário (20).
+static func volley_option(points: int, level: int, rivals: bool, seed_value: int) -> int:
+	var at := VOLLEY_POINTS.find_custom(func(entry: Dictionary) -> bool: return entry["value"] == points)
+	return maxi(at, 0) | (level << 2) | (int(rivals) << 4) | ((seed_value & 0xFFFFF) << 5)
+
+
+static func volley_points_of(option: int) -> int:
+	return VOLLEY_POINTS[option & 3]["value"]
+
+
+static func volley_level_of(option: int) -> int:
+	return clampi((option >> 2) & 3, 0, VolleyBot.LEVELS.size() - 1)
+
+
+static func volley_rivals_of(option: int) -> bool:
+	return option & 16 != 0
+
+
+static func volley_seed_of(option: int) -> int:
+	return ((option >> 5) & 0xFFFFF) + 1
 
 
 ## As duas metades de `option` no Uno.

@@ -35,6 +35,7 @@ var _sections := {}
 var _players: HBoxContainer = null
 var _clock: VBoxContainer = null
 var _formats: GridContainer = null
+var _teams: HBoxContainer = null
 var _levels: HBoxContainer = null
 var _title_label: Label = null
 var _elo_label: Label = null
@@ -95,6 +96,10 @@ func _init() -> void:
 	_formats.add_theme_constant_override("h_separation", AppTheme.SPACE_S)
 	_formats.add_theme_constant_override("v_separation", AppTheme.SPACE_S)
 	add_child(_wrap("format", "Formato", _formats))
+
+	_teams = HBoxContainer.new()
+	_teams.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	add_child(_wrap("teams", "Se entrar só mais uma pessoa", _teams))
 
 	_opponent = HBoxContainer.new()
 	_opponent.add_theme_constant_override("separation", AppTheme.SPACE_S)
@@ -173,6 +178,7 @@ func setup(id: StringName, preferred_mode := -1) -> void:
 	_build_players()
 	_build_clock()
 	_build_formats()
+	_build_teams()
 	_build_levels()
 	_build_sides()
 	_build_opponent()
@@ -205,7 +211,8 @@ func select_mode(chosen: int) -> void:
 	_section("clock").visible = Game.supports_clock(game_id) and not training
 	_section("opponent").visible = training
 	_section("format").visible = not Game.formats_of(game_id).is_empty()
-	# Na sala de um jogo com bots de nível (kart), quem abre escolhe o das cadeiras vazias.
+	_section("teams").visible = online and game_id == Game.VOLLEY
+	# Na sala de um jogo com bots de nível (kart, vôlei), quem abre escolhe o das cadeiras vazias.
 	_section("level").visible = tunable or (online and Game.bot_levels(game_id) and Game.players_of(game_id) > 2)
 	# Brancas e pretas só nos jogos em que a moeda as decide: o kart tem nível e não
 	# tem lado.
@@ -372,6 +379,19 @@ func _select_format(index: int) -> void:
 	var safe := clampi(index, 0, formats.size() - 1)
 	Game.set_format(int(formats[safe]["value"]), game_id)
 	_mark(_formats, safe)
+
+
+## A sala de vôlei com duas pessoas: do mesmo lado da rede, ou uma de cada lado.
+func _build_teams() -> void:
+	_clear(_teams)
+	_teams.add_child(_chip("Juntos", _select_teams.bind(false)))
+	_teams.add_child(_chip("Rivais", _select_teams.bind(true)))
+	_select_teams(Game.volley_rivals)
+
+
+func _select_teams(rivals: bool) -> void:
+	Game.volley_rivals = rivals
+	_mark(_teams, int(rivals))
 
 
 func _build_levels() -> void:

@@ -20,6 +20,8 @@ const STRIDE := 3.4
 const SIZE := 1.3
 
 var avatar: AvatarModel = null
+## O nome de quem joga, em cima do avatar. Vazio some.
+var tag := NameTag.new()
 ## Depois do ponto: 1 comemora, -1 lamenta, 0 joga.
 var mood := 0
 
@@ -37,6 +39,10 @@ func _ready() -> void:
 	add_child(_tilt)
 	avatar = AvatarModel.new()
 	_tilt.add_child(avatar)
+	tag.position.y = 2.35
+	# A câmera daqui é longe: no tamanho do kart não se lia.
+	tag.pixel_size = 0.011
+	add_child(tag)
 
 
 func dress(look: Dictionary, color: Color) -> void:

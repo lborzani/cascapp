@@ -31,6 +31,10 @@ extends RefCounted
 ## Os tipos no canal (`Net.send_live`). O carimbo é o tick.
 const INPUT := 6
 const STATE := 7
+## "Carreguei a quadra" (1 é quem acabou de abrir a cena, 0 quem só perdeu a rede), e o
+## saque inicial: qual partida, quem senta em cada lugar e quem é o juiz.
+const LOADED := 8
+const GO := 9
 
 ## De quantos em quantos ticks se manda: 20 por segundo.
 const EVERY := 3
@@ -57,6 +61,8 @@ const CATCH_MIN := 0.3
 const CATCH_MAX := 2.0
 const FALL_BACK := 0.35
 const CONTACT := 12.0
+## A folga (ticks) entre a maior distância até o juiz e a de agora que é só oscilação.
+const JITTER := 8.0
 
 var sim: VolleySim = null
 ## O que se desenha: a própria partida no juiz, e outra, montada a cada tick, no convidado.
@@ -176,6 +182,11 @@ func forget(who: int) -> void:
 	_slack[who].clear()
 
 
+## Já chegou alguma entrada de `who` desde o começo, ou desde [method forget].
+func hears(who: int) -> bool:
+	return _seen[who] >= 0
+
+
 # --- o juiz -----------------------------------------------------------------------
 
 ## Um tick da partida. Quem chama já pôs as entradas daqui e as dos bots; as de `remote`
@@ -183,7 +194,9 @@ func forget(who: int) -> void:
 func judge_step(remote: Array) -> void:
 	for who: int in remote:
 		var slack: Array = _slack[who]
-		slack.append(_seen[who] - tick)
+		# De quem ainda não mandou nada a este juiz não há folga a medir.
+		if hears(who):
+			slack.append(_seen[who] - tick)
 		if slack.size() > WINDOW:
 			slack.pop_front()
 		var entry: Array = _inbox[who].get(tick, [_held[who] if _seen[who] > tick - SILENT else Vector2.ZERO, 0])
@@ -318,8 +331,10 @@ func take_state(at: int, body: PackedByteArray) -> void:
 # --- a vista ----------------------------------------------------------------------
 
 func _look() -> void:
-	# O tempo dos outros segue a maior distância até o juiz, e nunca anda para trás.
-	_far = minf(maxf(tick - confirmed, _far - 0.02), _far + 1.0)
+	# O tempo dos outros segue a maior distância até o juiz, e nunca anda para trás. O que
+	# passa da oscilação de sempre foi um engasgo da rede, e some logo depois dele.
+	var behind := float(tick - confirmed)
+	_far = minf(maxf(behind, _far - clampf((_far - behind - JITTER) * 0.05, 0.02, 0.5)), _far + 1.0)
 	if sim.phase == VolleySim.Phase.SERVE or sim.live:
 		_mine_to_play = _plays()
 	if _mine_to_play:
@@ -387,7 +402,8 @@ func _plays() -> bool:
 func _tune(slack: int) -> void:
 	if confirmed < _tuned + WINDOW or slack in [0, 1, 2]:
 		return
-	_shift = -slack if slack < 0 else 1 - slack
+	# Um engasgo parece um atraso enorme: adianta aos poucos, e a próxima medida decide.
+	_shift = mini(-slack, LEAD) if slack < 0 else 1 - slack
 	_tuned = tick
 
 
