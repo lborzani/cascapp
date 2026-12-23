@@ -41,6 +41,15 @@ func _run() -> void:
 	_check(moved.z < 0.0, "para a frente da largada (-z)")
 	_check(kart.global_position.y > -0.5 and kart.global_position.y < 1.0, "e segue no asfalto (y %.2f)" % kart.global_position.y)
 
+	print("o minimapa")
+	var map: KartMap = scene.map
+	var box := Rect2(Vector2.ZERO, map.size)
+	_check(Array(map._line).all(func(p: Vector2) -> bool: return box.has_point(p)), "a pista cabe na caixa (%s)" % map.size)
+	var dot: Vector2 = map._spots[0]
+	var off: float = Array(map._line).map(func(p: Vector2) -> float: return p.distance_to(dot)).min()
+	_check(map._spots.size() == 1 and off < 4.0, "o ponto do jogador está em cima da pista (a %.1f px)" % off)
+	_check(dot.distance_to(map._line[0]) > 5.0, "e saiu da largada com o kart")
+
 	print("volante todo para a direita, contra a mureta, 6 s")
 	var curve: Curve3D = scene.curve
 	var worst := 0.0

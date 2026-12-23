@@ -81,6 +81,7 @@ var kart: Kart = null
 var player := 0
 var pad: KartPad = null
 var hud: KartHud = null
+var map: KartMap = null
 var camera: Camera3D = null
 var _camera_yaw := 0.0
 ## A contagem que falta (s), e o tempo que o "Vai!" ainda fica na tela.
@@ -556,6 +557,10 @@ func _process(delta: float) -> void:
 			karts[i].tag("" if i == player or link.bot_seats.has(i) else _name_of(i))
 		if _result.visible:
 			_refresh_again()
+	var spots: Array[Vector3] = []
+	for each in karts:
+		spots.append(each.smooth().origin)
+	map.show_racers(spots)
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), KartRace.LAPS, time, kart.physics.speed)
 
 
@@ -760,6 +765,11 @@ func _build_ui() -> void:
 	root.add_child(pad)
 	hud = KartHud.new()
 	root.add_child(hud)
+	map = KartMap.new(curve)
+	map.colors = COLORS.slice(RACERS - racers)
+	map.player = player
+	map.position = Vector2(132, 10)
+	root.add_child(map)
 	_leave = LeaveButton.new()
 	_leave.set_anchors_preset(Control.PRESET_TOP_RIGHT)
 	_leave.offset_left = -60.0
