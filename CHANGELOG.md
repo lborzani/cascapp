@@ -7,6 +7,16 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.8
+
+- Kart online: corra com até seis pessoas. Cadeira vazia vira bot.
+- Vôlei online: de 2 a 4 pessoas, juntos contra os bots ou rivais.
+- Kart com minimapa: veja onde está cada corredor.
+- Vôlei em quatro cenários novos: luau, praça na cidade, neve e salão gigante. Cada partida sai em um diferente.
+- Vôlei: ninguém toca duas vezes seguidas na bola. Agora é com a dupla.
+- Caiu ou saiu do app no meio do kart ou do vôlei? Um bot assume até você voltar.
+- Quem entra por código vê o jogo certo na sala, e o cartão "Voltar para…" mostra o tempo certo.
+
 ## 1.99.7
 
 - Partidas online mais firmes: se a internet cair e voltar, a mesa se acerta sozinha em todos os jogos. Na sinuca, a partida não volta mais atrás.
