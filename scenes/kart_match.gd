@@ -48,6 +48,9 @@ const GO_SHOWN := 0.8
 ## a linha quase junto (s).
 const WAIT_LIMIT := 10000
 const LOADED_EVERY := 30
+## Sem uma pose de alguém por isto (ticks), os karts dele passam adiante até ele voltar: o
+## relay leva até 50 s para notar um app em segundo plano.
+const GONE := 60
 const RESULT_WAIT := 0.7
 ## A largada enquanto se espera a sala. Não basta ser negativa: o relógio conta desde que o
 ## app abriu, e quem o reabre no meio da corrida entra numa que largou antes disso.
@@ -99,6 +102,8 @@ var _opened := 0
 var _start_at := WAITING
 ## Quem já carregou a pista.
 var _loaded := {}
+## O tick da última pose de cada cadeira.
+var _heard: Array[int] = []
 ## Quem calcula cada kart agora. Em geral é [method _rightful]; na volta de alguém, quem o
 ## dirigia fica até a primeira pose de quem voltou.
 var _holders: Array = []
@@ -181,6 +186,8 @@ func start_race() -> void:
 	_ranked = 0
 	_start_at = WAITING
 	_resync = false
+	_heard.resize(racers)
+	_heard.fill(_tick)
 	if link != null:
 		_holders = range(racers).map(_rightful)
 	var grid := _grid_order()
@@ -226,9 +233,22 @@ func _look_of(i: int, seed_value: int) -> Dictionary:
 
 ## Quem deve calcular o kart `i`: a pessoa da cadeira ou, na de um bot, quem os dirige.
 func _rightful(i: int) -> int:
-	if _alone:
-		return player
-	return link.bot_driver() if link.bot_seats.has(i) else i
+	if not _out(i):
+		return i
+	for seat in racers:
+		if not _out(seat):
+			return seat
+	return player
+
+
+## Ninguém calcula nada na cadeira `seat` agora: é de um bot, ou a pessoa está calada há
+## tempo demais. Sem rede aqui, o silêncio dos outros não diz nada.
+func _out(seat: int) -> bool:
+	if seat == player:
+		return false
+	if _alone or link.bot_seats.has(seat):
+		return true
+	return not _resync and (seat < 0 or _tick - _heard[seat] > GONE)
 
 
 ## Este aparelho calcula o kart `i`.
@@ -303,7 +323,8 @@ func _take_go(body: PackedByteArray) -> void:
 	var elapsed := maxi(go[2], 1)
 	_start(elapsed)
 	if elapsed > COUNTDOWN * 1000.0:
-		_adopt(KartNet.unpack(body.slice(12)), waiting or not same)
+		_adopt(KartNet.unpack(body.slice(12)), waiting or not same or _holders[player] != player)
+	_heard.fill(_tick)
 	_holders = range(racers).map(_rightful)
 	_net = KartNet.new(racers)
 
@@ -348,6 +369,18 @@ func _on_link_restored() -> void:
 		_banner.show_message("Conexão de volta.", Banner.Kind.INFO)
 
 
+## O app foi para segundo plano e congela: os karts daqui passam adiante já, sem esperar o
+## silêncio. Na volta este aparelho pergunta como a corrida está, e retoma os dele.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_PAUSED or link == null or _start_at == WAITING:
+		return
+	if _resync or _alone or link.bot_seats.size() == racers - 1:
+		return
+	link.send_live(KartNet.LOADED, _tick, PackedByteArray([0]), true)
+	_resync = true
+	_holders.fill(-1)
+
+
 func _on_link_over() -> void:
 	_alone = true
 	_banner.show_message("A conexão não voltou. Os bots terminam a corrida com você.", Banner.Kind.DANGER)
@@ -365,6 +398,9 @@ func _dress_people() -> void:
 func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
 	match kind:
 		KartNet.LOADED:
+			if body == PackedByteArray([0]):
+				_heard[seat] = _tick - GONE - 1
+				return
 			_loaded[seat] = true
 			# Todos respondem, e não só quem dirige os bots: pode ser justo ele que voltou.
 			if _start_at != WAITING:
@@ -374,6 +410,7 @@ func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
 		KartNet.POSE:
 			if stamp >> KartNet.RACE_SHIFT != _number & 0xFF:
 				return
+			_heard[seat] = _tick
 			for pose in KartNet.unpack(body):
 				var i: int = pose["seat"]
 				if i >= racers:
@@ -422,7 +459,7 @@ func _physics_process(_delta: float) -> void:
 	_tick += 1
 	for i in racers:
 		# Quem calculava este kart saiu.
-		if link != null and (_alone or link.bot_seats.has(_holders[i])):
+		if link != null and _out(_holders[i]):
 			_hand(i, _rightful(i))
 		karts[i].remote = not _mine(i)
 	if _resync and link.connected:
@@ -445,6 +482,8 @@ func _physics_process(_delta: float) -> void:
 	if _count > 0.0:
 		_count = _count - dt if link == null else _left()
 		hud.show_count(str(ceili(_count)) if _count > 0.0 else "Vai!")
+		# Na contagem ninguém manda pose.
+		_heard.fill(_tick)
 		if _count <= 0.0:
 			_go = GO_SHOWN
 		return
