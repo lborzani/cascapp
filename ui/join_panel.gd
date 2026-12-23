@@ -67,6 +67,7 @@ func _ready() -> void:
 	Pairing.payload_received.connect(join_payload)
 	Pairing.payload_rejected.connect(_on_payload_rejected)
 	Pairing.relay.state_changed.connect(_on_relay_state_changed)
+	Pairing.relay.seated.connect(func(_seat: int, _capacity: int): _show_waiting())
 	Pairing.relay.peer_present.connect(func(_seat: int): _show_waiting())
 	Pairing.relay.peer_gone.connect(func(_seat: int): _show_waiting())
 	Pairing.relay.watching.connect(_on_watching)
@@ -271,6 +272,9 @@ func _show_waiting() -> void:
 	# Quem assiste não tem cadeira na mesa que enche: só espera ela começar.
 	if Net.is_spectator:
 		_set_status("Na sala. A partida começa quando os jogadores chegarem…")
+		return
+	# Pedida e ainda não dada, a cadeira não diz de que jogo é a sala.
+	if Pairing.relay.game().is_empty():
 		return
 	var capacity := Pairing.relay.capacity()
 	waiting.emit(

@@ -853,11 +853,6 @@ func _probe_host() -> void:
 	_check(waiting._hint.text.contains("saiu"), "e fica sabendo quando quem abriu saiu")
 	waiting.free()
 
-	# Quem digitou o código estava em outro jogo; o da sala vem com a cadeira.
-	var guest := RelayBridge.new()
-	guest._handle({"t": "joined", "seat": 1, "seats": 4, "game": "volley", "present": [0, 1]})
-	_equals(guest.game(), Game.VOLLEY, "o convidado sabe o jogo da sala antes de a partida começar")
-	guest.free()
 
 	screen.queue_free()
 	await get_tree().process_frame
@@ -918,6 +913,17 @@ func _probe_guest() -> void:
 	_equals(Net._expected_code, "ZZZ999", "e a sexta casa procura a sala sem passar pelo botão")
 	_equals(Net.is_host, false, "e o papel é de convidado")
 	_equals(Game.role, Game.Role.GUEST, "com o papel gravado antes de sair da tela")
+
+	# A espera só abre com a cadeira, que traz o jogo da sala: aqui o escolhido é outro.
+	var shown: WaitingPanel = screen._waiting
+	panel._on_relay_state_changed(RelayBridge.State.WAITING)
+	_check(not shown.visible, "sem a cadeira, a espera não adivinha o jogo")
+	Pairing.relay._handle({"t": "joined", "seat": 1, "seats": 4, "game": "volley", "present": [1]})
+	_check(shown.visible, "com ela a espera abre, mesmo sem mais ninguém na sala")
+	_equals(shown._title.text, "Sala de Vôlei", "com o jogo da sala")
+	_equals(shown._count.text, "1 de 4", "e a lotação dela")
+	_equals(shown._seats.game_id, Game.VOLLEY, "também na lista de lugares")
+	shown.hide_room()
 
 	# Uma sala da lista carrega o jogo junto com o código, então tocar nela
 	# responde as duas perguntas de uma vez — inclusive quando o jogo é outro.
