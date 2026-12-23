@@ -30,11 +30,18 @@ func _ready() -> void:
 		_base[side] = get_theme_constant("margin_" + side)
 	_apply()
 	get_window().size_changed.connect(_apply)
+	# Virar o aparelho deitado de um lado para o outro troca o lado do notch sem
+	# mudar o tamanho da janela.
+	DisplayServer.orientation_changed.connect(_on_orientation_changed)
 	set_process(follow_keyboard and OS.has_feature("mobile"))
 
 
 ## O teclado não avisa quando abre ou fecha: pergunta-se a altura a cada quadro,
 ## e só se refaz a margem quando ela muda.
+func _on_orientation_changed(_orientation: int) -> void:
+	_apply.call_deferred()
+
+
 func _process(_delta: float) -> void:
 	var height := DisplayServer.virtual_keyboard_get_height()
 	if height != _keyboard:

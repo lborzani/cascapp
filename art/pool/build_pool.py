@@ -27,19 +27,21 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 ART = os.path.join(ROOT, "art", "pool")
 OUT = os.path.join(ROOT, "assets", "pool")
 RENDERS = os.path.join(ART, "renders")
-FONT = os.path.join(ROOT, "assets", "fonts", "AtkinsonHyperlegible-Bold.ttf")
+FONT = os.path.join(ROOT, "assets", "fonts", "Fredoka-Variable.ttf")
 
 # --- as constantes de core/pool_rules.gd --------------------------------------
 
 TABLE_W = 2.0
 TABLE_H = 1.0
-R = 0.027
-POCKET_R = 0.058
+R = 0.031
+POCKET_R = 0.064
 POCKETS = [
     (0.0, 0.0), (TABLE_W * 0.5, -0.012), (TABLE_W, 0.0),
     (0.0, TABLE_H), (TABLE_W * 0.5, TABLE_H + 0.012), (TABLE_W, TABLE_H),
 ]
-BRAZILIAN_COLORS = ["c9524d", "d9c341", "5f9e63", "8a5b3c", "4b7fb5", "d98cb0", "2a2421"]
+# Bola 8: as cores da 1 à 8; a listrada de 9 a 15 repete a da lisa de número oito
+# a menos. Iguais a BALL_COLORS em core/pool_rules.gd.
+BALL_COLORS = ["e0b532", "3f6fb0", "c94a3f", "6b4c9a", "e07a2e", "3f8f55", "8a3438", "23201e"]
 GROUP_COLORS = ["4b7fb5", "d98b3a"]
 CUE_LENGTH = 1.15
 
@@ -47,7 +49,7 @@ CUE_LENGTH = 1.15
 
 CUSHION_W = 0.04       # largura da borracha, do pano até a madeira
 CUSHION_H = 0.036      # altura do nariz da borracha (~2/3 do diâmetro da bola)
-RAIL_W = 0.10          # madeira
+RAIL_W = 0.065         # madeira: fina, para o pano ocupar a altura da tela
 RAIL_TOP = 0.042
 APRON_DEPTH = 0.16     # saia de madeira abaixo do pano, para a vista 3/4
 RAIL_CORNER = 0.05     # raio do canto arredondado de fora
@@ -189,7 +191,9 @@ def render_digit_masks(digits, size=128):
         curve = bpy.data.curves.new(f"d{digit}", "FONT")
         curve.body = str(digit)
         curve.font = font
-        curve.size = 0.8
+        curve.size = 0.8 if digit < 10 else 0.6
+        # A Fredoka variável abre no peso leve; o contorno engrossa o traço.
+        curve.offset = curve.size * 0.035
         curve.align_x = "CENTER"
         curve.align_y = "CENTER"
         obj = bpy.data.objects.new(f"d{digit}", curve)
@@ -256,7 +260,7 @@ def stamp(rgb, dirs, centre, radius, colour, mask=None, mask_scale=1.0):
 def ball_textures():
     h, w = 256, 512
     dirs = sphere_dirs(h, w)
-    masks = render_digit_masks(range(1, 8))
+    masks = render_digit_masks(range(1, 16))
     textures = {}
 
     # A branca: seis pintas vermelhas, como no 8 Ball Pool. Elas são o que deixa
@@ -266,11 +270,19 @@ def ball_textures():
         stamp(rgb, dirs, c, 0.10, hex_rgb("c62f2f"))
     textures["cue"] = rgb
 
-    # Brasileira: lisas com número num disco branco, dos dois lados.
-    for value, code in enumerate(BRAZILIAN_COLORS, start=1):
-        rgb = np.ones((h, w, 3)) * np.array(hex_rgb(code))[None, None, :]
+    # Bola 8: número num disco branco, dos dois lados. A lisa é toda da cor; a
+    # listrada é branca com uma faixa da cor em volta do equador, onde ficam os
+    # discos.
+    for value in range(1, 16):
+        colour = np.array(hex_rgb(BALL_COLORS[(value - 1) % 8]))
+        if value > 8:
+            rgb = np.ones((h, w, 3)) * 0.96
+            band = np.abs(dirs[..., 2]) < 0.5
+            rgb[band] = colour
+        else:
+            rgb = np.ones((h, w, 3)) * colour[None, None, :]
         for c in [(0, -1, 0), (0, 1, 0)]:
-            stamp(rgb, dirs, c, 0.42, (0.97, 0.96, 0.92), masks[value], 1.15)
+            stamp(rgb, dirs, c, 0.50, (0.97, 0.96, 0.92), masks[value], 1.15 if value < 10 else 1.45)
         textures[f"n{value}"] = rgb
 
     # Mata-mata: a cor do grupo e dois discos brancos lisos, para ver a bola girar.
@@ -678,16 +690,18 @@ def render(scene, cam, path, w, h):
 
 
 def place_balls(col, ball, ball_mats, cue_obj):
-    """Brasileira na posição inicial, com o taco mirando a branca."""
+    """Bola 8 na posição inicial (EIGHT_RACK de core/pool_rules.gd), com o taco mirando a branca."""
+    rack = [1, 9, 2, 3, 8, 10, 11, 4, 12, 5, 6, 13, 7, 14, 15]
     spots = [(TABLE_W * 0.25, TABLE_H * 0.5)]
-    apex = (TABLE_W * 0.72, TABLE_H * 0.5)
+    names = ["cue"]
+    apex = (TABLE_W * 0.75, TABLE_H * 0.5)
     gap = R * 2.02
-    for row in range(4):
+    at = 0
+    for row in range(5):
         for slot in range(row + 1):
-            if len(spots) == 8:
-                break
             spots.append((apex[0] + row * gap * 0.866, apex[1] + (slot - row * 0.5) * gap))
-    names = ["cue"] + [f"n{i}" for i in range(1, 8)]
+            names.append(f"n{rack[at]}")
+            at += 1
     rng = np.random.default_rng(3)
     for (x, y), name in zip(spots, names):
         b = ball.copy()
@@ -713,6 +727,11 @@ def place_balls(col, ball, ball_mats, cue_obj):
 def main():
     scene = reset()
     os.makedirs(os.path.join(OUT, "balls"), exist_ok=True)
+    # POOL_ONLY=balls refaz só as texturas das bolas, sem tocar nos .glb.
+    if os.environ.get("POOL_ONLY") == "balls":
+        os.makedirs(RENDERS, exist_ok=True)
+        ball_textures()
+        return
     os.makedirs(RENDERS, exist_ok=True)
 
     cloth_img = image_from_array("cloth", cloth_texture())

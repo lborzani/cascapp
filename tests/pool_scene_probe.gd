@@ -12,13 +12,17 @@ extends Node
 ##   jogada, e quem a escolhe é o dedo. Se o toque pegar a bola errada — ou a do
 ##   adversário — o lance sai inteiro e a regra não tem como saber que não era
 ##   aquele que o jogador queria;
-## - **o gesto vira lance.** O arrasto é convertido em direção e força pela tela;
-##   se a conversão estiver invertida, a bola vai para o lado contrário do dedo e
-##   nenhum teste de regra percebe;
+## - **o gesto vira lance.** A tela converte o dedo em direção e força; se a
+##   conversão estiver invertida, a bola vai para o lado contrário e nenhum teste
+##   de regra percebe;
+## - **a força é do dedo, não do aparelho:** o mesmo empurrão dá a mesma força em
+##   60 e em 120 Hz;
 ## - **o ponto de contato**, que é a conta de que a mira inteira depende;
 ## - **a tela só aceita toque quando é a vez**, e nunca enquanto a mesa anda;
 ## - **a branca na mão recusa lugar ocupado** — a única validação de posição do
-##   jogo, e só na brasileira.
+##   jogo, e só na Bola 8;
+## - **a 8 pede a caçapa cantada**: tocar numa caçapa canta, e a tacada sem
+##   canto não vira lance.
 
 const MATCH_SCENE := preload("res://scenes/pool_match.tscn")
 
@@ -39,13 +43,20 @@ func _ready() -> void:
 	_watchdog()
 	Game.start_hotseat(Game.POOL)
 
+	_probe_stroke()
 	await _probe_opening()
+	await _probe_layout()
 	await _probe_pick()
 	await _probe_shot()
 	await _probe_aim()
+	await _probe_touch()
+	await _probe_fine_aim()
 	await _probe_spin()
 	await _probe_hand()
+	await _probe_drag_hand()
 	await _probe_cue_skin()
+	await _probe_call()
+	await _probe_whole_game()
 
 	_done = true
 	if _failures == 0:
@@ -56,11 +67,51 @@ func _ready() -> void:
 
 
 func _watchdog() -> void:
-	await get_tree().create_timer(DEADLINE).timeout
+	await get_tree().create_timer(DEADLINE, true, false, true).timeout
 	if _done or not is_inside_tree():
 		return
 	printerr("A sonda passou de %.0fs sem terminar." % DEADLINE)
 	get_tree().quit(1)
+
+
+## O gesto do taco, sem tela: puxa `pull`, espera e empurra a `speed`, com o dedo
+## lido `hz` vezes por segundo a partir de `phase` ms. Medidas do [CueStroke].
+static func _push(hz: float, pull: float, speed: float, phase := 0.0, push := true) -> float:
+	var stroke := CueStroke.new(400.0, 1000.0)
+	var down := pull / 600.0 * 1000.0
+	var hold := 120.0
+	var ends := down + hold + (pull / speed * 1000.0 + 40.0 if push else 0.0)
+	var ms := phase
+	while ms < ends:
+		var y := 400.0 + pull * minf(1.0, ms / down)
+		if ms >= down + hold:
+			y = 400.0 + pull - speed * (ms - down - hold) / 1000.0
+		var power := stroke.move(y, 1000.0 + ms)
+		if power != CueStroke.WAITING:
+			return power
+		ms += 1000.0 / hz
+	return stroke.lift()
+
+
+func _probe_stroke() -> void:
+	print("o gesto do taco")
+	var last := 0.0
+	for speed: float in [500.0, 900.0, 1500.0, 2400.0, 3300.0]:
+		var low := 1.0
+		var high := 0.0
+		for hz: float in [60.0, 90.0, 120.0, 240.0]:
+			for phase: float in [0.0, 3.0, 7.0, 11.0]:
+				var power := _push(hz, 180.0, speed, phase)
+				low = minf(low, power)
+				high = maxf(high, power)
+		_check(high - low < 0.05, "%d por segundo: a mesma força de 60 a 240 Hz (%.3f a %.3f)" % [speed, low, high])
+		_check(low > last, "e mais velocidade é mais força")
+		last = high
+	_equals(_push(120.0, 180.0, 1500.0, 0.0, false), CueStroke.GAVE_UP, "puxar e soltar sem empurrar desiste")
+	_equals(_push(120.0, 180.0, 150.0), CueStroke.GAVE_UP, "voltar devagar também")
+	_equals(_push(120.0, CueStroke.ARM * 0.8, 1500.0), CueStroke.GAVE_UP, "e um puxão pequeno demais não arma o taco")
+	_check(_push(120.0, 60.0, 3300.0) < 0.5, "puxada curta limita a força (%.2f)" % _push(120.0, 60.0, 3300.0))
+	_check(_push(120.0, 210.0, 4000.0) > 0.97, "puxada inteira e empurrão rápido é força cheia")
 
 
 func _probe_opening() -> void:
@@ -73,6 +124,45 @@ func _probe_opening() -> void:
 	)
 	_check(scene._view.enabled, "e a mesa aceita mira")
 	_equals(scene._rules.trace_every, PoolRules.TRACE_EVERY, "com a fita da tacada ligada")
+	scene.free()
+
+
+## A mesa no tamanho aprovado, nada por cima de nada, e a conta da tela igual à da
+## câmera: se as duas divergirem, a mira aponta para o lado da bola desenhada.
+func _probe_layout() -> void:
+	print("a tela")
+	var scene := await _open(PoolRules.Format.EIGHT_BALL)
+	var view: PoolView = scene._view
+	for shape: Vector2 in [Vector2(936, 432), Vector2(768, 432), Vector2(870, 432), Vector2(1000, 432)]:
+		scene._view.get_parent().get_parent().set_anchors_preset(Control.PRESET_TOP_LEFT)
+		scene._view.get_parent().get_parent().size = shape
+		await get_tree().process_frame
+		await get_tree().process_frame
+		_equals(view.size, shape, "a vista ocupa a tela")
+		# Em pixels de um celular de 720 de altura.
+		var ball := PoolRules.BALL_RADIUS * 2.0 * view._scale * 720.0 / shape.y
+		_check(ball > (35.0 if shape.x > 900.0 else 28.0), "bola de %.0f px" % ball)
+		var frame := PoolView.FRAME * view._scale
+		var table := Rect2(view._origin, Vector2(2.0, 1.0) * view._scale).grow(frame)
+		_check(Rect2(Vector2.ZERO, shape).encloses(table), "a mesa cabe inteira")
+		var parts: Array[Rect2] = [table.grow(-1.0), view._wheel, view._strip]
+		parts.append(Rect2(view._spin_center, Vector2.ZERO).grow(view._spin_radius))
+		for node: Control in scene._seats + scene._corners:
+			parts.append(Rect2(node.position, node.size))
+		var clash := ""
+		for a in parts.size():
+			if not Rect2(Vector2(-0.5, -0.5), shape + Vector2.ONE).encloses(parts[a]):
+				clash += " %d sai da tela" % a
+			for b in a:
+				if parts[a].grow(-0.5).intersects(parts[b]):
+					clash += " %d sobre %d" % [a, b]
+		_check(clash.is_empty(), "%s: nada se cobre%s" % [shape, clash])
+		# A janela sem tela é minúscula, e o arredondamento dela entortaria a conta.
+		view._viewport.size = Vector2i(shape)
+		for spot: Vector2 in [Vector2.ZERO, Vector2(2.0, 1.0), Vector2(0.4, 0.8)]:
+			var seen := view._camera.unproject_position(Vector3(spot.x, PoolRules.BALL_RADIUS, spot.y))
+			if seen.distance_to(view._to_screen(spot)) > 0.75:
+				_check(false, "a câmera põe %s em %s, e a conta em %s" % [spot, seen, view._to_screen(spot)])
 	scene.free()
 
 
@@ -92,15 +182,14 @@ func _probe_pick() -> void:
 
 	# Tocar numa bola própria troca a escolha.
 	var wanted: int = mine[3]
-	view._press(view._to_screen(PoolRules.position_of(scene._state, wanted)))
+	_tap(view, view._to_screen(PoolRules.position_of(scene._state, wanted)))
 	_equals(view._shooter_ball(), wanted, "tocar numa bola minha passa a tacada para ela")
-	_check(not view._steering, "e não começa a mirar no mesmo toque")
+	_check(view._fingers.is_empty(), "e não começa a mirar no mesmo toque")
 	_check(view._cue.visible, "e o taco já está atrás dela")
 
 	# Tocar numa do adversário não escolhe nada: ela não é tacável.
 	var theirs := PoolRules.KNOCKOUT_PER_GROUP
-	view._press(view._to_screen(PoolRules.position_of(scene._state, theirs)))
-	view._release(view._to_screen(PoolRules.position_of(scene._state, theirs)))
+	_tap(view, view._to_screen(PoolRules.position_of(scene._state, theirs)))
 	_equals(view._shooter_ball(), wanted, "tocar numa do adversário não troca a escolha")
 
 	# A escolhida que cai deixa de valer: a tela não pode apontar o taco para um
@@ -113,16 +202,13 @@ func _probe_pick() -> void:
 	scene.free()
 
 
-## O arrasto vira tacada, e a direção é **do dedo para a bola**.
-##
-## É o teste que pega a inversão do gesto: puxar o taco para a direita manda a
-## bola para a esquerda, e os dois testes de regra do mundo não notariam.
+## O dedo mira e o empurrão taca, na direção em que o taco apontava.
 func _probe_shot() -> void:
-	print("o arrasto vira tacada")
+	print("o empurrão vira tacada")
 	var scene := await _open(PoolRules.Format.KNOCKOUT)
 	var view: PoolView = scene._view
 	var sent := []
-	view.shot_aimed.connect(func(ball: int, direction: Vector2, power: float, spin: Vector2) -> void:
+	view.shot_aimed.connect(func(ball: int, direction: Vector2, power: float, spin: Vector2, _pocket: int, _spot: Vector2) -> void:
 		sent.append([ball, direction, power, spin])
 	)
 
@@ -134,26 +220,35 @@ func _probe_shot() -> void:
 
 	var cue := view._cue_screen()
 	_check(view._cue.visible, "na vez, o taco aparece sem ninguém tocar")
-	# Mirar: tocar na mesa à direita da bola aponta o taco para lá, e não taca. (À
-	# esquerda não: a bola nasce encostada na tabela, e ali ao lado está a barra.)
-	view._press(cue + Vector2(120.0, 0.0))
-	view._release(cue + Vector2(120.0, 0.0))
+	# Um toque à direita da bola aponta o taco para lá, e não taca.
+	_tap(view, cue + Vector2(120.0, 0.0))
 	_equals(sent.size(), 0, "mirar sozinho não taca")
-	_check(view._aim.x > 0.9, "e o taco aponta para o dedo")
-	# Força: puxar a barra até embaixo e soltar.
-	var bar := view._bar_rect()
-	view._press(bar.position + Vector2(bar.size.x * 0.5, 2.0))
-	view._drag(bar.end - Vector2(bar.size.x * 0.5, 0.0))
-	_check(view._power > 0.95, "puxar a barra até embaixo é força cheia")
-	view._release(bar.end - Vector2(bar.size.x * 0.5, 0.0))
-	_equals(sent.size(), 1, "soltar a barra pede uma tacada")
+	_check(view._aim.x > 0.999, "e o taco aponta para o dedo")
+	# Arrastar gira pelo ângulo que o dedo andou em volta da bola, de onde ele estiver.
+	view._press(0, cue + Vector2(200.0, 0.0), 0.0)
+	view._drag(0, cue + Vector2(200.0, 0.0).rotated(0.2), 20.0)
+	view._release(0, cue + Vector2(200.0, 0.0).rotated(0.2))
+	_check(absf(view._aim.angle() - 0.2) < 0.001, "o arrasto gira a mira o mesmo ângulo do dedo")
+	_tap(view, cue + Vector2(120.0, 0.0))
+	# Puxar e soltar desiste, e o taco volta para trás da bola.
+	var rest := view._cue.position.x
+	view._press(1, view._strip.get_center(), 0.0)
+	view._drag(1, view._strip.get_center() + Vector2(0.0, 130.0 * view._k), 200.0)
+	_check(view._cue.position.x < rest - 0.1, "puxar recua o taco da mesa")
+	view._drag(1, view._strip.get_center() + Vector2(0.0, 130.0 * view._k), 400.0)
+	view._release(1, view._strip.get_center() + Vector2(0.0, 130.0 * view._k))
+	_equals(sent.size(), 0, "soltar sem empurrar desiste")
+	_near(view._cue.position.x, rest, "e o taco volta")
+	view._press(1, view._strip.get_center(), 0.0)
+	_shove(view, 1)
+	_equals(sent.size(), 1, "empurrar pede uma tacada")
 	if sent.is_empty():
 		scene.free()
 		return
 	_equals(sent[0][0], shooter, "e ela diz com qual bola")
 	var direction: Vector2 = sent[0][1]
 	_check(direction.x > 0.9, "na direção que o taco apontava (%s)" % direction)
-	_check(float(sent[0][2]) > 0.95, "com a força da barra")
+	_check(float(sent[0][2]) > 0.95, "com a força do empurrão (%.2f)" % sent[0][2])
 	_check(
 		PoolRules.position_of(scene._state, shooter) != before,
 		"e a bola escolhida sai do lugar"
@@ -222,57 +317,133 @@ func _probe_aim() -> void:
 	scene.free()
 
 
-## O seletor de efeito: a bolinha abre a bola grande, o toque nela escolhe o
-## ponto, tocar fora fecha, e o ponto escolhido viaja no lance.
+## Os dedos pelo caminho do sistema (a janela, e não `_press`), com o relógio de
+## verdade: um dedo mira enquanto o outro taca, e uma gaveta aberta segura os dois.
+func _probe_touch() -> void:
+	print("toque de verdade")
+	var scene := await _open(PoolRules.Format.KNOCKOUT)
+	scene.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	scene.size = Vector2(936.0, 432.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var view: PoolView = scene._view
+	var sent := []
+	view.shot_aimed.connect(func(_ball: int, direction: Vector2, power: float, _spin: Vector2, _pocket: int, _spot: Vector2) -> void:
+		sent.append([direction, power])
+	)
+	var send := func(finger: int, at: Vector2, down: Variant) -> void:
+		# A vista enche a cena, que começa em (0, 0).
+		var event: InputEvent
+		if down == null:
+			event = InputEventScreenDrag.new()
+		else:
+			event = InputEventScreenTouch.new()
+			event.pressed = down
+		event.index = finger
+		event.position = at
+		get_viewport().push_input(event, true)
+
+	var strip := view._strip.get_center()
+	var cue := view._to_screen(view._ball_spot(view._shooter_ball()))
+	send.call(1, strip, true)
+	send.call(0, cue + Vector2(100.0, 0.0), true)
+	send.call(0, cue + Vector2(100.0, 0.0).rotated(0.3), null)
+	send.call(0, cue + Vector2(100.0, 0.0).rotated(0.3), false)
+	var aimed := view._aim
+	_equals(view._fingers.size(), 1, "o dedo da mira saiu e o do taco ficou")
+	for step in 5:
+		send.call(1, strip + Vector2(0.0, 25.0 * (step + 1) * view._k), null)
+		OS.delay_msec(8)
+	OS.delay_msec(90)
+	for step in 12:
+		send.call(1, strip + Vector2(0.0, (125.0 - 14.0 * step) * view._k), null)
+		OS.delay_msec(8)
+	send.call(1, strip, false)
+	_equals(sent.size(), 1, "o empurrão do dedo taca uma vez só")
+	if not sent.is_empty():
+		_check((sent[0][0] as Vector2).is_equal_approx(aimed), "na mira do outro dedo")
+		_check(sent[0][1] > 0.2 and sent[0][1] < 0.75, "com força média (%.2f)" % sent[0][1])
+	scene.free()
+
+	scene = await _open(PoolRules.Format.KNOCKOUT)
+	scene.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	scene.size = Vector2(936.0, 432.0)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	view = scene._view
+	send.call(0, view.size * 0.5, true)
+	_equals(view._fingers.size(), 1, "a mesa livre aceita o dedo")
+	send.call(0, view.size * 0.5, false)
+	var drawer := MatchBar.rules_of(view)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	send.call(0, view.size * 0.5, true)
+	_check(view._fingers.is_empty(), "com as regras abertas, o dedo não mexe na mesa")
+	send.call(0, view.size * 0.5, false)
+	if is_instance_valid(drawer):
+		drawer.free()
+	scene.free()
+
+
+## A roda gira a mira devagar, dois dedos valem ao mesmo tempo, e a tacada sai na
+## mira ajustada.
+func _probe_fine_aim() -> void:
+	print("mira fina")
+	var scene := await _open(PoolRules.Format.KNOCKOUT)
+	var view: PoolView = scene._view
+	var sent := []
+	view.shot_aimed.connect(func(_ball: int, direction: Vector2, _power: float, _spin: Vector2, _pocket: int, _spot: Vector2) -> void:
+		sent.append(direction)
+	)
+	var before := view._aim
+	var at := view._wheel.get_center()
+	view._press(1, view._strip.get_center(), 0.0)
+	view._press(0, at, 0.0)
+	view._drag(0, at + Vector2(0.0, 50.0 * view._k), 20.0)
+	view._release(0, at + Vector2(0.0, 50.0 * view._k))
+	_near(before.angle_to(view._aim), 50.0 * PoolView.FINE_RATE, "a roda gira a mira devagar, com o outro dedo no taco")
+	var aimed := view._aim
+	_shove(view, 1)
+	_check(not sent.is_empty() and (sent[0] as Vector2).is_equal_approx(aimed), "a tacada sai na mira ajustada")
+	scene.free()
+
+
+## O efeito: arrastar o ponto na bola branca da faixa, e ele viaja no lance.
 func _probe_spin() -> void:
 	print("efeito")
 	var scene := await _open(PoolRules.Format.KNOCKOUT)
 	var view: PoolView = scene._view
 	var sent := []
-	view.shot_aimed.connect(func(_ball: int, _direction: Vector2, _power: float, spin: Vector2) -> void:
+	view.shot_aimed.connect(func(_ball: int, _direction: Vector2, _power: float, spin: Vector2, _pocket: int, _spot: Vector2) -> void:
 		sent.append(spin)
 	)
+	# O ponto anda em 0,8 do raio desenhado. Embaixo do centro é puxada: negativa.
+	var reach := view._spin_radius * 0.8
+	_tap(view, view._spin_center + Vector2(0.0, reach * 0.8))
+	_check(view._spin.distance_to(Vector2(0.0, -0.8)) < 0.01, "tocar embaixo do centro é puxada (%s)" % view._spin)
+	_tap(view, view._spin_center + Vector2(reach * 0.05, 0.0))
+	_equals(view._spin, Vector2.ZERO, "perto do centro é sem efeito")
+	view._press(0, view._spin_center, 0.0)
+	view._drag(0, view._spin_center + Vector2(reach * 3.0, 0.0), 20.0)
+	view._release(0, view._spin_center + Vector2(reach * 3.0, 0.0))
+	_check(absf(view._spin.x - PoolView.SPIN_EDGE) < 0.001, "arrastar para fora deixa o ponto na borda, à direita")
 
-	_check(not view._spin_open, "a bola grande começa fechada")
-	view._press(view._spin_icon_center())
-	view._release(view._spin_icon_center())
-	_check(view._spin_open, "tocar na bolinha abre a bola grande")
-
-	# Embaixo do centro é draw: altura negativa.
-	var low := view._spin_center() + Vector2(0.0, view._spin_radius() * 0.8)
-	view._press(low)
-	view._release(low)
-	_check(view._spin.distance_to(Vector2(0.0, -0.8)) < 0.01, "tocar embaixo do centro é draw (%s)" % view._spin)
-	_check(view._spin_open, "e a bola grande continua aberta para corrigir")
-
-	# Fora do círculo o ponto para na borda.
-	view._press(view._spin_center() + Vector2(view._spin_radius() * 1.1, 0.0))
-	view._release(view._spin_center() + Vector2(view._spin_radius() * 1.1, 0.0))
-	_check(view._spin.length() <= PoolView.SPIN_EDGE + 0.0001, "o ponto nunca sai da bola")
-	_check(view._spin.x > 0.99, "e arrastar para fora deixa o ponto na borda, à direita")
-
-	view._press(Vector2(4.0, 4.0))
-	view._release(Vector2(4.0, 4.0))
-	_check(not view._spin_open, "tocar fora fecha a bola grande")
-	_check(view._spin.x > 0.99, "e o efeito escolhido fica")
-
-	var bar := view._bar_rect()
-	view._press(bar.position + Vector2(bar.size.x * 0.5, 2.0))
-	view._release(bar.end - Vector2(bar.size.x * 0.5, bar.size.y * 0.4))
-	_equals(sent.size(), 1, "soltar a barra taca")
-	if not sent.is_empty():
-		_check((sent[0] as Vector2).x > 0.99, "com o efeito escolhido")
+	view._press(1, view._strip.get_center(), 0.0)
+	_shove(view, 1)
+	_equals(sent.size(), 1, "o empurrão taca")
+	_check(not sent.is_empty() and (sent[0] as Vector2).x > 0.94, "com o efeito escolhido")
 	var path := PackedInt32Array(scene._state.history[-1].get("p", []))
-	_check(path.size() == PoolRules.PATH_SIZE and path[PoolRules.SIDE_AT] > 990, "e o lance leva o efeito (%s)" % path)
+	_check(path.size() == PoolRules.PATH_SIZE and path[PoolRules.SIDE_AT] > 940, "e o lance leva o efeito (%s)" % path)
 	_equals(view._spin, Vector2.ZERO, "e o efeito volta a zero para a próxima tacada")
-	await get_tree().create_timer(view.remaining_animation() + 0.6).timeout
 	scene.free()
+
 
 ## A branca na mão recusa lugar ocupado. É a única validação de posição do jogo, e
 ## sem ela dá para largar a branca dentro de outra bola — as duas explodem no
 ## primeiro passo da simulação.
 ##
-## Só na brasileira: sem tacadeira não há o que pôr de volta.
+## Só na Bola 8: sem tacadeira não há o que pôr de volta. Na quebra, só atrás da
+## linha de cabeceira.
 func _probe_hand() -> void:
 	print("branca na mão")
 	var knockout := await _open(PoolRules.Format.KNOCKOUT)
@@ -283,8 +454,14 @@ func _probe_hand() -> void:
 	)
 	knockout.free()
 
-	var scene := await _open(PoolRules.Format.BRAZILIAN)
-	scene._state.meta[PoolRules.HAND] = 1
+	var scene := await _open(PoolRules.Format.EIGHT_BALL)
+	_check(PoolRules.ball_in_hand(scene._state), "a Bola 8 abre com a branca na mão")
+	var beyond := Vector2(PoolRules.HEAD_STRING + 0.2, PoolRules.TABLE_HEIGHT * 0.3)
+	_check(
+		scene._rules.validate(scene._state, PoolRules.placement(beyond).path) == null,
+		"na quebra, além da linha não"
+	)
+	scene._state.meta[PoolRules.HAND] = PoolRules.HAND_ANYWHERE
 	scene._refresh()
 
 	var occupied := PoolRules.position_of(scene._state, 1)
@@ -304,6 +481,108 @@ func _probe_hand() -> void:
 		"e tacar antes de pôr, não"
 	)
 	scene.free()
+
+
+## A quebra pelo dedo: arrasta-se a branca, ela não passa da linha nem entra noutra
+## bola, e a tacada manda os dois lances, pôr e tacar.
+func _probe_drag_hand() -> void:
+	print("arrastar a branca")
+	var scene := await _open(PoolRules.Format.EIGHT_BALL)
+	var view: PoolView = scene._view
+	_check(view._cue.visible, "com a branca na mão o taco já aparece")
+	var grab := func(view: PoolView, to: Vector2) -> void:
+		view._press(0, view._to_screen(view._hand_spot), 0.0)
+		view._drag(0, view._to_screen(to), 20.0)
+		view._release(0, view._to_screen(to))
+	var aim := view._aim
+	grab.call(view, Vector2(0.3, 0.3))
+	_check(view._hand_spot.distance_to(Vector2(0.3, 0.3)) < 0.002, "a branca vai com o dedo")
+	_check(view._aim.is_equal_approx(aim), "sem mexer na mira")
+	grab.call(view, Vector2(1.2, 0.4))
+	_check(view._hand_spot.x <= PoolRules.HEAD_STRING, "e não passa da linha na quebra")
+	_equals(scene._state.ply, 0, "nada disso é lance ainda")
+	var spot := view._hand_spot
+	view._press(1, view._strip.get_center(), 0.0)
+	_shove(view, 1)
+	_equals(scene._state.ply, 2, "a tacada manda os dois: pôr e tacar")
+	_check(
+		PoolRules.spot_of(scene._rules.validate(
+			scene._rules.initial_state(), PackedInt32Array(scene._state.history[0].get("p", []))
+		)).distance_to(spot) < 0.0001,
+		"com a branca onde ela foi solta"
+	)
+	scene.free()
+
+	scene = await _open(PoolRules.Format.EIGHT_BALL)
+	view = scene._view
+	scene._state.meta[PoolRules.HAND] = PoolRules.HAND_ANYWHERE
+	scene._refresh()
+	var eight := PoolRules.position_of(scene._state, 8)
+	grab.call(view, eight)
+	_check(view._hand_spot.distance_to(eight) >= PoolRules.BALL_RADIUS * 2.0, "e ela não entra em outra bola")
+	scene.free()
+
+
+## Na 8, a tacada só sai com a caçapa cantada: tocar numa caçapa canta, e o canto
+## viaja no lance.
+func _probe_call() -> void:
+	print("cantar a caçapa da 8")
+	var scene := await _open(PoolRules.Format.EIGHT_BALL)
+	var view: PoolView = scene._view
+	var state: MatchState = scene._state
+	# A branca embaixo da 8, que está embaixo da caçapa do meio de cima; as lisas
+	# do assento 0 já acabaram, sobra uma listrada do outro.
+	state.meta[PoolRules.POS] = PackedFloat64Array([1.0, 0.45, 1.0, 0.25, 0.3, 0.8])
+	state.meta[PoolRules.LIVE] = PackedByteArray([1, 1, 1])
+	state.meta[PoolRules.KIND] = PackedInt32Array([0, 8, 10])
+	state.meta[PoolRules.HAND] = 0
+	state.meta[PoolRules.BREAK] = 0
+	state.meta[PoolRules.GROUPS] = PackedInt32Array([PoolRules.SOLIDS, PoolRules.STRIPES])
+	scene._refresh()
+	_check(PoolRules.needs_call(state), "com o grupo limpo, a tacada é da 8")
+
+	var sent := []
+	view.shot_aimed.connect(func(_ball: int, _direction: Vector2, _power: float, _spin: Vector2, pocket: int, _spot: Vector2) -> void:
+		sent.append(pocket)
+	)
+	var pull := func() -> void:
+		view._press(1, view._strip.get_center(), 0.0)
+		_shove(view, 1)
+
+	pull.call()
+	_equals(sent, [-1], "sem cantar, a tela pede a tacada sem caçapa")
+	_equals(state.ply, 0, "e a cena não a aceita")
+
+	var hole := view._hole_of(PoolRules.POCKETS[1])
+	var at := view._to_screen(Vector2(hole.x, hole.z))
+	_tap(view, at)
+	_equals(view._called, 1, "tocar na caçapa do meio de cima a canta")
+	_check(view._aim != Vector2.ZERO, "e não mexe na mira")
+	pull.call()
+	_equals(sent.back(), 1, "a tacada leva a caçapa cantada")
+	_equals(state.ply, 1, "e vira lance")
+	scene.free()
+
+
+## Uma partida inteira de cada formato, pela cena, com as máquinas nos dois
+## lugares e o relógio acelerado: a vez que não passa é uma partida travada, e
+## nenhum teste de lance avulso a pega.
+func _probe_whole_game() -> void:
+	print("partida inteira")
+	for format: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.EIGHT_BALL]:
+		var scene := await _open(format)
+		scene._bot_seats = PackedInt32Array([0, 1])
+		Engine.time_scale = 40.0
+		scene._refresh()
+		var since := Time.get_ticks_msec()
+		while not scene._overlay.visible and Time.get_ticks_msec() - since < 30000:
+			await get_tree().process_frame
+		Engine.time_scale = 1.0
+		_check(scene._overlay.visible, "formato %d: a partida chega ao fim (%d lances em %.1f s)" % [
+			format, scene._state.ply, (Time.get_ticks_msec() - since) / 1000.0
+		])
+		_equals(scene._view.hint, "", "e a placa se cala")
+		scene.free()
 
 
 # --- utilidades ---------------------------------------------------------------
@@ -338,6 +617,21 @@ static func _cue_surfaces(view: PoolView) -> Array:
 			if material != null:
 				found.append(material)
 	return found
+
+
+## Um toque com o primeiro dedo.
+static func _tap(view: PoolView, at: Vector2) -> void:
+	view._press(0, at, 0.0)
+	view._release(0, at)
+
+
+## O dedo que já está na faixa puxa até o fim e empurra a força cheia.
+static func _shove(view: PoolView, finger: int) -> void:
+	var at := view._strip.get_center()
+	var pull := CueStroke.REACH * view._k
+	view._drag(finger, at + Vector2(0.0, pull), 300.0)
+	for step in 12:
+		view._drag(finger, at + Vector2(0.0, pull * (1.0 - (step + 1) / 6.0)), 400.0 + step * 8.0)
 
 
 func _open(wanted: int) -> Node:

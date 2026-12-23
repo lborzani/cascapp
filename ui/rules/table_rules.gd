@@ -128,12 +128,12 @@ static func _truco(options: Dictionary) -> Array[Dictionary]:
 
 
 static func _pool(options: Dictionary) -> Array[Dictionary]:
-	if int(options.get("format", PoolRules.Format.KNOCKOUT)) == PoolRules.Format.BRAZILIAN:
+	if int(options.get("format", PoolRules.Format.KNOCKOUT)) == PoolRules.Format.EIGHT_BALL:
 		return [
-			_row("Formato", "brasileira"),
-			_row("Primeiro toque", "na bola da vez"),
-			_row("Falta", "%d pontos ao adversário" % PoolRules.FOUL_POINTS),
-			_row("Depois da falta", "branca na mão"),
+			_row("Formato", "bola 8"),
+			_row("Primeiro toque", "numa bola do seu grupo"),
+			_row("Falta", "branca na mão em qualquer lugar"),
+			_row("A 8", "por último, na caçapa cantada"),
 		]
 	return [
 		_row("Formato", "mata-mata"),

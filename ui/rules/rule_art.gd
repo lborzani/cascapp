@@ -909,16 +909,17 @@ func art_pool_setup() -> void:
 
 func art_pool_shoot() -> void:
 	_felt()
-	# A barra de força, à esquerda como na tela.
-	var bar := Rect2(_at(-80, -28), Vector2(18, 62))
-	draw_style_box(AppTheme.box(AppTheme.BACKGROUND, 9), bar)
-	draw_style_box(AppTheme.box(GOOD, 6), Rect2(bar.position + Vector2(3, 3), Vector2(12, 34)))
-	_arrow(_at(-50, -20), _at(-50, 26), INK)
+	# A faixa do taco, à direita como na tela: puxa para baixo e empurra para cima.
+	var strip := Rect2(_at(50, -28), Vector2(30, 68))
+	draw_style_box(AppTheme.box(AppTheme.BACKGROUND, 9), strip)
+	_ball(_at(65, -17), WHITE_BALL, "", 8.0)
+	draw_line(_at(65, 2), _at(65, 36), Color("d9a866"), 5.0, true)
+	_arrow(_at(38, -20), _at(38, 14), INK, 2.4)
+	_arrow(_at(24, 34), _at(24, -12))
 	var way := Vector2(1.0, -0.35).normalized()
-	_cue(_at(8, 14), way)
-	_ball(_at(18, 10), WHITE_BALL)
+	_ball(_at(-52, 14), WHITE_BALL)
 	for step in 6:
-		draw_circle(_at(18, 10) + way * (17.0 + step * 9.0), 1.7, GOOD, true, -1.0, true)
+		draw_circle(_at(-52, 14) + way * (17.0 + step * 9.0), 1.7, GOOD, true, -1.0, true)
 
 
 func art_pool_first() -> void:
@@ -953,36 +954,38 @@ func art_pool_white() -> void:
 	_felt()
 	_cue(_at(-62, 8), Vector2.RIGHT)
 	_ball(_at(-50, 8), WHITE_BALL)
-	for index in 7:
-		_ball(
-			_at(-6 + (index % 4) * 24 + (12 if index > 3 else 0), -8 + (index / 4) * 26),
-			PoolRules.BRAZILIAN_COLORS[index], str(index + 1), 10.0
-		)
+	# O triângulo, com a 8 no meio.
+	var numbers := [1, 9, 2, 3, 8, 10]
+	var at := 0
+	for row in 3:
+		for slot in row + 1:
+			PoolBall.draw_number(self, _at(4 + row * 22, 6 + (slot - row * 0.5) * 25), 11.0, numbers[at])
+			at += 1
 
 
-func art_pool_turn() -> void:
+func art_pool_groups() -> void:
 	_felt()
-	_ball(_at(-58, 12), WHITE_BALL)
-	_arrow(_at(-45, 8), _at(-10, -4))
-	_ball(_at(8, -8), PoolRules.BRAZILIAN_COLORS[1], "2", 12.0)
-	draw_arc(_at(8, -8), 16.0, 0.0, TAU, 32, GOOD, 2.6, true)
-	_ball(_at(42, 18), PoolRules.BRAZILIAN_COLORS[4], "5", 11.0)
-	_ball(_at(66, -6), PoolRules.BRAZILIAN_COLORS[6], "7", 11.0)
+	for index in 3:
+		PoolBall.draw_number(self, _at(-58 + index * 26, -8), 11.0, index + 1)
+		PoolBall.draw_number(self, _at(8 + index * 26, -8), 11.0, index + 9)
+	_word("lisas", _at(-32, 24), 14, GOOD)
+	_word("listradas", _at(34, 24), 14, INK)
 
 
-func art_pool_value() -> void:
-	_felt(_at(4, -30))
-	_ball(_at(-54, 14), PoolRules.BRAZILIAN_COLORS[4], "5", 13.0)
-	_arrow(_at(-39, 6), _at(-8, -20))
-	_word("+5", _at(50, 8), 30, GOOD)
+func art_pool_eight() -> void:
+	_felt(_at(56, -28))
+	draw_arc(_at(56, -28), 17.0, 0.0, TAU, 32, GOOD, 3.0, true)
+	PoolBall.draw_number(self, _at(-30, 18), 14.0, 8)
+	_arrow(_at(-12, 9), _at(38, -18))
 
 
 func art_pool_foul() -> void:
 	_felt(_at(-52, -30))
 	_ball(_at(-20, 16), WHITE_BALL)
 	_arrow(_at(-26, 6), _at(-44, -20), BAD)
-	_word("+7", _at(34, -4), 26, BAD)
-	_word("para o outro", _at(34, 20), 12)
+	_ball(_at(38, -2), WHITE_BALL, "", 12.0)
+	draw_arc(_at(38, -2), 18.0, 0.0, TAU, 32, GOOD, 2.6, true)
+	_word("na mão do outro", _at(34, 30), 12)
 
 
 func art_pool_spin() -> void:

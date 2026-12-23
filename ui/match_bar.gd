@@ -99,16 +99,7 @@ func _init() -> void:
 
 	# O `?` antes das ações do jogo, e sempre no mesmo lugar: é a porta das regras
 	# em todas as partidas, e quem aprendeu onde ela fica num jogo acha no outro.
-	help = Button.new()
-	help.text = "?"
-	help.tooltip_text = "Regras desta mesa"
-	help.focus_mode = Control.FOCUS_NONE
-	help.custom_minimum_size = Vector2(44, 44)
-	help.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	help.add_theme_font_override("font", AppTheme.display(700))
-	help.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
-	frame_button(help)
-	help.pressed.connect(func() -> void: open_rules())
+	help = help_button()
 	row.add_child(help)
 
 	report = ReportButton.new()
@@ -221,10 +212,29 @@ static func frame_button(button: Button) -> void:
 ## agora, e não no `bind()` — o formato e a regra da casa chegam em rede depois de
 ## a barra existir.
 func open_rules() -> TableRulesDrawer:
+	return rules_of(self)
+
+
+## O `?`, para a barra e para a tela que não tem barra (a sinuca).
+static func help_button() -> Button:
+	var button := Button.new()
+	button.text = "?"
+	button.tooltip_text = "Regras desta mesa"
+	button.focus_mode = Control.FOCUS_NONE
+	button.custom_minimum_size = Vector2(44, 44)
+	button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	button.add_theme_font_override("font", AppTheme.display(700))
+	button.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
+	frame_button(button)
+	button.pressed.connect(func() -> void: rules_of(button))
+	return button
+
+
+static func rules_of(node: Node) -> TableRulesDrawer:
 	var options := MatchOptions.current()
 	var chosen := int(options.get("format", 0)) if Game.game_id == Game.POOL else 0
 	return TableRulesDrawer.open(
-		RulesPage.host_of(self), Game.game_id,
+		RulesPage.host_of(node), Game.game_id,
 		TableRules.for_game(Game.game_id, options), chosen
 	)
 

@@ -316,6 +316,7 @@ func _pool_table() -> Control:
 		rules.apply_move(state, PoolRules.shot(int(entry[0]), entry[1], 1.0))
 	table.state = state
 	table.enabled = false
+	table.bare = true
 	return table
 
 

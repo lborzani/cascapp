@@ -13,8 +13,8 @@ text = "Toque numa das suas para tacar com ela."
 [sub_resource type="Resource" id="f0_shoot"]
 script = ExtResource("2_card")
 art = &"pool_shoot"
-title = "Mire e puxe"
-text = "Arraste na mesa para mirar. Puxe a barra e solte."
+title = "Mire, puxe e empurre"
+text = "Arraste para mirar. Puxe o taco e empurre."
 
 [sub_resource type="Resource" id="f0_first"]
 script = ExtResource("2_card")
@@ -38,57 +38,57 @@ text = "Bola sua na caçapa sai do jogo."
 script = ExtResource("2_card")
 art = &"pool_spin"
 title = "Efeito"
-text = "Escolha onde o taco bate na bola."
+text = "Arraste o ponto vermelho na bola branca."
 
 [sub_resource type="Resource" id="format_0"]
 script = ExtResource("3_format")
 title = "Mata-mata"
 objective = "Deixe o adversário sem nenhuma bola na mesa."
 cards = Array[ExtResource("2_card")]([SubResource("f0_setup"), SubResource("f0_shoot"), SubResource("f0_first"), SubResource("f0_pot"), SubResource("f0_own"), SubResource("f0_spin")])
-notes = PackedStringArray("Bolas: não há bola branca. As cinco de cada um começam encostadas nas tabelas.", "Força: quanto mais puxar a barra, mais forte a tacada.", "Efeito: toque na bolinha branca à direita. Embaixo a bola volta depois da batida, em cima ela segue, e dos lados muda a saída nas tabelas.", "Falta: bater primeiro numa bola sua, ou em nenhuma.", "Empate: quando as duas cores acabam na mesma tacada.")
+notes = PackedStringArray("Bolas: não há bola branca. As cinco de cada um começam encostadas nas tabelas.", "Força: é a velocidade do empurrão. Puxada curta dá tacada mais fraca. Soltar sem empurrar desiste.", "Mira fina: a roda à esquerda gira a mira devagar.", "Efeito: embaixo a bola volta depois da batida, em cima ela segue, e dos lados muda a saída nas tabelas.", "Falta: bater primeiro numa bola sua, ou em nenhuma.", "Empate: quando as duas cores acabam na mesma tacada.")
 
 [sub_resource type="Resource" id="f1_white"]
 script = ExtResource("2_card")
 art = &"pool_white"
 title = "Sempre com a branca"
-text = "São sete coloridas, de 1 a 7."
+text = "São quinze coloridas, e a 8 fica por último."
 
 [sub_resource type="Resource" id="f1_shoot"]
 script = ExtResource("2_card")
 art = &"pool_shoot"
-title = "Mire e puxe"
-text = "Arraste na mesa para mirar. Puxe a barra e solte."
+title = "Mire, puxe e empurre"
+text = "Arraste para mirar. Puxe o taco e empurre."
 
-[sub_resource type="Resource" id="f1_turn"]
+[sub_resource type="Resource" id="f1_groups"]
 script = ExtResource("2_card")
-art = &"pool_turn"
-title = "A bola da vez"
-text = "É a de menor número. Acerte-a primeiro."
+art = &"pool_groups"
+title = "Lisas ou listradas"
+text = "A primeira que você derrubar escolhe o grupo."
 
-[sub_resource type="Resource" id="f1_value"]
+[sub_resource type="Resource" id="f1_eight"]
 script = ExtResource("2_card")
-art = &"pool_value"
-title = "Vale o número dela"
-text = "Caiu a da vez, sem falta? Taca de novo."
+art = &"pool_eight"
+title = "Cante a caçapa da 8"
+text = "Grupo limpo? Toque na caçapa e derrube a 8."
 
 [sub_resource type="Resource" id="f1_foul"]
 script = ExtResource("2_card")
 art = &"pool_foul"
 title = "Falta"
-text = "Dá 7 pontos ao outro, e a branca na mão."
+text = "A branca vai para a mão do outro."
 
 [sub_resource type="Resource" id="f1_spin"]
 script = ExtResource("2_card")
 art = &"pool_spin"
 title = "Efeito"
-text = "Escolha onde o taco bate na bola."
+text = "Arraste o ponto vermelho na bola branca."
 
 [sub_resource type="Resource" id="format_1"]
 script = ExtResource("3_format")
-title = "Brasileira"
-objective = "Faça mais pontos até a mesa ficar limpa."
-cards = Array[ExtResource("2_card")]([SubResource("f1_white"), SubResource("f1_shoot"), SubResource("f1_turn"), SubResource("f1_value"), SubResource("f1_foul"), SubResource("f1_spin")])
-notes = PackedStringArray("Força: quanto mais puxar a barra, mais forte a tacada.", "Efeito: toque na bolinha branca à direita. Embaixo a branca volta depois da batida, em cima ela segue, e dos lados muda a saída nas tabelas.", "Falta: a branca na caçapa, ou o primeiro toque em outra bola. O adversário põe a branca na mesa.", "Por tabela: outra colorida que cai conta ponto, mas não dá outra tacada.", "Fim: com a mesa limpa, vence quem tem mais pontos. Pode empatar.")
+title = "Bola 8"
+objective = "Derrube as bolas do seu grupo e depois a 8, na caçapa cantada."
+cards = Array[ExtResource("2_card")]([SubResource("f1_white"), SubResource("f1_shoot"), SubResource("f1_groups"), SubResource("f1_eight"), SubResource("f1_foul"), SubResource("f1_spin")])
+notes = PackedStringArray("Força: é a velocidade do empurrão. Puxada curta dá tacada mais fraca. Soltar sem empurrar desiste.", "Mira fina: a roda à esquerda gira a mira devagar.", "Efeito: embaixo a branca volta depois da batida, em cima ela segue, e dos lados muda a saída nas tabelas.", "Quebra: arraste a branca atrás da linha e abra o triângulo. A 8 que cai na quebra volta para a mesa.", "Falta: a branca na caçapa, não bater em nada, ou bater primeiro numa bola que não é sua. O outro põe a branca onde quiser.", "Derrota: derrubar a 8 antes da hora, na caçapa errada ou junto com a branca.")
 
 [resource]
 script = ExtResource("1_doc")

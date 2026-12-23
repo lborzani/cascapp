@@ -80,7 +80,7 @@ const SHOTS := [
 	["res://scenes/game_page.tscn", "19_pagina_metropole"],
 	["res://scenes/game_page.tscn", "19b_pagina_uno"],
 	["res://scenes/pool_match.tscn", "22_sinuca"],
-	["res://scenes/pool_match.tscn", "22b_sinuca_brasileira"],
+	["res://scenes/pool_match.tscn", "22b_sinuca_bola8"],
 	["res://scenes/match.tscn", "24_assistindo"],
 	["res://scenes/bowling_match.tscn", "25_boliche"],
 	["res://scenes/bowling_match.tscn", "25b_boliche_balanco"],
@@ -162,7 +162,7 @@ func _ready() -> void:
 ## nenhuma, e ali `game_id` é o resto do print anterior.
 const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
-	"22_sinuca", "22b_sinuca_brasileira",
+	"22_sinuca", "22b_sinuca_bola8",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
 	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja",
 ]
@@ -467,7 +467,7 @@ func _next() -> void:
 			Game.start_hotseat(Game.CHESS)
 		"01d_como_jogar":
 			Game.start_hotseat(Game.POOL)
-			Game.pool_format = PoolRules.Format.BRAZILIAN
+			Game.pool_format = PoolRules.Format.EIGHT_BALL
 		"03_damas":
 			Game.start_hotseat(Game.CHECKERS)
 		"04b_sala_visual":
@@ -566,10 +566,10 @@ func _next() -> void:
 			# joga. O print sai com o triângulo já aberto — ver `_stage_pool`.
 			Game.pool_format = PoolRules.Format.KNOCKOUT
 			Game.start_hotseat(Game.POOL)
-		"22b_sinuca_brasileira":
-			# A brasileira existe para o print mostrar o que ela tem de diferente: as
-			# sete numeradas, e a bola da vez anunciada embaixo do placar.
-			Game.pool_format = PoolRules.Format.BRAZILIAN
+		"22b_sinuca_bola8":
+			# A Bola 8 existe para o print mostrar o que ela tem de diferente: as quinze
+			# numeradas, lisas e listradas, e o grupo de cada um no placar.
+			Game.pool_format = PoolRules.Format.EIGHT_BALL
 			Game.start_hotseat(Game.POOL)
 		"25_boliche", "25b_boliche_balanco":
 			# Três no mesmo aparelho: a cartela com linhas que bastem para julgar a altura
@@ -826,7 +826,7 @@ func _next() -> void:
 		view.process_mode = Node.PROCESS_MODE_DISABLED
 	elif shot == "25_boliche" or shot == "25b_boliche_balanco":
 		_stage_bowling(_scene, shot == "25b_boliche_balanco")
-	elif shot == "22_sinuca" or shot == "22b_sinuca_brasileira":
+	elif shot == "22_sinuca" or shot == "22b_sinuca_bola8":
 		_stage_pool(_scene)
 	elif shot == "36c_kart_corrida":
 		_scene.autopilot = true
@@ -1109,10 +1109,8 @@ func _stage_pool(scene: Node) -> void:
 	var seat := PoolRules.turn_of(scene._state)
 	var best := -1.0
 	for from in PoolRules.shootable(scene._state):
-		for ball in PoolRules.ball_count(scene._state):
-			if not PoolRules.is_live(scene._state, ball):
-				continue
-			if PoolRules.kind_of_ball(scene._state, ball) == PoolRules.group_of(seat):
+		for ball in PoolRules.legal_targets(scene._state, seat):
+			if ball == from:
 				continue
 			var aim := (
 				PoolRules.position_of(scene._state, ball)
@@ -1123,8 +1121,9 @@ func _stage_pool(scene: Node) -> void:
 			best = aim.length()
 			view._shooter = from
 			view._aim = aim.normalized()
-	# A barra meio puxada: é o que põe na foto o taco recuado e a barra acesa.
-	view._power = 0.55
+	# O taco meio puxado, sem dedo nenhum.
+	view._stroke = CueStroke.new(0.0, 0.0)
+	view._stroke.move(CueStroke.REACH * 0.55, 100.0)
 	view._sync_cue()
 	view._render()
 	view.queue_redraw()

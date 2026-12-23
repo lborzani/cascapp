@@ -306,11 +306,11 @@ const GAMES := [
 ## Os dois formatos da sinuca.
 ##
 ## Mata-mata primeiro, e é o padrão: é o jogo que se joga em bar no Brasil, e é o
-## mais curto — duas cores, limpe a sua. A brasileira é a regra nacional, com a
-## bola da vez e pontos, e leva mais tempo.
+## mais curto — duas cores, limpe a sua. A Bola 8 é a do 8 Ball Pool, com quinze
+## bolas, lisas e listradas, e a 8 por último; entrou no lugar da brasileira.
 const POOL_FORMATS := [
 	{"label": "Mata-mata", "value": PoolRules.Format.KNOCKOUT},
-	{"label": "Brasileira", "value": PoolRules.Format.BRAZILIAN},
+	{"label": "Bola 8", "value": PoolRules.Format.EIGHT_BALL},
 ]
 
 ## As pistas do kart. `track` é o nome dos arquivos em `assets/kart/tracks/` (o
@@ -382,7 +382,7 @@ var table_size := 0
 ## de quem joga, não da sessão.
 var uno_sevens := Prefs.sevens_on()
 
-## Formato da sinuca: mata-mata (as duas cores) ou brasileira (a bola da vez).
+## Formato da sinuca: mata-mata (as duas cores) ou Bola 8 (lisas e listradas).
 ##
 ## Como o limite de rodadas de Metrópole, quem hospeda decide e viaja no
 ## `welcome`. É o único campo de `option` que **não** carrega semente nenhuma — a
@@ -710,8 +710,15 @@ func supports_mode(mode: int, id: StringName = game_id) -> bool:
 
 ## O jogo foi desligado no painel de administração. Vale para partida nova, em
 ## qualquer modo: a que está em andamento termina, e quem caiu dela volta.
+##
+## O APK de teste (exportado com `teste` em `custom_features`) abre assim mesmo: é
+## nele que se joga o que ainda não voltou. Só fora de rede; o relay também
+## recusa jogo desligado.
 func is_off(id: StringName = game_id) -> bool:
-	return Account.games_off.has(String(id))
+	return not test_build and Account.games_off.has(String(id))
+
+
+var test_build := OS.has_feature("teste")
 
 
 ## O recado do painel para quem procura o jogo desligado.

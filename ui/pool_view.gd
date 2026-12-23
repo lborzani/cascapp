@@ -26,27 +26,33 @@ extends Control
 ## mesma conta linear da mesa 2D. A perspectiva ainda aparece onde importa para o
 ## olho (as tabelas e as bocas têm altura), sem entortar a mira.
 ##
-## ## Mira e força são dois gestos separados, como no 8 Ball Pool
+## ## Mira e força são dois gestos separados
 ##
 ## Na vez de quem joga, o taco já está na mesa, atrás da bola, apontado para um
-## alvo razoável, e a linha de mira mostra **onde a bola vai bater**: o traçado
-## para na primeira bola do caminho, e ali aparecem a bola fantasma e a saída da
-## bola atingida.
+## alvo razoável, e a linha de mira mostra **onde a bola vai bater**.
 ##
-## - **Mira:** tocar ou arrastar na mesa aponta o taco para o dedo. Tocar numa
-##   bola que pode tacar a escolhe (no mata-mata, com qual das próprias bolas se
-##   taca é metade da jogada);
-## - **Força:** a barra ao lado da mesa. Puxar para baixo recua o taco, soltar
-##   taca. Voltar a barra até o topo antes de soltar desiste.
+## - **Mira:** arrastar na mesa gira o taco pelo mesmo ângulo que o dedo anda em
+##   volta da bola, e um toque aponta para o dedo. A roda "Mira fina", à esquerda,
+##   gira devagar;
+## - **Efeito:** arrastar o ponto na bola branca da esquerda;
+## - **Tacada:** a faixa da direita. Puxa o taco para baixo e empurra para cima; a
+##   velocidade do empurrão é a força ([CueStroke]);
+## - **Branca na mão:** arrastar a branca. Ela só vira lance junto com a tacada.
 ##
-## Separar os dois é o que deixa mirar com calma: no arrasto único, a direção e a
-## força saíam do mesmo dedo, e corrigir uma estragava a outra.
+## Cada dedo tem o próprio papel, e dois ao mesmo tempo valem: um ajusta a mira
+## enquanto o outro já puxa o taco.
+##
+## ## A régua do desenho
+##
+## Os controles são medidos em 1/720 da altura da tela, a régua do mockup que o
+## Borzani aprovou, e [member _k] leva para os pixels da base.
 
 ## Uma tacada foi pedida: com qual bola, em que direção, com que força (0 a 1) e
 ## onde o taco bate na bola (`x` lado, `y` altura, dentro do círculo de raio 1).
-signal shot_aimed(ball: int, direction: Vector2, power: float, spin: Vector2)
-## A branca foi posta, em coordenadas de mesa.
-signal ball_placed(spot: Vector2)
+## `pocket` é a caçapa cantada na 8 (índice em `PoolRules.POCKETS`), ou -1.
+## `spot` é onde a branca que estava na mão foi posta, ou [constant Vector2.INF]:
+## pôr e tacar são dois lances, e a cena manda os dois.
+signal shot_aimed(ball: int, direction: Vector2, power: float, spin: Vector2, pocket: int, spot: Vector2)
 
 const Rules := preload("res://core/pool_rules.gd")
 const TABLE_SCENE := preload("res://assets/pool/table.glb")
@@ -54,9 +60,16 @@ const BALL_SCENE := preload("res://assets/pool/ball.glb")
 const CUE_SCENE := preload("res://assets/pool/cue.glb")
 const CUE_SHADER := preload("res://ui/cue_skin.gdshader")
 
-## Quanto da mesa a câmera enquadra além do pano, em unidades de mesa: a borracha
-## e a madeira de `art/pool/build_pool.py`, mais uma folga.
-const FRAME_MARGIN := 0.15
+## A altura da tela na régua dos controles.
+const STAGE := 720.0
+## A borracha e a madeira em volta do pano, em unidades de mesa: `CUSHION_W` mais
+## `RAIL_W` de `art/pool/build_pool.py`.
+const FRAME := 0.105
+## A folga em cima e embaixo da mesa, somadas, e o mínimo que as duas faixas
+## laterais ocupam. É o que decide o tamanho da mesa: a altura toda, até as faixas
+## ficarem estreitas demais para os controles.
+const TABLE_GAP := 16.0
+const LANES_MIN := 244.0
 ## Ângulo de visão vertical. Estreito: perspectiva o bastante para as tabelas
 ## terem altura, pouco o bastante para as bolas da borda não parecerem maiores.
 const FOV := 28.0
@@ -70,34 +83,30 @@ const SIDE_RECESS := 0.03
 const SINK_TIME := 0.22
 const SINK_DEPTH := 0.09
 
-## A barra de força: largura, e quanto de cada lado da mesa fica reservado para
-## ela e para o seletor de efeito. Pixels da base.
-const BAR_WIDTH := 34.0
-const BAR_ROOM := 64.0
-## Abaixo disto soltar a barra não taca: é desistir.
-const POWER_DEAD := 0.04
-## O seletor de efeito: o raio da bolinha ao lado da mesa e o da bola grande
-## que abre por cima dela, em pixels da base.
-const SPIN_ICON := 22.0
-const SPIN_BIG := 110.0
-## Até onde o ponto de batida chega na bola, como no [method PoolRules.shot].
-const SPIN_EDGE := 0.998
+## Quanto a roda gira a mira, em radianos por 1/720 da altura.
+const FINE_RATE := 0.0009
+## Um dedo que andou menos que isto só tocou.
+const TAP_SLOP := 6.0
+## Até onde o ponto de batida chega na bola, e o miolo que conta como sem efeito.
+const SPIN_EDGE := 0.95
+const SPIN_DEAD := 0.13
 
-## Quanto o taco recua com a força, em unidades de mesa. O recuo **é** a barra de
-## força: um taco puxado para trás diz quanta pancada vem sem nenhum número na
-## tela, que é como se lê força numa mesa de verdade.
-const CUE_PULL_MIN := 0.03
-const CUE_PULL_MAX := 0.22
-## O cabo sobe um pouco, como na mão de quem joga, e passa por cima da madeira.
-const CUE_TILT := 5.0
+## Quanto o taco recua com a puxada, em unidades de mesa.
+const CUE_PULL_MIN := 0.02
+const CUE_PULL_MAX := 0.26
+## A altura do taco: acima das bolas e da madeira, para nunca entrar nelas. A
+## posição compensa a perspectiva, e a ponta continua onde a mira diz.
+const CUE_HEIGHT := 0.085
 
-## Comprimento da linha que sai da bola atingida, em unidades de mesa.
+## Comprimento da linha que sai da bola atingida e da que a branca segue, em
+## unidades de mesa, na batida cheia de cada uma: a primeira encolhe com o cosseno
+## do corte e a segunda com o seno, que é quanto cada bola leva da tacada.
 ##
-## Curta de propósito. Ela é uma **direção**, não uma trajetória: a bola objeto
-## sai pela linha dos centros no instante do contato, e isso é exato; para onde
-## ela vai depois de bater numa tabela ou noutra bola já não é, e prometer isso
-## seria prometer o que a régua não mede.
-const OBJECT_HINT := 0.20
+## Curtas de propósito. São **direções**, não trajetórias: no instante do contato
+## as duas são exatas; depois da primeira tabela já não, e prometer isso seria
+## prometer o que a régua não mede.
+const OBJECT_HINT := 0.12
+const CUE_HINT := 0.10
 
 var state: MatchState = null:
 	set(value):
@@ -126,22 +135,33 @@ var enabled := false:
 		var starting := value and not enabled
 		enabled = value
 		if not value:
-			_steering = false
-			_pulling = false
-			_power = 0.0
+			_fingers.clear()
+			_stroke = null
 			_spin = Vector2.ZERO
-			_spin_open = false
-			_spinning = false
 			_aim = Vector2.ZERO
+			_called = -1
 		elif starting or _aim == Vector2.ZERO:
 			# A vez começa com o taco já mirando num alvo que faz sentido: o jogador
 			# corrige a partir dali em vez de começar do nada. Um `enabled = true`
 			# repetido no meio da vez (a cena atualiza nomes, por exemplo) não mexe
 			# na mira que ele já ajustou.
+			_hand_spot = _first_hand_spot()
 			_aim = _default_aim()
 		_sync_cue()
 		_render()
 		queue_redraw()
+
+## O que fazer agora, na plaquinha da madeira. Vazio esconde a placa.
+var hint := "":
+	set(value):
+		hint = value
+		queue_redraw()
+
+## Só a mesa, sem os controles: a arte do cartão do jogo (`tests/card_art.gd`).
+var bare := false
+
+## A caçapa cantada para a 8, ou -1. Volta a -1 a cada vez.
+var _called := -1
 
 ## Os retratos em reprodução, e onde ela está.
 var _frames: Array[PackedFloat64Array] = []
@@ -151,22 +171,38 @@ var _playing := false
 
 ## Para onde o taco aponta, unitário, em coordenadas de mesa. Zero fora da vez.
 var _aim := Vector2.ZERO
-## Quanto a barra está puxada, de 0 a 1.
-var _power := 0.0
-## O dedo está mirando na mesa, ou puxando a barra.
-var _steering := false
-var _pulling := false
 ## Onde o taco bate na bola: `x` lado (direita positiva), `y` altura (em cima
 ## positiva), dentro do círculo de raio 1. Volta a zero depois de cada tacada.
 var _spin := Vector2.ZERO
-## A bola grande do seletor está aberta, e o dedo está arrastando o ponto nela.
-var _spin_open := false
-var _spinning := false
+## Onde a branca na mão está. Só vira lance junto com a tacada.
+var _hand_spot := Vector2.ZERO
+## O que cada dedo na tela está fazendo: índice -> {role, at, far}. Os papéis são
+## "aim", "wheel", "spin", "hand" e "cue".
+var _fingers := {}
+## O gesto do taco em curso, ou nulo.
+var _stroke: CueStroke = null
+## A força da última tacada, para a legenda da faixa, ou -1 antes da primeira.
+var _last_power := -1.0
+## O quanto a roda já girou, para os dentes dela andarem com o dedo.
+var _wheel_turn := 0.0
+## A placa balançando, de 1 a 0.
+var _shake := 0.0:
+	set(value):
+		_shake = value
+		queue_redraw()
 ## A bola escolhida para tacar, ou -1 para "a primeira que servir". Ver [method
 ## _shooter_ball].
 var _shooter := -1
+## Pixels por unidade de mesa, e onde a quina do pano cai na tela.
 var _scale := 1.0
 var _origin := Vector2.ZERO
+## Pixels por unidade da régua dos controles, e a largura de cada faixa lateral.
+var _k := 1.0
+var _lane := 0.0
+var _wheel := Rect2()
+var _spin_center := Vector2.ZERO
+var _spin_radius := 0.0
+var _strip := Rect2()
 
 var _viewport: SubViewport = null
 var _camera: Camera3D = null
@@ -250,16 +286,12 @@ func _on_resized() -> void:
 	var density := get_viewport().get_final_transform().get_scale().x if is_inside_tree() else 1.0
 	_viewport.size = Vector2i((size * density).round())
 
-	var half_w := Rules.TABLE_WIDTH * 0.5 + FRAME_MARGIN
-	var half_h := Rules.TABLE_HEIGHT * 0.5 + FRAME_MARGIN
-	var reach := tan(deg_to_rad(FOV * 0.5))
-	# Dos lados fica o lugar da barra de força e do seletor de efeito.
-	var room := maxf(1.0, size.x - BAR_ROOM * 2.0)
-	var distance := maxf(half_h, half_w / (room / size.y)) / reach
+	_layout()
+	# A altura que põe `_scale` pixels em cada unidade, no plano do centro das bolas.
+	var distance := size.y * 0.5 / _scale / tan(deg_to_rad(FOV * 0.5))
 	_camera.position = Vector3(
 		Rules.TABLE_WIDTH * 0.5, Rules.BALL_RADIUS + distance, Rules.TABLE_HEIGHT * 0.5
 	)
-	_layout()
 	_sync_balls(false)
 	_sync_cue()
 	_render()
@@ -271,7 +303,7 @@ func _on_resized() -> void:
 func _render() -> void:
 	if _viewport == null:
 		return
-	var live := _playing or not _sinks.is_empty() or _steering or _pulling
+	var live := _playing or not _sinks.is_empty() or not _fingers.is_empty()
 	_viewport.render_target_update_mode = (
 		SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_ONCE
 	)
@@ -382,8 +414,6 @@ func _advance_sinks(delta: float) -> void:
 			_sinks.erase(ball)
 
 
-## O taco 3D atrás da bola, durante a vez inteira de quem joga, recuado pela
-## barra de força.
 ## Veste o taco com o da loja (`cue_look`): a haste, a junta, o antebraço e o
 ## cabo passam ao `cue_skin.gdshader`; a ponta e a virola ficam as do modelo.
 ## Sem item, volta aos materiais do `cue.glb`.
@@ -409,24 +439,29 @@ static func dress_cue(cue: Node3D, look: Dictionary) -> void:
 				mesh_instance.set_surface_override_material(i, material)
 
 
+## O taco 3D atrás da bola, durante a vez inteira de quem joga, recuado pela
+## puxada.
 func _sync_cue() -> void:
 	if _cue == null:
 		return
 	_cue.visible = _cue_showing()
 	if not _cue.visible:
 		return
-	var cue_spot := _ball_spot(_shooter_ball())
 	var away := -_aim
-	var gap := Rules.BALL_RADIUS + lerpf(CUE_PULL_MIN, CUE_PULL_MAX, _power)
-	# O efeito leva a ponta para o ponto escolhido na bola: para o lado (à
-	# direita de quem taca, com o y da mesa crescendo para baixo) e para cima.
+	var pulled := _stroke.pull / CueStroke.REACH if _stroke != null else 0.0
+	var gap := Rules.BALL_RADIUS + lerpf(CUE_PULL_MIN, CUE_PULL_MAX, pulled)
+	# O efeito leva a ponta para o lado escolhido na bola (à direita de quem taca,
+	# com o y da mesa crescendo para baixo).
 	var right := Vector2(-_aim.y, _aim.x)
-	var tip := cue_spot + away * gap + right * _spin.x * Rules.BALL_RADIUS * 0.7
-	var lift := _spin.y * Rules.BALL_RADIUS * 0.7
-	# O modelo deita em +X com a ponta na origem: gira em Y até +X apontar para
-	# trás da bola, e em Z para o cabo subir.
-	_cue.basis = Basis(Vector3.UP, atan2(-away.y, away.x)) * Basis(Vector3.BACK, deg_to_rad(CUE_TILT))
-	_cue.position = Vector3(tip.x, Rules.BALL_RADIUS + lift, tip.y)
+	var tip := _ball_spot(_shooter_ball()) + away * gap + right * _spin.x * Rules.BALL_RADIUS * 0.7
+	# Mais perto da câmera, o taco apareceria deslocado para fora: a conta traz a
+	# ponta de volta para cima do ponto dela no plano das bolas.
+	var eye := _camera.position
+	var middle := Vector2(eye.x, eye.z)
+	tip = middle + (tip - middle) * (eye.y - CUE_HEIGHT) / (eye.y - Rules.BALL_RADIUS)
+	# O modelo deita em +X com a ponta na origem.
+	_cue.basis = Basis(Vector3.UP, atan2(-away.y, away.x))
+	_cue.position = Vector3(tip.x, CUE_HEIGHT, tip.y)
 
 
 # --- reprodução ---------------------------------------------------------------
@@ -476,134 +511,202 @@ func _process(delta: float) -> void:
 # --- gesto --------------------------------------------------------------------
 
 
+## Só o toque: no PC ele chega emulado do mouse (`emulate_touch_from_mouse`), e o
+## mouse emulado do toque é ignorado, senão cada dedo valeria por dois.
 func _gui_input(event: InputEvent) -> void:
-	if not enabled or state == null or _playing:
-		return
-	var press := event as InputEventMouseButton
-	if press != null and press.button_index == MOUSE_BUTTON_LEFT:
-		if press.pressed:
-			_press(press.position)
+	var ms := Time.get_ticks_usec() / 1000.0
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_press(event.index, event.position, ms)
 		else:
-			_release(press.position)
+			_release(event.index, event.position, event.canceled)
 		accept_event()
-		return
-	var motion := event as InputEventMouseMotion
-	if motion != null and (_steering or _pulling or _spinning):
-		_drag(motion.position)
+	elif event is InputEventScreenDrag:
+		_drag(event.index, event.position, ms)
 		accept_event()
 
 
-## O toque começa uma de três coisas: **puxar a barra**, **escolher a bola** ou
-## **mirar**.
-##
-## Qual delas sai do lugar em que o dedo encostou: na barra é força; em cima de
-## uma bola que pode tacar é escolha; em qualquer outro lugar da mesa, o taco
-## passa a apontar para o dedo. Com a branca na mão, o toque põe a branca.
-func _press(at: Vector2) -> void:
-	if Rules.ball_in_hand(state):
-		var spot := _to_table(at)
-		if Rules._placeable(state, spot, Rules.cue_ball(state)):
-			ball_placed.emit(spot)
+## O papel do dedo sai do lugar em que ele encostou, e vale até ele sair.
+func _press(finger: int, at: Vector2, ms: float) -> void:
+	if not enabled or state == null or _playing or _shooter_ball() < 0:
 		return
-	if _shooter_ball() < 0:
-		return
+	var role := ""
+	if at.x > size.x - _lane:
+		if at.y > _strip.position.y - 30.0 * _k and _stroke == null:
+			role = "cue"
+			_stroke = CueStroke.new(at.y / _k, ms)
+	elif at.x < _lane:
+		if at.distance_to(_spin_center) < _spin_radius + 18.0 * _k:
+			role = "spin"
+			_set_spin(at)
+		elif _wheel.grow(24.0 * _k).has_point(at):
+			role = "wheel"
+	else:
+		role = _press_table(at)
+	if not role.is_empty():
+		_fingers[finger] = {"role": role, "at": at, "far": 0.0}
+	_sync_cue()
+	_render()
+	queue_redraw()
 
-	# Com a bola grande aberta, o toque é dela: dentro escolhe o ponto, fora fecha.
-	if _spin_open:
-		if at.distance_to(_spin_center()) <= _spin_radius() * 1.15:
-			_spinning = true
-			_drag(at)
-		else:
-			_spin_open = false
-			queue_redraw()
-		return
-	if at.distance_to(_spin_icon_center()) <= SPIN_ICON * 1.6:
-		_spin_open = true
-		queue_redraw()
-		return
 
-	if _bar_rect().grow(BAR_WIDTH * 0.5).has_point(at):
-		_pulling = true
-		_drag(at)
-		return
-
-	var picked := _ball_under(at)
-	if picked >= 0:
-		if picked != _shooter_ball():
+## Na mesa: cantar a caçapa, pegar a branca, escolher a bola ou mirar.
+func _press_table(at: Vector2) -> String:
+	if Rules.needs_call(state):
+		var pocket := _pocket_under(at)
+		if pocket >= 0:
+			_called = pocket
+			return ""
+	if _placing():
+		if _to_table(at).distance_to(_hand_spot) < Rules.BALL_RADIUS * 2.8:
+			return "hand"
+	elif not Rules.has_cue_ball(state):
+		var picked := _ball_under(at)
+		if picked >= 0 and picked != _shooter_ball():
 			_shooter = picked
 			_aim = _default_aim()
-			_sync_cue()
-			queue_redraw()
+			return ""
+	return "aim"
+
+
+func _drag(finger: int, at: Vector2, ms: float) -> void:
+	if not _fingers.has(finger):
 		return
+	var held: Dictionary = _fingers[finger]
+	var before: Vector2 = held["at"]
+	held["at"] = at
+	held["far"] += before.distance_to(at)
+	match held["role"]:
+		"aim":
+			# O taco gira pelo ângulo que o dedo andou em volta da bola: o dedo pode
+			# ficar longe dela, e quanto mais longe, mais fina a mira.
+			var cue := _cue_screen()
+			if held["far"] > TAP_SLOP * _k and cue.distance_to(at) > Rules.BALL_RADIUS * _scale * 1.2:
+				_aim = _aim.rotated((before - cue).angle_to(at - cue)).normalized()
+		"wheel":
+			var step := (at.y - before.y) / _k
+			_wheel_turn += step
+			_aim = _aim.rotated(step * FINE_RATE).normalized()
+		"spin":
+			_set_spin(at)
+		"hand":
+			_move_hand(_to_table(at))
+		"cue":
+			var power := _stroke.move(at.y / _k, ms)
+			if power != CueStroke.WAITING:
+				_end_stroke(finger, power)
+				return
+	_sync_cue()
+	_render()
+	queue_redraw()
 
-	_steering = true
-	_drag(at)
 
-
-func _drag(at: Vector2) -> void:
-	if _spinning:
-		var local := (at - _spin_center()) / _spin_radius()
-		# A tela cresce para baixo e a altura para cima.
-		_spin = Vector2(local.x, -local.y).limit_length(SPIN_EDGE)
-	elif _pulling:
-		var bar := _bar_rect()
-		_power = clampf((at.y - bar.position.y) / bar.size.y, 0.0, 1.0)
-	elif _steering:
+func _release(finger: int, at: Vector2, canceled := false) -> void:
+	if not _fingers.has(finger):
+		return
+	var held: Dictionary = _fingers[finger]
+	if held["role"] == "cue":
+		_end_stroke(finger, CueStroke.GAVE_UP if canceled else _stroke.lift())
+		return
+	_fingers.erase(finger)
+	if held["role"] == "aim" and not canceled and held["far"] <= TAP_SLOP * _k:
 		var toward := _to_table(at) - _ball_spot(_shooter_ball())
-		if toward.length() > Rules.BALL_RADIUS:
+		if toward.length() > Rules.BALL_RADIUS * 1.5:
 			_aim = toward.normalized()
 	_sync_cue()
 	_render()
 	queue_redraw()
 
 
-## Soltar a barra taca com a força em que ela estava; soltar a mira só a fixa.
-func _release(at: Vector2) -> void:
-	if _spinning:
-		_drag(at)
-		_spinning = false
-		return
-	if _steering:
-		_drag(at)
-		_steering = false
-		_render()
-		return
-	if not _pulling:
-		return
-	_drag(at)
-	_pulling = false
-	var power := _power
-	_power = 0.0
+## O taco encostou na bola, ou o dedo desistiu (`power` negativo).
+func _end_stroke(finger: int, power: float) -> void:
+	_stroke = null
+	_fingers.erase(finger)
 	_sync_cue()
 	_render()
 	queue_redraw()
-	if power < POWER_DEAD or _aim == Vector2.ZERO:
+	if power < 0.0 or _aim == Vector2.ZERO:
 		return
-	# Cópias locais: o primeiro a ouvir o sinal (a cena) fecha a mesa e zera
-	# `_aim`, e quem ouvisse depois receberia o membro já zerado.
+	if not Rules.needs_call(state) or _called >= 0:
+		_last_power = power
+	# Cópias locais: o primeiro a ouvir o sinal (a cena) fecha a mesa e zera a mira,
+	# e quem ouvisse depois receberia o membro já zerado.
 	var aim := _aim
-	var ball := _shooter_ball()
 	var spin := _spin
-	_spin = Vector2.ZERO
-	shot_aimed.emit(ball, aim, power, spin)
+	var pocket := _called
+	var spot := _hand_spot if _placing() else Vector2.INF
+	shot_aimed.emit(_shooter_ball(), aim, power, spin, pocket, spot)
 
 
-## Para onde o taco aponta quando a vez começa: a bola da vez na brasileira, a
-## bola do adversário mais perto no mata-mata. Sem alvo nenhum, para a direita.
+func _set_spin(at: Vector2) -> void:
+	# O ponto anda só no miolo da bola desenhada; a tela cresce para baixo e a
+	# altura para cima.
+	var local := (at - _spin_center) / (_spin_radius * 0.8)
+	_spin = Vector2(local.x, -local.y).limit_length(SPIN_EDGE)
+	if _spin.length() < SPIN_DEAD:
+		_spin = Vector2.ZERO
+
+
+## A branca está na mão e é daqui que ela vai ser posta.
+func _placing() -> bool:
+	return enabled and not _playing and state != null and Rules.ball_in_hand(state)
+
+
+## Leva a branca atrás do dedo, presa ao pedaço da mesa em que ela pode ficar. Em
+## cima de outra bola ela não vai: fica no último lugar que valia.
+func _move_hand(spot: Vector2) -> void:
+	var edge := Rules.BALL_RADIUS
+	var right := Rules.TABLE_WIDTH - edge
+	if int(state.meta.get(Rules.HAND, 0)) == Rules.HAND_KITCHEN:
+		right = Rules.HEAD_STRING
+	# Arredondada como o lance que vai sair: a mira é feita de onde a bola vai estar.
+	var wanted := Rules.spot_of(Rules.placement(
+		spot.clamp(Vector2(edge, edge), Vector2(right, Rules.TABLE_HEIGHT - edge))
+	))
+	if Rules.can_place(state, wanted):
+		_hand_spot = wanted
+		_sync_balls(false)
+
+
+## Onde a branca na mão começa: onde ela parou, se ali puder ficar.
+func _first_hand_spot() -> Vector2:
+	if state == null or not Rules.ball_in_hand(state):
+		return Vector2.ZERO
+	var here := Rules.position_of(state, Rules.cue_ball(state))
+	return here if Rules.can_place(state, here) else Rules.hand_candidates(state)[0]
+
+
+## Balança a placa: o que ela pede ainda não foi feito.
+func shake() -> void:
+	_shake = 1.0
+	create_tween().tween_property(self, "_shake", 0.0, 0.5)
+
+
+## A caçapa desenhada debaixo do dedo, ou -1. O alvo é generoso (o buraco recuado
+## e um pouco em volta): é um toque de escolha, não de precisão.
+func _pocket_under(at: Vector2) -> int:
+	for index in Rules.POCKETS.size():
+		if at.distance_to(_hole_screen(index)) <= Rules.POCKET_RADIUS * _scale * 2.0:
+			return index
+	return -1
+
+
+func _hole_screen(pocket: int) -> Vector2:
+	var hole := _hole_of(Rules.POCKETS[pocket])
+	return _to_screen(Vector2(hole.x, hole.z))
+
+
+## Para onde o taco aponta quando a vez começa: a bola legal mais perto (a do
+## adversário no mata-mata, a do grupo na Bola 8). Sem alvo nenhum, para a direita.
 func _default_aim() -> Vector2:
 	if state == null or _shooter_ball() < 0:
 		return Vector2.ZERO
 	var from := _ball_spot(_shooter_ball())
 	var best := Vector2.RIGHT
 	var closest := INF
-	var seat := Rules.turn_of(state)
-	for ball in Rules.ball_count(state):
+	var targets := Rules.legal_targets(state, Rules.turn_of(state))
+	for ball in targets:
 		if ball == _shooter_ball() or not _ball_live(ball):
-			continue
-		if Rules.has_cue_ball(state):
-			if ball != Rules.target_ball(state):
-				continue
-		elif Rules.kind_of_ball(state, ball) == Rules.group_of(seat):
 			continue
 		var toward := _ball_spot(ball) - from
 		if toward.length() > 0.0001 and toward.length() < closest:
@@ -613,37 +716,12 @@ func _default_aim() -> Vector2:
 
 
 ## O taco aparece na vez de quem joga, parado atrás da bola, e não durante a
-## tacada nem com a branca na mão (aí o que se decide é onde ela fica).
+## tacada.
 func _cue_showing() -> bool:
 	return (
 		enabled and not _playing and state != null and _aim != Vector2.ZERO
-		and _shooter_ball() >= 0 and not Rules.ball_in_hand(state)
+		and _shooter_ball() >= 0
 	)
-
-
-## A bolinha do seletor de efeito: do lado direito da mesa, espelhando a barra,
-## na altura do topo do pano.
-func _spin_icon_center() -> Vector2:
-	var bar := _bar_rect()
-	var mirror := size.x - bar.get_center().x
-	return Vector2(mirror, bar.position.y + SPIN_ICON + 4.0)
-
-
-## A bola grande abre no meio da mesa, do maior tamanho que couber nela.
-func _spin_center() -> Vector2:
-	return _to_screen(Vector2(Rules.TABLE_WIDTH, Rules.TABLE_HEIGHT) * 0.5)
-
-
-func _spin_radius() -> float:
-	return minf(SPIN_BIG, Rules.TABLE_HEIGHT * _scale * 0.42)
-
-
-## A barra de força: em pé, à esquerda da mesa, da altura do pano.
-func _bar_rect() -> Rect2:
-	var top := _to_screen(Vector2(0.0, 0.0)).y
-	var bottom := _to_screen(Vector2(0.0, Rules.TABLE_HEIGHT)).y
-	var x := maxf(4.0, _to_screen(Vector2.ZERO).x - (FRAME_MARGIN * _scale) - BAR_ROOM * 0.5 - BAR_WIDTH * 0.5)
-	return Rect2(x, top, BAR_WIDTH, bottom - top)
 
 
 ## A bola tacável sob o dedo, ou -1.
@@ -653,7 +731,7 @@ func _bar_rect() -> Rect2:
 ## tacar viraria um teste de pontaria antes do teste de pontaria.
 func _ball_under(at: Vector2) -> int:
 	var spot := _to_table(at)
-	var reach := Rules.BALL_RADIUS * 2.2
+	var reach := Rules.BALL_RADIUS * 2.6
 	var best := -1
 	var closest := reach
 	var seat := Rules.turn_of(state)
@@ -686,17 +764,39 @@ func _shooter_ball() -> int:
 # --- geometria ----------------------------------------------------------------
 
 
-## A conta tela↔mesa, tirada da câmera: onde a origem da mesa e um ponto uma
-## unidade à direita caem na tela, na altura do centro das bolas. Com a câmera
-## olhando reto para baixo isso é uma escala e um deslocamento (ver o cabeçalho).
+## Onde fica cada coisa: a mesa no meio, na altura toda, e uma faixa de controles
+## de cada lado. A câmera olha reto para baixo e é posta na altura que dá esta
+## mesma escala, então a conta tela↔mesa é um tamanho e um deslocamento.
 func _layout() -> void:
-	if _camera == null or not _camera.is_inside_tree() or _viewport.size.x == 0:
-		return
-	var density := float(_viewport.size.x) / size.x
-	var zero := _camera.unproject_position(Vector3(0.0, Rules.BALL_RADIUS, 0.0)) / density
-	var one := _camera.unproject_position(Vector3(1.0, Rules.BALL_RADIUS, 0.0)) / density
-	_origin = zero
-	_scale = one.x - zero.x
+	_k = size.y / STAGE
+	var wide := size.x / _k
+	var unit := minf(
+		(STAGE - TABLE_GAP) / (Rules.TABLE_HEIGHT + FRAME * 2.0),
+		(wide - LANES_MIN) / (Rules.TABLE_WIDTH + FRAME * 2.0)
+	)
+	_scale = maxf(1.0, unit * _k)
+	_origin = size * 0.5 - Vector2(Rules.TABLE_WIDTH, Rules.TABLE_HEIGHT) * 0.5 * _scale
+	_lane = maxf(0.0, _origin.x - FRAME * _scale)
+	# Os controles acompanham a largura da faixa, sem passar da altura que têm.
+	var u := clampf(_lane / _k / 137.0, 0.86, 1.04)
+	var left := _lane * 0.5 / _k
+	var right := wide - left
+	_wheel = _box(left - 34.0 * u, 366.0, 68.0 * u, 164.0)
+	_spin_center = Vector2(left, 628.0) * _k
+	_spin_radius = 52.0 * u * _k
+	_strip = _box(right - 46.0 * u, 384.0, 92.0 * u, 324.0)
+
+
+func _box(x: float, y: float, w: float, h: float) -> Rect2:
+	return Rect2(Vector2(x, y) * _k, Vector2(w, h) * _k)
+
+
+## A faixa de um lado (0 esquerda, 1 direita), de `top` até `bottom` na régua dos
+## controles: é onde a cena põe os botões e os jogadores.
+func lane_rect(side: int, top: float, bottom: float) -> Rect2:
+	return Rect2(
+		Vector2(size.x - _lane if side == 1 else 0.0, top * _k), Vector2(_lane, (bottom - top) * _k)
+	)
 
 
 func _to_screen(spot: Vector2) -> Vector2:
@@ -716,6 +816,8 @@ func _cue_screen() -> Vector2:
 ## Onde a bola está **agora na tela**: o retrato em reprodução quando há um, o
 ## estado quando não há.
 func _ball_spot(ball: int) -> Vector2:
+	if _placing() and ball == Rules.cue_ball(state):
+		return _hand_spot
 	if _frames.is_empty():
 		return Rules.position_of(state, ball)
 	var frame: PackedFloat64Array = _frames[mini(int(_frame), _frames.size() - 1)]
@@ -735,219 +837,246 @@ func _ball_live(ball: int) -> bool:
 func _draw() -> void:
 	if _viewport != null:
 		draw_texture_rect(_viewport.get_texture(), Rect2(Vector2.ZERO, size), false)
-	if state == null:
+	if state == null or bare:
 		return
 	# A mira corre por cima das bolas: ela é informação, não objeto. O taco é 3D
 	# e mora na cena.
+	_draw_kitchen()
+	_draw_calls()
 	_draw_aim()
-	_draw_shooter_ring()
-	if _cue_showing():
-		_draw_panels()
-		_draw_power_bar()
-		_draw_spin_icon()
-	if _spin_open and _cue_showing():
-		_draw_spin_picker()
+	_draw_rings()
+	_draw_plate()
+	# O taco passa por baixo das faixas: escurecido, não disputa com os controles.
+	for side in 2:
+		draw_rect(lane_rect(side, 0.0, STAGE), Color(AppTheme.BACKGROUND, 0.75))
+	_draw_wheel()
+	_draw_spin_ball()
+	_draw_strip()
 
 
-## A escolhida ganha um anel de latão, e só quando a mesa aceita toque: fora da
-## vez o anel diria "aja aqui" numa tela em que não há o que fazer.
-func _draw_shooter_ring() -> void:
+## Um texto centrado em `at`, com o tamanho na régua dos controles.
+func _word(text: String, at: Vector2, body: float, tint: Color, weight := 800) -> void:
+	var font := AppTheme.font(weight)
+	var points := maxi(8, int(roundf(body * _k)))
+	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	var baseline := (font.get_ascent(points) - font.get_descent(points)) * 0.5
+	draw_string(font, at + Vector2(-wide * 0.5, baseline), text, HORIZONTAL_ALIGNMENT_LEFT, -1, points, tint)
+
+
+## Os controles esperam a vez apagados, no mesmo lugar.
+func _ink(tint: Color) -> Color:
+	return tint if enabled else Color(tint, tint.a * 0.38)
+
+
+## Na quebra, a área de trás da linha de cabeceira, que é onde a branca pode ficar.
+func _draw_kitchen() -> void:
+	if not _placing() or int(state.meta.get(Rules.HAND, 0)) != Rules.HAND_KITCHEN:
+		return
+	draw_rect(
+		Rect2(_to_screen(Vector2.ZERO), Vector2(Rules.HEAD_STRING, Rules.TABLE_HEIGHT) * _scale),
+		Color(AppTheme.ACCENT, 0.1)
+	)
+
+
+## Na 8, as caçapas viram alvos de toque: um anel em cada uma, e a 8 desenhada na
+## cantada.
+func _draw_calls() -> void:
+	if not enabled or _playing or not Rules.needs_call(state):
+		return
+	var radius := Rules.POCKET_RADIUS * _scale
+	for index in Rules.POCKETS.size():
+		var at := _hole_screen(index)
+		if index == _called:
+			draw_arc(at, radius + 3.0 * _k, 0.0, TAU, 40, AppTheme.ACCENT, 9.0 * _k, true)
+			PoolBall.draw_number(self, at, radius * 0.52, Rules.EIGHT)
+		else:
+			draw_arc(at, radius + 5.0 * _k, 0.0, TAU, 40, Color(AppTheme.ACCENT, 0.5), 5.0 * _k, true)
+
+
+## Quem pode ser tocado: as bolas com que se pode tacar no mata-mata, com a
+## escolhida mais forte, e a branca que está na mão.
+func _draw_rings() -> void:
 	if not enabled or _playing:
 		return
-	var shooter := _shooter_ball()
-	if shooter < 0 or not _ball_live(shooter):
-		return
 	var radius := Rules.BALL_RADIUS * _scale
-	draw_arc(
-		_to_screen(_ball_spot(shooter)), radius * 1.55, 0.0, TAU, 32,
-		Color(AppTheme.ACCENT, 0.9), maxf(2.0, radius * 0.16), true
-	)
-
-
-## Os dois cartões do protótipo atrás dos controles: "FORÇA" em volta da barra e
-## "EFEITO" em volta da bolinha, com o efeito escolhido escrito embaixo.
-func _draw_panels() -> void:
-	var font := AppTheme.font(800)
-	var bar := _bar_rect()
-	var power := Rect2(bar.position - Vector2(11.0, 24.0), bar.size + Vector2(22.0, 32.0))
-	draw_style_box(AppTheme.box(AppTheme.SURFACE, 18), power)
-	_caption("FORÇA", Vector2(power.get_center().x, power.position.y + 15.0), font)
-
-	var icon := _spin_icon_center()
-	var spin := Rect2(
-		Vector2(icon.x - 40.0, icon.y - SPIN_ICON - 24.0), Vector2(80.0, SPIN_ICON * 2.0 + 64.0)
-	)
-	draw_style_box(AppTheme.box(AppTheme.SURFACE, 18), spin)
-	_caption("EFEITO", Vector2(icon.x, spin.position.y + 15.0), font)
-	var words := spin_name().split(" ")
-	for line in words.size():
-		var word: String = words[line]
-		var wide := font.get_string_size(word, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
-		draw_string(
-			font, Vector2(icon.x - wide * 0.5, icon.y + SPIN_ICON + 20.0 + line * 13.0), word,
-			HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppTheme.TEXT
-		)
-
-
-func _caption(text: String, at: Vector2, font: Font) -> void:
-	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10).x
-	draw_string(font, at - Vector2(wide * 0.5, 0.0), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, AppTheme.TEXT_DIM)
-
-
-## O efeito escolhido em palavras, pelo eixo que domina.
-func spin_name() -> String:
-	if _spin.length() < 0.2:
-		return "Sem efeito"
-	if absf(_spin.y) >= absf(_spin.x):
-		return "Seguida" if _spin.y > 0.0 else "Puxada"
-	return "Lateral direita" if _spin.x > 0.0 else "Lateral esquerda"
-
-
-## Uma bola clara, com a base lilás, e o ponto coral de onde o taco vai bater.
-func _draw_cue_face(center: Vector2, radius: float, crosshair: bool) -> void:
-	draw_circle(center + Vector2(0.0, radius * 0.1), radius, AppTheme.TEXT_DIM)
-	draw_circle(center, radius, AppTheme.PAPER)
-	if crosshair:
-		var ink := Color(0, 0, 0, 0.18)
-		draw_line(center - Vector2(radius, 0.0), center + Vector2(radius, 0.0), ink, 1.5, true)
-		draw_line(center - Vector2(0.0, radius), center + Vector2(0.0, radius), ink, 1.5, true)
-		draw_arc(center, radius * 0.5, 0.0, TAU, 40, ink, 1.5, true)
-	# Altura para cima na bola é para cima na tela.
-	var dot := center + Vector2(_spin.x, -_spin.y) * radius
-	draw_circle(dot, maxf(3.0, radius * 0.18), AppTheme.DANGER)
-
-
-## A bolinha ao lado da mesa: mostra o efeito escolhido e abre o seletor.
-func _draw_spin_icon() -> void:
-	_draw_cue_face(_spin_icon_center(), SPIN_ICON, false)
-
-
-## A bola grande do seletor, por cima da mesa escurecida: tocar ou arrastar
-## nela escolhe o ponto, tocar fora fecha.
-func _draw_spin_picker() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Color(0, 0, 0, 0.45))
-	var center := _spin_center()
-	var radius := _spin_radius()
-	_draw_cue_face(center, radius, true)
-	var font := AppTheme.font(400)
-	var text := "Toque onde o taco bate"
-	var body := AppTheme.SIZE_BODY_S
-	var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, body).x
-	draw_string(
-		font, center + Vector2(-wide * 0.5, radius + body + 10.0), text,
-		HORIZONTAL_ALIGNMENT_LEFT, -1, body, AppTheme.TEXT
-	)
-
-
-## A barra de força, como no 8 Ball Pool: um trilho em pé ao lado da mesa, e o
-## que já foi puxado aceso de cima para baixo, do verde ao vermelho. Parada, ela
-## mostra só o trilho e uma seta para baixo dizendo para onde puxar.
-func _draw_power_bar() -> void:
-	var bar := _bar_rect()
-	var round_box := StyleBoxFlat.new()
-	round_box.bg_color = AppTheme.BACKGROUND
-	round_box.set_corner_radius_all(int(BAR_WIDTH * 0.5))
-	draw_style_box(round_box, bar)
-	if _power > 0.0:
-		var fill := Rect2(bar.position, Vector2(bar.size.x, bar.size.y * _power)).grow(-4.0)
-		# Limão, como no protótipo; perto do máximo esquenta para o coral.
-		var heat := AppTheme.ACCENT.lerp(AppTheme.DANGER, clampf((_power - 0.75) * 4.0, 0.0, 1.0))
-		var lit := StyleBoxFlat.new()
-		lit.bg_color = heat
-		lit.set_corner_radius_all(int(BAR_WIDTH * 0.5) - 4)
-		draw_style_box(lit, fill)
+	if _placing():
+		var at := _to_screen(_hand_spot)
+		for step in 12:
+			var from := TAU * step / 12.0
+			draw_arc(at, radius * 1.9, from, from + TAU / 24.0, 6, AppTheme.ACCENT, 3.0 * _k, true)
+	if Rules.has_cue_ball(state):
 		return
-	var mid := bar.get_center()
-	var wing := BAR_WIDTH * 0.22
-	for offset: float in [-14.0, 6.0]:
-		var tip := mid + Vector2(0.0, offset + wing)
-		draw_polyline(
-			PackedVector2Array([tip + Vector2(-wing, -wing), tip, tip + Vector2(wing, -wing)]),
-			Color(AppTheme.TEXT, 0.6), 3.0, true
+	var shooter := _shooter_ball()
+	for ball in Rules.shootable(state):
+		var chosen := ball == shooter
+		draw_arc(
+			_to_screen(_ball_spot(ball)), radius * 1.45, 0.0, TAU, 32,
+			Color(AppTheme.ACCENT, 1.0 if chosen else 0.4), (5.0 if chosen else 3.0) * _k, true
 		)
 
 
-## A linha de mira, e ela para onde a bola vai parar.
-##
-## O traçado segue reto até a primeira bola no caminho e marca o ponto de contato.
-## Sem essa parada, a linha atravessaria a mesa inteira e prometeria uma trajetória
-## que não existe — o pior tipo de ajuda, a que mente.
+## A plaquinha de latão na madeira de cima, com o que fazer agora.
+func _draw_plate() -> void:
+	var text := hint
+	if enabled and _called >= 0:
+		text = "Agora derrube a 8 na caçapa cantada"
+	if text.is_empty():
+		return
+	var rail := FRAME - Rules.CUSHION_DEPTH
+	var body := clampf(_scale / _k * 0.036, 17.0, 21.0)
+	var points := maxi(8, int(roundf(body * _k)))
+	var wide := AppTheme.font(800).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, points).x
+	var tall := rail * _scale - 4.0 * _k
+	var center := _to_screen(Vector2(0.5, -FRAME + rail * 0.5))
+	center.x += sin(_shake * 25.0) * 8.0 * _shake * _k
+	var frame := Rect2(center - Vector2(wide * 0.5 + 18.0 * _k, tall * 0.5), Vector2(wide + 36.0 * _k, tall))
+	draw_style_box(AppTheme.box(Color("eec173") if enabled else Color("3f221a"), int(8.0 * _k)), frame)
+	_word(text, center, body, Color("33160a") if enabled else Color("f3e0c2"))
+
+
+## A roda da mira fina: os dentes andam com o dedo, como num botão de cofre.
+func _draw_wheel() -> void:
+	var center := _wheel.get_center()
+	_word("Mira fina", Vector2(center.x, _wheel.position.y - 16.0 * _k), 20.0, _ink(AppTheme.TEXT_DIM))
+	draw_style_box(AppTheme.box(_ink(Color(0.03, 0.016, 0.07, 0.62)), int(20.0 * _k)), _wheel)
+	var half := _wheel.size.y * 0.5 - 6.0 * _k
+	for tooth in 14:
+		var turn := (fposmod(_wheel_turn / 12.0 + tooth, 14.0) / 14.0 - 0.5) * PI
+		var facing := cos(turn)
+		var inset := (12.0 + (1.0 - facing) * 8.0) * _k
+		var thick := maxf(1.0, 4.0 * facing * _k)
+		draw_rect(
+			Rect2(_wheel.position.x + inset, center.y + sin(turn) * half - thick * 0.5, _wheel.size.x - inset * 2.0, thick),
+			_ink(Color(AppTheme.TEXT, 0.15 + 0.6 * facing))
+		)
+	var edge := Vector2(_wheel.position.x, center.y)
+	draw_colored_polygon(
+		PackedVector2Array([edge + Vector2(-8, -9) * _k, edge + Vector2(5, 0) * _k, edge + Vector2(-8, 9) * _k]),
+		_ink(AppTheme.ACCENT)
+	)
+
+
+## A bola branca do efeito: arrasta-se o ponto direto nela.
+func _draw_spin_ball() -> void:
+	_word("Efeito", _spin_center - Vector2(0.0, _spin_radius + 16.0 * _k), 20.0, _ink(AppTheme.TEXT_DIM))
+	_draw_cue_face(_spin_center, _spin_radius, 9.0 * _k)
+	var ink := _ink(Color(0.08, 0.05, 0.16, 0.2))
+	draw_line(_spin_center - Vector2(_spin_radius, 0), _spin_center + Vector2(_spin_radius, 0), ink, 2.0 * _k)
+	draw_line(_spin_center - Vector2(0, _spin_radius), _spin_center + Vector2(0, _spin_radius), ink, 2.0 * _k)
+
+
+## A branca vista de quem taca, com o ponto de onde o taco vai bater.
+func _draw_cue_face(center: Vector2, radius: float, dot: float) -> void:
+	draw_circle(center, radius, _ink(Color("cfc6cf")), true, -1.0, true)
+	draw_circle(center - Vector2(radius, radius) * 0.05, radius * 0.92, _ink(PoolBall.IVORY), true, -1.0, true)
+	draw_circle(center + Vector2(_spin.x, -_spin.y) * radius * 0.8, dot, _ink(AppTheme.DANGER), true, -1.0, true)
+
+
+## A faixa do taco: a branca em cima, o taco embaixo, e as marcas de quanto a
+## puxada deixa de força.
+func _draw_strip() -> void:
+	var center := _strip.get_center().x
+	var lines: Array = ["Puxe e", "empurre"]
+	if _stroke != null:
+		lines = ["Empurre!" if _stroke.armed() else "Puxe"]
+	elif _last_power >= 0.0:
+		lines = ["Força %d%%" % roundi(_last_power * 100.0)]
+	for line in lines.size():
+		_word(
+			lines[line], Vector2(center, _strip.position.y - (16.0 + (lines.size() - 1 - line) * 22.0) * _k), 20.0,
+			_ink(AppTheme.ACCENT if _stroke != null else AppTheme.TEXT_DIM)
+		)
+	var ready := enabled and _stroke == null
+	draw_style_box(
+		AppTheme.box(
+			_ink(Color(0.03, 0.016, 0.07, 0.7)), int(24.0 * _k), AppTheme.ACCENT, maxi(1, int(3.0 * _k)) if ready else 0
+		),
+		_strip
+	)
+	var pulled := _stroke.pull if _stroke != null else 0.0
+	var ball := Vector2(center, _strip.position.y + 38.0 * _k)
+	if pulled > 0.0:
+		draw_rect(
+			Rect2(_strip.position.x, ball.y + 34.0 * _k, _strip.size.x, pulled * _k), Color(AppTheme.ACCENT, 0.16)
+		)
+	for mark in range(1, 5):
+		var y := ball.y + (36.0 + CueStroke.REACH * mark / 4.0) * _k
+		var lit := pulled >= CueStroke.REACH * (mark / 4.0 - 0.02)
+		for x: float in [_strip.position.x + 6.0 * _k, _strip.end.x - 18.0 * _k]:
+			draw_rect(Rect2(x, y - 1.5 * _k, 12.0 * _k, 3.0 * _k), _ink(AppTheme.ACCENT if lit else Color(AppTheme.TEXT, 0.28)))
+	_draw_cue_face(ball, 26.0 * _k, 5.0 * _k)
+	# O taco em pé, cortado no fim da faixa: giz, virola e haste.
+	var top := ball.y + (31.0 + pulled) * _k
+	var bottom := _strip.end.y - 4.0 * _k
+	for part: Array in [[0.0, 5.0, Color("4b7fb5")], [5.0, 16.0, AppTheme.PAPER], [16.0, 400.0, Color("d9a662")]]:
+		var from := top + float(part[0]) * _k
+		var to := minf(bottom, top + float(part[1]) * _k)
+		if to <= from:
+			continue
+		var near := lerpf(5.5, 10.0, (from - top) / (290.0 * _k)) * _k
+		var far := lerpf(5.5, 10.0, (to - top) / (290.0 * _k)) * _k
+		draw_colored_polygon(
+			PackedVector2Array([
+				Vector2(center - near, from), Vector2(center + near, from), Vector2(center + far, to), Vector2(center - far, to),
+			]),
+			_ink(part[2])
+		)
+
+
+## A linha de mira, e ela para onde a bola vai parar: na primeira bola do caminho,
+## com a bola fantasma no ponto de contato, ou na tabela. Sem essa parada, ela
+## prometeria uma trajetória que não existe — o pior tipo de ajuda, a que mente.
 func _draw_aim() -> void:
 	if not _cue_showing():
 		return
-	var direction := _aim
-	var cue_spot := _ball_spot(_shooter_ball())
-
-	# Até a tabela, e nunca além dela: uma linha que sai do pano promete uma
-	# trajetória fora da mesa, e o pior tipo de ajuda é a que mente.
-	var impact := _impact(direction)
-	var reach: float = _cushion_reach(direction)
+	var cue := _ball_spot(_shooter_ball())
+	var impact := _impact(_aim)
 	var hit: int = impact["ball"]
-	if hit >= 0:
-		reach = minf(reach, float(impact["stop"]))
-
-	var ghost_spot := cue_spot + direction * reach
-	draw_line(
-		_to_screen(cue_spot), _to_screen(ghost_spot),
-		Color(AppTheme.ACCENT, 0.55), maxf(2.0, _scale * 0.006)
-	)
+	var reach := _cushion_reach(_aim)
+	if hit >= 0 and float(impact["stop"]) <= reach:
+		reach = impact["stop"]
+	else:
+		hit = -1
+	var ghost := cue + _aim * reach
+	var edge := _aim * Rules.BALL_RADIUS
+	_line(cue + edge, ghost - (edge if hit >= 0 else Vector2.ZERO), Color(1, 1, 1, 0.85), 3.0)
 	if hit < 0:
-		# Sem bola no caminho, a linha morre na tabela e mais nada. Um círculo
-		# vazado ali marcaria um ponto de contato que não existe.
 		return
+	var at := _to_screen(ghost)
+	var radius := Rules.BALL_RADIUS * _scale
+	draw_arc(at, radius, 0.0, TAU, 32, Color(1, 1, 1, 0.9), 2.5 * _k, true)
 
-	# A bola fantasma: onde a branca **para**, e não onde a linha acaba. É a partir
-	# do centro dela que a linha dos centros sai, então desenhá-la é mostrar de
-	# onde veio a resposta do traço seguinte.
-	draw_arc(
-		_to_screen(ghost_spot), Rules.BALL_RADIUS * _scale, 0.0, TAU, 24,
-		Color(AppTheme.ACCENT, 0.75), maxf(1.5, _scale * 0.004), true
-	)
-	_draw_object_line(hit, ghost_spot)
+	# A bola parada sai pela **linha dos centros** no instante do contato, e a que
+	# bateu, pelo que sobrou: a tangente e um resto da batida. É só o que dá para
+	# prometer sem mentir, e por isso as duas linhas são curtas.
+	var target := _ball_spot(hit)
+	var normal := (target - ghost).normalized()
+	var cosine := normal.dot(_aim)
+	var legal := hit in Rules.legal_targets(state, Rules.turn_of(state))
+	# A cor da bola diz **qual** vai; a escura clareia, senão some no pano.
+	var tint := Rules.color_of_ball(state, hit)
+	if tint.get_luminance() < 0.2:
+		tint = tint.lerp(AppTheme.TEXT, 0.75)
+	if not legal:
+		tint = AppTheme.DANGER
+	var span := minf(OBJECT_HINT * cosine, _cushion_reach_from(target, normal))
+	if span > 0.03:
+		var from := target + normal * Rules.BALL_RADIUS
+		_line(from, from + normal * span, Color(1, 1, 1, 0.92), 8.0)
+		_line(from, from + normal * span, tint, 4.5)
+	if not legal:
+		var arm := radius * 0.44
+		for way: Vector2 in [Vector2(arm, arm), Vector2(arm, -arm)]:
+			draw_line(at - way, at + way, AppTheme.DANGER, 5.0 * _k, true)
+	var after := (_aim - normal * cosine * Rules.BALL_KEEP).normalized()
+	var trail := minf(CUE_HINT * sqrt(maxf(0.0, 1.0 - cosine * cosine)), _cushion_reach_from(ghost, after))
+	if trail > 0.025:
+		_line(ghost + after * Rules.BALL_RADIUS, ghost + after * (Rules.BALL_RADIUS + trail), Color(1, 1, 1, 0.9), 4.0)
 
 
-## Para onde a **bola atingida** sai, e por que a linha é exatamente essa.
-##
-## Numa batida entre duas esferas de mesma massa, a bola parada sai pela **linha
-## dos centros** no instante do contato — não pela direção da tacada. É a regra
-## de bolso que todo jogador usa e a única coisa da mesa que dá para prometer sem
-## mentir: a partir dali, a primeira tabela já depende de quanto sobrou de
-## velocidade.
-##
-## Por isso a linha é curta e é da **cor da bola**. Curta porque é uma direção e
-## não uma trajetória; da cor da bola porque no mata-mata a pergunta não é só
-## "para onde", é "qual" — e uma segunda linha em latão diria que ela é a mesma
-## coisa que a mira, que é justamente o que ela não é.
-func _draw_object_line(ball: int, contact: Vector2) -> void:
-	var target := _ball_spot(ball)
-	var away := target - contact
-	if away.length() < 0.0001:
-		return
-	away = away.normalized()
-	var span := minf(OBJECT_HINT, _cushion_reach_from(target, away))
-	# A cor da bola, clareada quando ela é escura demais para riscar o pano.
-	#
-	# A preta do 7 é quase a cor do fundo do app, e uma seta preta sobre verde
-	# escuro é uma seta que não existe. Clarear em vez de trocar por uma cor fixa
-	# mantém a resposta que a linha dá — **qual** bola vai —, que é metade do que
-	# ela serve para dizer.
-	var tint := Rules.color_of_ball(state, ball)
-	if tint.get_luminance() < 0.32:
-		tint = tint.lerp(AppTheme.TEXT, 0.6)
-	var head := target + away * Rules.BALL_RADIUS
-	var tail := target + away * (Rules.BALL_RADIUS + span)
-	draw_line(_to_screen(head), _to_screen(tail), Color(tint, 0.85), maxf(2.0, _scale * 0.007))
-
-	# A seta é o que separa "esta bola" de "para lá": sem ponta, a linha lida de
-	# relance é o traço da mira continuando por trás da bola.
-	var wing := Vector2(away.y, -away.x) * 0.015
-	var base := tail - away * 0.028
-	draw_colored_polygon(
-		PackedVector2Array([
-			_to_screen(tail), _to_screen(base + wing), _to_screen(base - wing)
-		]),
-		Color(tint, 0.9)
-	)
+## Uma linha entre dois pontos da mesa, com a grossura na régua dos controles.
+func _line(from: Vector2, to: Vector2, tint: Color, thick: float) -> void:
+	draw_line(_to_screen(from), _to_screen(to), tint, maxf(1.5, thick * _k), true)
 
 
 ## Distância da branca até a tabela, na direção mirada. Em unidades de mesa.

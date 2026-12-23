@@ -31,8 +31,10 @@ func _initialize() -> void:
 	_test_deterministic()
 	_test_regression()
 	_test_pocket()
+	_test_contact()
+	_test_jaws()
 	_test_knockout()
-	_test_brazilian()
+	_test_eight_ball()
 	_test_replay()
 	_test_spin()
 	_test_trophies()
@@ -66,18 +68,30 @@ func _test_rack() -> void:
 		"nunca com uma do adversário"
 	)
 
-	var brazilian := _rules(PoolRules.Format.BRAZILIAN).initial_state()
-	_equals(PoolRules.ball_count(brazilian), 8, "a brasileira tem branca e sete")
-	_check(PoolRules.has_cue_ball(brazilian), "com tacadeira")
-	_equals(PoolRules.shootable(brazilian), PackedInt32Array([0]), "e só ela taca")
-	_equals(
-		PoolRules.kind_of_ball(brazilian, PoolRules.target_ball(brazilian)), 1,
-		"a bola da vez começa sendo a vermelha"
+	var eight := _rules(PoolRules.Format.EIGHT_BALL).initial_state()
+	_equals(PoolRules.ball_count(eight), 16, "a Bola 8 tem branca e quinze")
+	_check(PoolRules.has_cue_ball(eight), "com tacadeira")
+	_equals(PoolRules.shootable(eight), PackedInt32Array([0]), "e só ela taca")
+	var numbers := PackedInt32Array()
+	for ball in 16:
+		numbers.append(PoolRules.kind_of_ball(eight, ball))
+	_equals(numbers, PackedInt32Array(range(16)), "o índice de cada bola é o número dela")
+	_equals(PoolRules.position_of(eight, 1), PoolRules.FOOT_SPOT, "a 1 na ponta, na marca do pé")
+	var middle := PoolRules.FOOT_SPOT + Vector2(PoolRules.BALL_RADIUS * 2.02 * 0.866 * 2.0, 0.0)
+	_check(PoolRules.position_of(eight, 8).distance_to(middle) < 0.000001, "a 8 no meio do triângulo")
+	var back := [PoolRules.position_of(eight, 6), PoolRules.position_of(eight, 15)]
+	_check(
+		absf(back[0].x - back[1].x) < 0.000001 and absf(back[0].y - back[1].y) > 0.2,
+		"uma lisa e uma listrada nos cantos de trás"
 	)
+	_check(PoolRules.ball_in_hand(eight), "a quebra começa com a branca na mão")
+	_check(not PoolRules.can_place(eight, Vector2(PoolRules.HEAD_STRING + 0.1, 0.5)), "mas só atrás da linha")
+	_check(PoolRules.can_place(eight, Vector2(PoolRules.HEAD_STRING - 0.1, 0.3)), "atrás dela, sim")
+	_equals(PoolRules.seat_group(eight, 0), -1, "e a mesa nasce aberta")
 
 	# Nenhuma bola nasce em cima de outra nem dentro de uma caçapa: as duas coisas
 	# explodem no primeiro passo da simulação.
-	for wanted in [knockout, brazilian]:
+	for wanted in [knockout, eight]:
 		var bad := ""
 		for a in PoolRules.ball_count(wanted):
 			for b in range(a + 1, PoolRules.ball_count(wanted)):
@@ -167,22 +181,22 @@ func _test_deterministic() -> void:
 	_check(differs, "e uma mira diferente dá uma mesa diferente")
 
 
-## A física de antes do efeito, gravada bit a bit. Uma tacada sem efeito tem de
-## dar exatamente a mesma mesa de sempre: é o que garante que o efeito entrou sem
-## mexer em nenhuma partida que não o usa.
+## A física gravada bit a bit: doze tacadas sem efeito dão sempre a mesma mesa.
+## É o que pega uma mudança na simulação que ninguém pediu — e duas versões com
+## física diferente não jogam juntas em rede.
 ##
 ## O resumo é o SHA-256 das posições e de quem está vivo depois de cada tacada.
 ## Se ele mudar de propósito (a física mudou), regrave rodando a suíte e copiando
 ## o valor impresso no FAIL.
-## Regravado quando `MAX_SPEED` foi de 6 para 8: a mesma força vira outra
-## velocidade, e a simulação em si não mudou.
-const REGRESSION_KNOCKOUT := "26c96a25c3121b68c70486a6e5339fdc8c2ba1be661806f6755fa5e971ad01a0"
-const REGRESSION_BRAZILIAN := "565e3ac8afad2a7d388435c89919a8d63dd56688402bfcbf58e57e49121ff1a1"
+## Regravado quando `MAX_SPEED` foi de 6 para 8, e na sinuca v2 (contato no
+## instante certo, rolagem natural e quinas nas bocas), e na bola maior (raio 0,031).
+const REGRESSION_KNOCKOUT := "2a7713dafb5f481e0039ad57d8f7231d3034526a052d736fa881c69151b0c248"
+const REGRESSION_EIGHT := "ab4c8cebe8e2c00d0d8662ae42bffd89faa51c00f2bf099a0f306701f1fc1c74"
 
 
 func _test_regression() -> void:
-	print("tacada sem efeito dá a mesa de antes")
-	for format: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.BRAZILIAN]:
+	print("a física é a gravada")
+	for format: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.EIGHT_BALL]:
 		var rules := _rules(format)
 		var state := rules.initial_state()
 		var trail := PackedByteArray()
@@ -200,7 +214,7 @@ func _test_regression() -> void:
 			trail.append_array(PackedFloat64Array(state.meta[PoolRules.POS]).to_byte_array())
 			trail.append_array(PackedByteArray(state.meta[PoolRules.LIVE]))
 		var digest := trail.hex_encode().sha256_text()
-		var wanted := REGRESSION_KNOCKOUT if format == PoolRules.Format.KNOCKOUT else REGRESSION_BRAZILIAN
+		var wanted := REGRESSION_KNOCKOUT if format == PoolRules.Format.KNOCKOUT else REGRESSION_EIGHT
 		_equals(digest, wanted, "formato %d igual ao gravado" % format)
 
 func _test_pocket() -> void:
@@ -208,7 +222,7 @@ func _test_pocket() -> void:
 	var rules := _rules(PoolRules.Format.KNOCKOUT)
 	# A bola do adversário alinhada com a caçapa do meio de cima, e uma nossa em
 	# coluna com ela. Mesa armada à mão: uma tacada de saída não garante nada.
-	var state := _rig(rules, [Vector2(1.0, 0.70), Vector2(1.0, 0.25)], [0, 1])
+	var state := _rig(rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25)], [0, 1])
 	rules.apply_move(state, PoolRules.shot(0, Vector2.UP, 0.6))
 	_check(not PoolRules.is_live(state, 1), "a bola alinhada com a boca entra")
 	_equals(PoolRules.winner_of(state), 0, "e limpar o grupo do outro ganha a partida")
@@ -218,6 +232,171 @@ func _test_pocket() -> void:
 	var whiff := _rig(rules, [Vector2(1.0, 0.5), Vector2(0.2, 0.9)], [0, 1])
 	rules.apply_move(whiff, PoolRules.shot(0, Vector2.RIGHT, 0.35))
 	_equals(PoolRules.turn_of(whiff), 1, "tacada que não acerta ninguém passa a vez")
+
+
+## A mira e a física concordam no corte, em qualquer força.
+##
+## A bola fantasma promete que a bola atingida sai pela linha dos centros no
+## instante do contato. Isso só é verdade se a simulação encontra **esse**
+## instante: detectar a batida com as bolas já encavaladas tira a normal do lugar
+## errado, e o erro cresce com a velocidade (na força cheia a bola anda 0,033 por
+## passo, mais da metade do diâmetro).
+func _test_contact() -> void:
+	print("o corte vai para onde a mira mostra")
+	var rules := _rules(PoolRules.Format.EIGHT_BALL)
+	var worst := 0.0
+	var worst_case := ""
+	for degrees: float in [0.0, 15.0, 30.0, 45.0, 60.0, 70.0]:
+		var cut := deg_to_rad(degrees)
+		var lateral := PoolRules.BALL_RADIUS * 2.0 * sin(cut)
+		for speed: float in [1.5, 4.5, PoolRules.MAX_SPEED]:
+			var state := _rig(rules, [Vector2(0.4, 0.5), Vector2(1.0, 0.5 + lateral)], [0, 1])
+			var spots: Array[PackedFloat64Array] = []
+			var live: Array[PackedByteArray] = []
+			PoolRules.simulate(state, 0, Vector2(speed, 0.0), Vector2.ZERO, 1, spots, live)
+			var start := -1
+			for frame in spots.size():
+				if absf(spots[frame][2] - 1.0) > 0.000001 or absf(spots[frame][3] - 0.5 - lateral) > 0.000001:
+					start = frame
+					break
+			if start < 0 or start + 12 >= spots.size():
+				worst = 180.0
+				worst_case = "%.0f° a %.1f: a bola não andou" % [degrees, speed]
+				continue
+			var a := Vector2(spots[start + 2][2], spots[start + 2][3])
+			var b := Vector2(spots[start + 12][2], spots[start + 12][3])
+			var error := rad_to_deg(absf((b - a).angle() - cut))
+			if error > worst:
+				worst = error
+				worst_case = "%.0f° a %.1f" % [degrees, speed]
+	_check(worst < 1.0, "erro máximo de %.2f° (pior: %s)" % [worst, worst_case])
+
+	# A branca sai pela tangente, a 90° da linha dos centros, como a linha curta da
+	# mira promete. De perto (sem rolagem ainda), em corte de 20° a 60°.
+	var worst_cue := 0.0
+	for degrees: float in [20.0, 40.0, 60.0]:
+		var cut := deg_to_rad(degrees)
+		var lateral := PoolRules.BALL_RADIUS * 2.0 * sin(cut)
+		var near := 1.0 - PoolRules.BALL_RADIUS * 2.0 * cos(cut) - 0.02
+		var state := _rig(rules, [Vector2(near, 0.5), Vector2(1.0, 0.5 + lateral)], [0, 1])
+		var spots: Array[PackedFloat64Array] = []
+		var live: Array[PackedByteArray] = []
+		PoolRules.simulate(state, 0, Vector2(3.0, 0.0), Vector2.ZERO, 1, spots, live)
+		var start := -1
+		for frame in spots.size():
+			if absf(spots[frame][2] - 1.0) > 0.000001:
+				start = frame
+				break
+		if start < 0:
+			worst_cue = 180.0
+			continue
+		var a := Vector2(spots[start + 1][0], spots[start + 1][1])
+		var b := Vector2(spots[start + 6][0], spots[start + 6][1])
+		# A tangente mais o pouco que a batida guarda ao longo da linha dos centros,
+		# a mesma conta da linha curta da mira.
+		var normal := Vector2(cos(cut), sin(cut))
+		var side := Vector2(1.0, 0.0) - normal * cos(cut)
+		var expected := (side + normal * cos(cut) * (1.0 - PoolRules.BALL_KEEP)).angle()
+		worst_cue = maxf(worst_cue, rad_to_deg(absf((b - a).angle() - expected)))
+	_check(worst_cue < 2.0, "a branca sai pela tangente (erro máximo %.2f°)" % worst_cue)
+
+
+## A boca da caçapa tem a borracha chanfrada dos dois lados, como a mesa
+## desenhada (`art/pool/build_pool.py`). A bola que erra a boca bate na quina e
+## volta para o pano; ela não entra na madeira.
+func _test_jaws() -> void:
+	print("boca da caçapa")
+	# Mata-mata: sem branca, a bola que cai não volta para a marca.
+	var rules := _rules(PoolRules.Format.KNOCKOUT)
+
+	# Descendo reto, um pouco à esquerda da quina da borracha de cima perto do
+	# canto: fora do círculo de captura, e sem borracha nenhuma hoje no caminho.
+	var knuckle := _rig(rules, [Vector2(PoolRules.POCKET_RADIUS + PoolRules.BALL_RADIUS * 0.63, 0.4), Vector2(1.5, 0.8)], [0, 1])
+	var spots: Array[PackedFloat64Array] = []
+	var live: Array[PackedByteArray] = []
+	PoolRules.simulate(knuckle, 0, Vector2(0.0, -2.0), Vector2.ZERO, 1, spots, live)
+	var lowest := 1.0
+	for frame in spots:
+		lowest = minf(lowest, frame[1])
+	_check(PoolRules.is_live(knuckle, 0), "a bola que bate na quina não cai")
+	_check(lowest > 0.0, "e o centro dela não passa da linha da borracha (menor y %.3f)" % lowest)
+
+	# Pelo meio do corredor do canto: entra.
+	var straight := _rig(rules, [Vector2(0.4, 0.4), Vector2(1.5, 0.8)], [0, 1])
+	PoolRules.simulate(straight, 0, Vector2(-2.0, -2.0))
+	_check(not PoolRules.is_live(straight, 0), "pelo meio do corredor ela entra")
+
+	# Muitas tacadas fortes em todas as direções: bola viva nunca fica na madeira.
+	# Ela pode ficar pendurada na boca, e só ali. Um passo encostando na borracha
+	# é permitido: uma batida entre bolas pode empurrar uma delas contra a tabela,
+	# e a tabela a põe de volta no passo seguinte.
+	var spread := _rules(PoolRules.Format.KNOCKOUT)
+	var outside := ""
+	for turn in 40:
+		var table := spread.initial_state()
+		var direction := Vector2(float(turn % 9) - 4.0 + 0.3, float(turn % 7) - 3.0 + 0.2)
+		var trail: Array[PackedFloat64Array] = []
+		var alive: Array[PackedByteArray] = []
+		PoolRules.simulate(table, turn % 10, direction.normalized() * PoolRules.MAX_SPEED, Vector2.ZERO, 1, trail, alive)
+		var streak := PackedInt32Array()
+		streak.resize(PoolRules.ball_count(table))
+		for frame in trail.size():
+			for ball in PoolRules.ball_count(table):
+				var spot := Vector2(trail[frame][ball * 2], trail[frame][ball * 2 + 1])
+				if alive[frame][ball] == 0 or _on_cloth_or_mouth(spot):
+					streak[ball] = 0
+					continue
+				streak[ball] += 1
+				if streak[ball] > 1:
+					outside = "tacada %d, bola %d em %s" % [turn, ball, spot]
+	_check(outside.is_empty(), "nenhuma bola viva na madeira (%s)" % ["ok" if outside.is_empty() else outside])
+
+	# Os eventos da fita, que a tela transforma em som: a batida reta que manda a
+	# outra na caçapa do meio dá uma batida entre bolas e uma caçapa; a bola que
+	# volta da tabela dá uma tabela.
+	var kinds := func(spots_at: Array, shot_from: int, velocity: Vector2) -> Array:
+		var table := _rig(rules, spots_at, [0, 1])
+		var events := PackedFloat64Array()
+		var frames: Array[PackedFloat64Array] = []
+		var alive: Array[PackedByteArray] = []
+		PoolRules.simulate(table, shot_from, velocity, Vector2.ZERO, 0, frames, alive, events)
+		var seen := []
+		for at in range(0, events.size(), PoolRules.EVENT_SIZE):
+			seen.append(int(events[at + 1]))
+		return seen
+	var pot: Array = kinds.call([Vector2(1.0, 0.33), Vector2(1.0, 0.25)], 0, Vector2(0.0, -4.0))
+	_check(pot.has(PoolRules.EVENT_BALL) and pot.has(PoolRules.EVENT_POCKET), "batida e caçapa viram eventos (%s)" % [pot])
+	var rail: Array = kinds.call([Vector2(1.6, 0.5), Vector2(0.3, 0.9)], 0, Vector2(2.0, 0.0))
+	_check(rail == [PoolRules.EVENT_CUSHION], "a tabela vira um evento só (%s)" % [rail])
+
+
+## No pano, ou na boca sem encostar na borracha: a bola pode passar da linha da
+## tabela só entre as quinas, sem invadir nenhuma face delas.
+func _on_cloth_or_mouth(spot: Vector2) -> bool:
+	var r := PoolRules.BALL_RADIUS
+	var slack := 0.0005
+	if (
+		spot.x >= r - slack and spot.x <= PoolRules.TABLE_WIDTH - r + slack
+		and spot.y >= r - slack and spot.y <= PoolRules.TABLE_HEIGHT - r + slack
+	):
+		return true
+	for index in PoolRules.POCKETS.size():
+		var pocket: Vector2 = PoolRules.POCKETS[index]
+		if spot.distance_to(pocket) >= PoolRules.POCKET_RADIUS + r:
+			continue
+		var segments: PackedFloat64Array = PoolRules._JAWS[index]
+		for at in range(0, segments.size(), 6):
+			var a := Vector2(segments[at], segments[at + 1])
+			var e := Vector2(segments[at + 2], segments[at + 3]) - a
+			var c := spot - a
+			var t := c.dot(e) / e.length_squared()
+			if t > 0.0 and t < 1.0:
+				if c.dot(Vector2(segments[at + 4], segments[at + 5])) < r - slack:
+					return false
+			elif t <= 0.0 and c.length() < r - slack:
+				return false
+		return true
+	return false
 
 
 func _test_knockout() -> void:
@@ -243,7 +422,7 @@ func _test_knockout() -> void:
 
 	# Continua tacando quem matou uma do adversário.
 	var again := _rig(
-		rules, [Vector2(1.0, 0.70), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 1, 1]
+		rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 1, 1]
 	)
 	rules.apply_move(again, PoolRules.shot(0, Vector2.UP, 0.6))
 	_check(not PoolRules.is_live(again, 1), "a do adversário entrou")
@@ -251,42 +430,102 @@ func _test_knockout() -> void:
 	_equals(PoolRules.winner_of(again), -1, "com a partida ainda de pé")
 
 
-func _test_brazilian() -> void:
-	print("brasileira")
-	var rules := _rules(PoolRules.Format.BRAZILIAN)
+func _test_eight_ball() -> void:
+	print("bola 8")
+	var rules := _rules(PoolRules.Format.EIGHT_BALL)
+	var up_pocket := 1  # a caçapa do meio de cima, em (1,0; -0,012)
 
-	# Bater na bola errada é falta, e a falta entrega sete ao adversário.
-	var wrong := _rig(
-		rules, [Vector2(1.0, 0.5), Vector2(0.2, 0.5), Vector2(1.9, 0.5)], [0, 1, 2]
-	)
-	rules.apply_move(wrong, PoolRules.shot(0, Vector2.RIGHT, 0.6))
-	_equals(PoolRules.score_of(wrong, 1), PoolRules.FOUL_POINTS, "bater na errada dá sete ao outro")
-	_equals(PoolRules.turn_of(wrong), 1, "e passa a vez")
-	_check(PoolRules.ball_in_hand(wrong), "com a branca na mão do adversário")
+	# Mesa aberta: a primeira bola encaçapada sem falta decide o grupo.
+	var open := _rig(rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8), Vector2(1.6, 0.8)], [0, 3, 10, 8])
+	_check(PoolRules.legal_targets(open, 0).has(1) and PoolRules.legal_targets(open, 0).has(2), "mesa aberta: lisa ou listrada")
+	_check(not PoolRules.legal_targets(open, 0).has(3), "mas nunca a 8 primeiro")
+	rules.apply_move(open, PoolRules.shot(0, Vector2.UP, 0.6))
+	_equals(PoolRules.seat_group(open, 0), PoolRules.SOLIDS, "encaçapou a 3: fica com as lisas")
+	_equals(PoolRules.seat_group(open, 1), PoolRules.STRIPES, "e o outro com as listradas")
+	_equals(PoolRules.turn_of(open), 0, "e taca de novo")
+	_equals(PoolRules.trophies(open, 0), PackedInt32Array([1]), "a 3 vai para o placar dele")
 
-	# Encaçapar a bola da vez conta o valor dela e devolve a tacada.
-	var clean := _rig(rules, [Vector2(1.0, 0.70), Vector2(1.0, 0.25)], [0, 3])
-	rules.apply_move(clean, PoolRules.shot(0, Vector2.UP, 0.6))
-	_equals(PoolRules.score_of(clean, 0), 3, "a bola da vez vale o número dela")
-	_equals(PoolRules.turn_of(clean), 0, "e quem a encaçapou taca de novo")
-	_equals(PoolRules.winner_of(clean), 0, "mesa limpa, vence quem tem mais ponto")
-	_equals(PoolRules.trophies(clean, 0), PackedInt32Array([1]), "e a bola vai para o placar de quem encaçapou")
-	_equals(PoolRules.trophies(clean, 1), PackedInt32Array(), "e não para o do outro")
-	_equals(PoolRules.trophies(wrong, 1), PackedInt32Array(), "falta não dá bola a ninguém")
+	# Primeiro toque numa bola do outro grupo: falta, branca na mão em qualquer lugar.
+	var wrong := _rig(rules, [Vector2(1.0, 0.5), Vector2(1.4, 0.5), Vector2(0.3, 0.8), Vector2(1.6, 0.2)], [0, 10, 2, 8], [PoolRules.SOLIDS, PoolRules.STRIPES])
+	rules.apply_move(wrong, PoolRules.shot(0, Vector2.RIGHT, 0.5))
+	_equals(PoolRules.turn_of(wrong), 1, "bater primeiro na do outro passa a vez")
+	_equals(int(wrong.meta[PoolRules.HAND]), PoolRules.HAND_ANYWHERE, "com a branca na mão")
+	_check(PoolRules.can_place(wrong, Vector2(1.8, 0.9)), "em qualquer lugar da mesa")
 
-	# A branca sempre volta: ela é o taco, não um alvo.
-	var suicide := _rig(rules, [Vector2(1.0, 0.25), Vector2(0.3, 0.80)], [0, 1])
-	rules.apply_move(suicide, PoolRules.shot(0, Vector2.UP, 0.6))
-	_check(PoolRules.is_live(suicide, 0), "a branca volta para a mesa")
-	_equals(PoolRules.turn_of(suicide), 1, "a vez passa")
-	_check(PoolRules.ball_in_hand(suicide), "e o adversário fica com ela na mão")
+	# A 8 primeiro com a mesa aberta é falta.
+	var early_touch := _rig(rules, [Vector2(1.0, 0.5), Vector2(1.4, 0.5), Vector2(0.3, 0.8)], [0, 8, 2])
+	rules.apply_move(early_touch, PoolRules.shot(0, Vector2.RIGHT, 0.4))
+	_equals(PoolRules.turn_of(early_touch), 1, "bater primeiro na 8 com a mesa aberta é falta")
+	_check(PoolRules.ball_in_hand(early_touch), "e dá a branca na mão")
+
+	# Não bater em nada é falta.
+	var whiff := _rig(rules, [Vector2(1.0, 0.5), Vector2(0.2, 0.9), Vector2(1.8, 0.1)], [0, 2, 8])
+	rules.apply_move(whiff, PoolRules.shot(0, Vector2.DOWN, 0.3))
+	_check(PoolRules.ball_in_hand(whiff) and PoolRules.turn_of(whiff) == 1, "não bater em nada é falta")
+
+	# A branca na caçapa é falta, e ela volta para a mesa.
+	var scratch := _rig(rules, [Vector2(1.0, 0.25), Vector2(0.3, 0.8), Vector2(1.6, 0.8)], [0, 2, 8])
+	rules.apply_move(scratch, PoolRules.shot(0, Vector2.UP, 0.6))
+	_check(PoolRules.is_live(scratch, 0), "a branca volta para a mesa")
+	_check(PoolRules.ball_in_hand(scratch) and PoolRules.turn_of(scratch) == 1, "e a falta dá a mão ao outro")
+
+	# A 8 antes da hora perde.
+	var early := _rig(rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 8, 3], [PoolRules.SOLIDS, PoolRules.STRIPES])
+	rules.apply_move(early, PoolRules.shot(0, Vector2.UP, 0.6))
+	_equals(PoolRules.winner_of(early), 1, "a 8 antes de limpar o grupo perde")
+
+	# Na 8: só com a caçapa cantada; na cantada ganha, em outra perde.
+	var spots := [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)]
+	var kinds := [0, 8, 10]
+	var groups := [PoolRules.SOLIDS, PoolRules.STRIPES]
+	var called := _rig(rules, spots, kinds, groups)
+	_check(PoolRules.needs_call(called), "com as lisas limpas, a vez é da 8")
+	_equals(PoolRules.legal_targets(called, 0), PackedInt32Array([1]), "e só ela vale o primeiro toque")
+	_check(rules.validate(called, PoolRules.shot(0, Vector2.UP, 0.6).path) == null, "tacar a 8 sem cantar não vale")
+	rules.apply_move(called, PoolRules.shot(0, Vector2.UP, 0.6, Vector2.ZERO, up_pocket))
+	_equals(PoolRules.winner_of(called), 0, "a 8 na caçapa cantada ganha")
+	var elsewhere := _rig(rules, spots, kinds, groups)
+	rules.apply_move(elsewhere, PoolRules.shot(0, Vector2.UP, 0.6, Vector2.ZERO, 0))
+	_equals(PoolRules.winner_of(elsewhere), 1, "em outra caçapa perde")
+
+	# A 8 junto com uma falta perde, mesmo na cantada (a regra, sem depender de
+	# a física levar a branca junto).
+	var fouled := _rig(rules, spots, kinds, groups)
+	PoolRules._score_eight(fouled, 0, {"potted": PackedInt32Array([1]), "pockets": PackedInt32Array([up_pocket])}, true, true, false, up_pocket)
+	_equals(PoolRules.winner_of(fouled), 1, "a 8 com falta perde")
+
+	# A 8 na quebra volta para a mesa, perto da marca do pé.
+	var broken := rules.initial_state()
+	var live := PackedByteArray(broken.meta[PoolRules.LIVE])
+	live[8] = 0
+	broken.meta[PoolRules.LIVE] = live
+	PoolRules._score_eight(broken, 0, {"potted": PackedInt32Array([8]), "pockets": PackedInt32Array([2])}, false, false, true, -1)
+	_check(PoolRules.is_live(broken, 8), "a 8 na quebra volta")
+	_equals(PoolRules.winner_of(broken), -1, "e não decide nada")
+	_check(absf(PoolRules.position_of(broken, 8).y - PoolRules.FOOT_SPOT.y) < 0.000001, "na linha da marca do pé")
+
+	# A quebra de verdade: pôr a branca, quebrar, e a partida segue.
+	var table := rules.initial_state()
+	rules.apply_move(table, PoolRules.placement(Vector2(PoolRules.HEAD_STRING - 0.05, 0.5)))
+	_check(not PoolRules.ball_in_hand(table) and PoolRules.is_breaking(table), "posta a branca, é a quebra")
+	var start := Time.get_ticks_msec()
+	rules.apply_move(table, PoolRules.shot(0, Vector2.RIGHT, 1.0))
+	var took := Time.get_ticks_msec() - start
+	_check(not PoolRules.is_breaking(table) and PoolRules.winner_of(table) == -1, "a quebra sai e a partida segue")
+	_check(took < 500, "a quebra com 16 bolas simula em %d ms" % took)
+
+	# O bot joga a Bola 8 sem falta quando há tacada legal, e canta a caçapa na 8.
+	var bot := _rig(rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 8, 10], groups)
+	var move := rules.best_move(bot, rules.generate_moves(bot))
+	_check(move != null and rules.validate(bot, move.path) != null, "o bot na 8 manda um lance legal")
+	_equals(PoolRules.called_pocket_of(move), up_pocket, "cantando a caçapa em que a 8 cai")
 
 
 ## Repetir o histórico reconstrói a partida. É o que faz a reconexão da sinuca ser
 ## a mesma dos outros jogos — e ela só funciona porque o lance é a **causa**.
 func _test_replay() -> void:
 	print("replay do histórico")
-	for wanted: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.BRAZILIAN]:
+	for wanted: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.EIGHT_BALL]:
 		var rules := _rules(wanted)
 		var played := rules.initial_state()
 		for _each in 6:
@@ -320,23 +559,31 @@ func _test_replay() -> void:
 ## O efeito faz o que o nome diz, e continua determinístico.
 func _test_spin() -> void:
 	print("efeito")
-	var rules := _rules(PoolRules.Format.BRAZILIAN)
+	var rules := _rules(PoolRules.Format.EIGHT_BALL)
 
 	# Batida reta e cheia: a branca em (0,5; 0,5), a vermelha um palmo à frente.
 	# Sem efeito a branca para quase no ponto de contato; com draw ela volta, com
 	# follow ela segue.
-	var straight := func(spin: Vector2) -> float:
-		var state := _rig(rules, [Vector2(0.5, 0.5), Vector2(1.0, 0.5)], [0, 1])
+	var straight := func(spin: Vector2, start := 0.5) -> float:
+		var state := _rig(rules, [Vector2(start, 0.5), Vector2(1.0, 0.5)], [0, 1])
 		PoolRules.simulate(state, 0, Vector2(3.0, 0.0), spin)
 		return PoolRules.position_of(state, 0).x
 	var contact := 1.0 - PoolRules.BALL_RADIUS * 2.0
-	var stun: float = straight.call(Vector2.ZERO)
 	var draw: float = straight.call(Vector2(0.0, -1.0))
 	var follow: float = straight.call(Vector2(0.0, 1.0))
-	# "Quase": a batida guarda 4% (BALL_KEEP), e a branca ainda anda uns centímetros.
-	_check(absf(stun - contact) < 0.1, "sem efeito a branca para perto do contato (%.3f)" % stun)
+	var natural: float = straight.call(Vector2.ZERO)
 	_check(draw < contact - 0.15, "draw: a branca volta (%.3f)" % draw)
-	_check(follow > contact + 0.15, "follow: a branca segue (%.3f)" % follow)
+	_check(follow > natural + 0.1, "follow: a branca segue mais que a rolagem natural (%.3f)" % follow)
+
+	# A rolagem natural: tacada no meio, de longe, a branca já chega rolando e segue
+	# um pouco depois da batida cheia. De perto ela ainda está deslizando, e para
+	# quase seca (stun).
+	var far: float = straight.call(Vector2.ZERO, 0.15)
+	var near: float = straight.call(Vector2.ZERO, contact - 0.03)
+	_check(far > contact + 0.05, "de longe, sem efeito, a branca segue (%.3f)" % far)
+	# "Quase": a batida guarda 4% (BALL_KEEP), e a branca ainda anda uns centímetros.
+	_check(absf(near - contact) < 0.1, "de perto, sem efeito, ela quase para (%.3f)" % near)
+	_check(far > near, "e de longe ela segue mais que de perto")
 
 	# Inglês: a branca sozinha, de frente para a tabela da direita. Efeito à
 	# direita de quem taca para a direita é para baixo (y cresce para baixo); à
@@ -352,10 +599,12 @@ func _test_spin() -> void:
 	_check(absf((right - 0.5) - (0.5 - left)) < 0.000001, "e um é o espelho do outro")
 	_check(absf(english.call(0.0) - 0.5) < 0.000001, "sem inglês volta reto")
 
-	# O lance: seis casas, o de quatro ainda vale, e o ponto tem de cair na bola.
+	# O lance: sete casas, os de seis e de quatro ainda valem, e o ponto tem de cair na bola.
 	var table := rules.initial_state()
+	# A Bola 8 começa com a branca na mão: ela vai para a mesa antes de tacar.
+	rules.apply_move(table, PoolRules.placement(PoolRules._break_spot()))
 	var spun := PoolRules.shot(0, Vector2.RIGHT, 0.8, Vector2(0.3, -0.6))
-	_equals(spun.path.size(), PoolRules.PATH_SIZE, "a tacada tem seis casas")
+	_equals(spun.path.size(), PoolRules.PATH_SIZE, "a tacada tem sete casas")
 	_check(rules.validate(table, spun.path) != null, "e com efeito é legal")
 	_check(PoolRules.spin_of(spun).distance_to(Vector2(0.3, -0.6)) < 0.001, "e leva o ponto escolhido")
 	var legacy := spun.path.slice(0, PoolRules.LEGACY_PATH_SIZE)
@@ -369,7 +618,7 @@ func _test_spin() -> void:
 	_check(rules.validate(table, edge.path) != null, "e um ponto pedido fora volta para a borda")
 
 	# Determinismo e replay com efeito, nos dois formatos.
-	for wanted: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.BRAZILIAN]:
+	for wanted: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.EIGHT_BALL]:
 		var format_rules := _rules(wanted)
 		var played := format_rules.initial_state()
 		var twin := format_rules.initial_state()
@@ -420,7 +669,7 @@ func _test_bot() -> void:
 	print("bot")
 	var rules := _rules(PoolRules.Format.KNOCKOUT)
 	var state := _rig(
-		rules, [Vector2(1.0, 0.70), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 1, 1]
+		rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 1, 1]
 	)
 	var move := rules.best_move(state, rules.generate_moves(state))
 	_check(move != null, "o bot escolhe alguma tacada")
@@ -443,9 +692,9 @@ func _rules(wanted: int) -> PoolRules:
 	return rules
 
 
-## Uma mesa armada à mão: posições e espécies. Na brasileira o índice 0 é a
-## branca, no mata-mata ele é uma bola de jogador como qualquer outra.
-func _rig(rules: PoolRules, spots: Array, kinds: Array) -> MatchState:
+## Uma mesa armada à mão: posições e espécies. Na Bola 8 a espécie é o número e o
+## índice 0 é a branca; no mata-mata ele é uma bola de jogador como qualquer outra.
+func _rig(rules: PoolRules, spots: Array, kinds: Array, groups := [-1, -1]) -> MatchState:
 	var state := rules.initial_state()
 	var flat := PackedFloat64Array()
 	var live := PackedByteArray()
@@ -459,9 +708,11 @@ func _rig(rules: PoolRules, spots: Array, kinds: Array) -> MatchState:
 	state.meta[PoolRules.POS] = flat
 	state.meta[PoolRules.LIVE] = live
 	state.meta[PoolRules.KIND] = species
-	state.meta[PoolRules.SCORE] = PackedInt32Array([0, 0])
 	state.meta[PoolRules.TURN] = 0
 	state.meta[PoolRules.HAND] = 0
+	# Na Bola 8 a mesa armada já saiu da quebra; `groups` diz de quem é cada grupo.
+	state.meta[PoolRules.BREAK] = 0
+	state.meta[PoolRules.GROUPS] = PackedInt32Array(groups)
 	state.meta[PoolRules.WINNER] = -1
 	return state
 

@@ -410,9 +410,9 @@ func _probe_formats() -> void:
 	# Fica como estava para o resto da suíte: é uma preferência de disco.
 	Game.set_format(1, Game.UNO)
 
-	Game.set_format(PoolRules.Format.BRAZILIAN, Game.POOL)
-	_equals(Game.pool_format, PoolRules.Format.BRAZILIAN, "a sinuca guarda o dela")
-	_equals(Game.host_option(Game.POOL), PoolRules.Format.BRAZILIAN, "e ele viaja cru")
+	Game.set_format(PoolRules.Format.EIGHT_BALL, Game.POOL)
+	_equals(Game.pool_format, PoolRules.Format.EIGHT_BALL, "a sinuca guarda o dela")
+	_equals(Game.host_option(Game.POOL), PoolRules.Format.EIGHT_BALL, "e ele viaja cru")
 	Game.set_format(PoolRules.Format.KNOCKOUT, Game.POOL)
 
 
@@ -580,6 +580,10 @@ func _probe_game_page() -> void:
 	# Desligado no painel: o recado no lugar das escolhas, e nada para começar.
 	Prefs.set_games_off({})
 	Account.games_off = {"chess": "Volta hoje à noite."}
+	Game.test_build = true
+	_check(not Game.is_off(Game.CHESS), "o APK de teste abre o jogo desligado")
+	Game.test_build = false
+	_check(Game.is_off(Game.CHESS), "e o da loja não")
 	Account.games_changed.emit()
 	_check(not setup.start.visible, "fora do ar, não oferece começar")
 	_equals(setup._unavailable.text, "Volta hoje à noite.", "e mostra o recado")

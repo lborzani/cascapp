@@ -14,8 +14,9 @@ extends Ruleset
 ##   **nenhuma branca**. Quem joga escolhe uma das **próprias** bolas e taca com
 ##   ela; ganha quem primeiro deixar o adversário sem bola na mesa. Encaçapar uma
 ##   sua é um tiro no pé literal — ela sai do jogo e aproxima o outro da vitória;
-## - **Brasileira**, a regra nacional: a branca e sete coloridas de 1 a 7. Taca-se
-##   sempre com a branca, e a **bola da vez** é a de menor número ainda na mesa.
+## - **Bola 8**, a do 8 Ball Pool: a branca e quinze numeradas, lisas (1 a 7) e
+##   listradas (9 a 15). Taca-se sempre com a branca; cada um encaçapa o seu
+##   grupo e depois a 8, na caçapa cantada.
 ##
 ## A diferença atravessa o arquivo inteiro, e é por isso que ela tem um nome:
 ## [method has_cue_ball]. Com tacadeira, a bola que taca é sempre a mesma, nunca
@@ -78,11 +79,14 @@ extends Ruleset
 ## coluna de jogadores.
 const TABLE_WIDTH := 2.0
 const TABLE_HEIGHT := 1.0
-const BALL_RADIUS := 0.027
+## Maior que a bola de mesa de verdade (0,027), de propósito: com a mesa na altura
+## toda da tela deitada, este raio dá uns 36 px de bola num celular de 1560x720, e
+## é o tamanho em que o número se lê. O mesmo valor mora em `art/pool/build_pool.py`.
+const BALL_RADIUS := 0.031
 ## Raio de captura da caçapa, medido do centro dela ao centro da bola. Pouco mais
 ## que duas bolas, como na mesa de verdade: menos que isso e a bola bate na quina
 ## em vez de cair, e a partida vira uma discussão sobre o que era gol.
-const POCKET_RADIUS := 0.058
+const POCKET_RADIUS := 0.064
 
 ## As seis bocas: quatro cantos e duas no meio dos lados compridos.
 const POCKETS := [
@@ -94,11 +98,30 @@ const POCKETS := [
 	Vector2(TABLE_WIDTH, TABLE_HEIGHT),
 ]
 
+## As quinas da boca, na geometria da mesa desenhada (`jaw_start` em
+## `art/pool/build_pool.py`): a borracha começa onde a bola encostada nela fica a
+## [constant POCKET_RADIUS] + raio do ponto da caçapa. Distância do ponto da
+## caçapa até a quina, ao longo da tabela.
+static var JAW_CORNER_GAP := sqrt(
+	(POCKET_RADIUS + BALL_RADIUS) * (POCKET_RADIUS + BALL_RADIUS) - BALL_RADIUS * BALL_RADIUS
+)
+static var JAW_SIDE_GAP := sqrt(
+	(POCKET_RADIUS + BALL_RADIUS) * (POCKET_RADIUS + BALL_RADIUS)
+	- (BALL_RADIUS + 0.012) * (BALL_RADIUS + 0.012)
+)
+## Largura da borracha, do pano até a madeira, e o chanfro da face dela na boca
+## (quanto ela anda ao longo da tabela por unidade de profundidade): 45° nos
+## cantos, quase reta nos meios. As duas são `CUSHION_W` e as `slope` de
+## `cushions()` no script do Blender.
+const CUSHION_DEPTH := 0.04
+const JAW_CORNER_SLOPE := 1.0
+const JAW_SIDE_SLOPE := 0.35
+
 # --- a física -----------------------------------------------------------------
 
 ## Passo fixo da simulação. Pequeno o bastante para uma bola rápida não atravessar
 ## outra entre dois passos: no teto de velocidade ela anda 0,033 por passo, menos
-## que o diâmetro (0,054), então duas bolas não se cruzam sem se encostar num
+## que o diâmetro (0,062), então duas bolas não se cruzam sem se encostar num
 ## passo. Só um raspão finíssimo pode escapar, e isso a mesa de verdade também
 ## não distingue.
 const STEP := 1.0 / 240.0
@@ -112,6 +135,10 @@ const STOP_SPEED := 0.02
 ## contra marfim.
 const CUSHION_KEEP := 0.86
 const BALL_KEEP := 0.96
+## Até que distância entre centros (ao quadrado) duas bolas ainda podem ter se
+## encostado dentro de um passo: o diâmetro mais o que as duas andam juntas num
+## passo, com folga de 50% para o follow que soma velocidade depois da batida.
+const SWEEP_REACH := (BALL_RADIUS * 2.0 + MAX_SPEED * 3.0 * STEP) * (BALL_RADIUS * 2.0 + MAX_SPEED * 3.0 * STEP)
 ## Teto de passos por tacada. Não é otimização: é a garantia de que `apply_move`
 ## termina. Uma bola presa numa quina por um erro de arredondamento não pode
 ## travar a partida dos dois lados para sempre.
@@ -150,6 +177,16 @@ const CUSHION_SPIN_KEEP := 0.6
 ## Quanto do efeito sobra a cada passo, só de rolar no pano: em um segundo
 ## sobram uns 70%.
 const SPIN_KEEP := 0.9985
+## A rolagem natural. A bola tacada no meio sai deslizando, e o pano a põe para
+## rolar: chegando de longe numa batida cheia, ela segue com 2/7 da velocidade
+## (a conta do momento angular de uma esfera rolando). No modelo do efeito isso é
+## uma altura de `2/7 / FOLLOW_GAIN`, e é para ela que a altura da bola tacada
+## tende enquanto ela anda — o draw "morre" com a distância, e o follow acima do
+## natural também cai para ele.
+const NATURAL_ROLL := 2.0 / 7.0 / FOLLOW_GAIN
+## Quanto da diferença para a rolagem natural sobra a cada passo: perto de 0,4 s
+## para a bola pegar a rolagem. De perto a batida ainda é seca (stun).
+const ROLL_SETTLE := 0.99
 
 ## De quantos em quantos passos a simulação guarda um retrato da mesa, ou 0 para
 ## não guardar nenhum.
@@ -168,33 +205,41 @@ const TRACE_EVERY := 4
 
 # --- espécies de lance --------------------------------------------------------
 
-## `path = [KIND, bola, a, b, lado, altura]`, sempre com seis casas (ou quatro,
-## no lance de antes do efeito — ver [constant LEGACY_PATH_SIZE]).
+## `path = [KIND, bola, a, b, lado, altura, caçapa]`, com sete casas (ou seis, no
+## lance de antes da Bola 8, e quatro no de antes do efeito — ver
+## [constant LEGACY_PATH_SIZE]).
 ##
 ## Em `SHOOT`, `a` e `b` são a velocidade inicial em milésimos; em `PLACE`, a
 ## posição, na mesma escala. O campo da bola é o que o mata-mata trouxe: lá a
 ## tacadeira **é uma escolha**, e um lance que não a carregasse seria um lance que
 ## o outro aparelho não sabe reproduzir.
 const SHOOT := 0
-## A branca na mão, depois de uma falta. Só existe na brasileira: sem tacadeira
-## não há o que pôr de volta.
+## A branca na mão: na quebra da Bola 8 e depois de uma falta. Só existe com
+## tacadeira: sem ela não há o que pôr de volta.
 const PLACE := 1
 
 const KIND_AT := 0
 const BALL_AT := 1
-## Em `SHOOT`, as duas casas a mais são o ponto de batida: lado (positivo à
+## Em `SHOOT`, as duas casas seguintes são o ponto de batida: lado (positivo à
 ## direita de quem taca) e altura (positivo em cima), em milésimos do raio. Em
 ## `PLACE` vão zeradas.
 const SIDE_AT := 4
 const HEIGHT_AT := 5
-const PATH_SIZE := 6
+## A caçapa cantada para a 8, índice em [constant POCKETS], ou -1. Só vale
+## quando quem taca está na 8 (ver [method needs_call]).
+const POCKET_AT := 6
+const PATH_SIZE := 7
+## O lance de antes da Bola 8, sem a caçapa. Vale como lance que não canta nada.
+const SPIN_PATH_SIZE := 6
 ## O lance de antes do efeito, sem as duas casas. Continua valendo como tacada
 ## sem efeito: é o que está no histórico das partidas que já existiam.
 const LEGACY_PATH_SIZE := 4
 
 # --- formatos -----------------------------------------------------------------
 
-enum Format { KNOCKOUT, BRAZILIAN }
+## O valor `1` foi a brasileira de sete bolas até a sinuca v2; quem a tinha
+## escolhida passa a ver a Bola 8 no lugar dela.
+enum Format { KNOCKOUT, EIGHT_BALL }
 
 ## Bolas de cada cor no mata-mata.
 const KNOCKOUT_PER_GROUP := 5
@@ -216,10 +261,21 @@ const KNOCKOUT_SPOTS := [
 	Vector2(1.11, 0.07), Vector2(1.11, 0.93),
 ]
 
-## Valor das sete coloridas da brasileira, na ordem em que entram em jogo.
-const BRAZILIAN_VALUES := [1, 2, 3, 4, 5, 6, 7]
-## O que uma falta entrega ao adversário, na brasileira. Sete, como na mesa.
-const FOUL_POINTS := 7
+## Os dois grupos da Bola 8: lisas (1 a 7) e listradas (9 a 15). A 8 não é de
+## ninguém, e a branca é o índice 0.
+const SOLIDS := 0
+const STRIPES := 1
+const EIGHT := 8
+
+## O triângulo da Bola 8, fileira a fileira a partir da ponta: a 1 na ponta, a 8
+## no meio da terceira fileira, uma lisa e uma listrada nos cantos de trás.
+## Arrumação fixa: a sinuca continua sem sorteio nenhum.
+const EIGHT_RACK := [1, 9, 2, 3, 8, 10, 11, 4, 12, 5, 6, 13, 7, 14, 15]
+## A linha de cabeceira: na quebra a branca vai atrás dela (x menor ou igual).
+const HEAD_STRING := TABLE_WIDTH * 0.25
+## A marca do pé, onde fica a ponta do triângulo e para onde volta a 8 que cai na
+## quebra.
+const FOOT_SPOT := Vector2(TABLE_WIDTH * 0.75, TABLE_HEIGHT * 0.5)
 
 # --- chaves de `meta` ---------------------------------------------------------
 
@@ -230,34 +286,38 @@ const FORMAT := "fm"
 const POS := "ps"
 ## Bola ainda na mesa, um byte por bola.
 const LIVE := "lv"
-## O que cada bola é: grupo (0 ou 1) no mata-mata, valor (1 a 7) na brasileira. A
-## branca da brasileira, no índice 0, guarda 0.
+## O que cada bola é: grupo (0 ou 1) no mata-mata, número (1 a 15) na Bola 8. A
+## branca da Bola 8, no índice 0, guarda 0.
 const KIND := "kd"
-const SCORE := "sc"
-## A branca está na mão: o próximo lance é pôr, não tacar. Só na brasileira.
+## A branca está na mão: o próximo lance é pôr, não tacar. Só na Bola 8:
+## [constant HAND_ANYWHERE] depois de uma falta, [constant HAND_KITCHEN] na
+## quebra (atrás da linha de cabeceira).
 const HAND := "hd"
+const HAND_ANYWHERE := 1
+const HAND_KITCHEN := 2
+## O grupo de cada assento na Bola 8, `[assento 0, assento 1]`, -1 com a mesa
+## aberta. Decidido pela primeira bola encaçapada sem falta depois da quebra.
+const GROUPS := "gp"
+## 1 até a quebra sair. Na quebra vale qualquer primeiro toque, e a 8 que cai
+## volta para a marca do pé.
+const BREAK := "bk"
 ## Quem venceu, -2 para empate, ou -1. Guardado em vez de derivado porque a
 ## vitória acontece **dentro** de uma tacada, e a mesa depois dela não distingue
 ## "limpei o dele" de "ele limpou o meu" quando as duas coisas cabem no mesmo
 ## lance.
 const WINNER := "wn"
-## Quem encaçapou cada bola valendo ponto, na brasileira: um assento por bola, -1
-## para as que estão na mesa ou caíram numa falta. É só para o placar mostrar as
-## bolas de cada um; a regra conta pontos por [constant SCORE].
-const POTTED_BY := "pb"
 
 ## Cores das bolas, para a tela e para o nome. Moram aqui e não no desenho porque
 ## no mata-mata a cor **é** a regra: ela é o que diz de quem é a bola, e de quem é
 ## a bola é o que diz se o lance é legal.
 const GROUP_COLORS := [Color("4b7fb5"), Color("d98b3a")]
-const GROUP_NAMES := ["azuis", "laranjas"]
-const BRAZILIAN_COLORS := [
-	Color("c9524d"), Color("d9c341"), Color("5f9e63"), Color("8a5b3c"),
-	Color("4b7fb5"), Color("d98cb0"), Color("2a2421"),
+## As cores da Bola 8, da 1 à 8. A listrada de 9 a 15 repete a cor da lisa de
+## número oito a menos. Iguais às de `BALL_COLORS` em `art/pool/build_pool.py`.
+const BALL_COLORS := [
+	Color("e0b532"), Color("3f6fb0"), Color("c94a3f"), Color("6b4c9a"),
+	Color("e07a2e"), Color("3f8f55"), Color("8a3438"), Color("23201e"),
 ]
-const BRAZILIAN_NAMES := [
-	"vermelha", "amarela", "verde", "marrom", "azul", "rosa", "preta",
-]
+const EIGHT_GROUP_NAMES := ["lisas", "listradas"]
 
 ## Formato da mesa, lido uma vez em `initial_state()`. Campo no objeto e não
 ## parâmetro porque quem constrói é `Game.make_ruleset()`, como em Uno e
@@ -270,6 +330,16 @@ var trace_every := 0
 ## Válidos até a tacada seguinte.
 var trace_spots: Array[PackedFloat64Array] = []
 var trace_live: Array[PackedByteArray] = []
+## O que aconteceu na última tacada, para o som: de quatro em quatro,
+## `[passo, EVENT_*, bola, força]`, com a força em unidades por segundo. É só
+## saída: a física não lê nada daqui.
+var trace_events := PackedFloat64Array()
+
+## As espécies de evento da fita.
+const EVENT_BALL := 0
+const EVENT_CUSHION := 1
+const EVENT_POCKET := 2
+const EVENT_SIZE := 4
 
 
 func id() -> StringName:
@@ -292,8 +362,9 @@ static func format_of(state: MatchState) -> int:
 
 
 ## A mesa tem tacadeira. É a diferença que atravessa o arquivo — ver o cabeçalho.
+## Hoje só a Bola 8 tem.
 static func has_cue_ball(state: MatchState) -> bool:
-	return format_of(state) == Format.BRAZILIAN
+	return format_of(state) == Format.EIGHT_BALL
 
 
 ## O índice da branca, ou -1 quando não há uma.
@@ -335,36 +406,56 @@ static func group_of(seat: int) -> int:
 	return seat
 
 
-static func score_of(state: MatchState, seat: int) -> int:
-	var scores := PackedInt32Array(state.meta.get(SCORE, PackedInt32Array()))
-	return scores[seat] if seat >= 0 and seat < scores.size() else 0
+## O grupo de uma bola: a cor dela no mata-mata; lisas ou listradas na Bola 8,
+## onde a 8 e a branca não são de grupo nenhum (-1).
+static func group_of_ball(state: MatchState, ball: int) -> int:
+	var kind := kind_of_ball(state, ball)
+	if not has_cue_ball(state):
+		return kind
+	if kind >= 1 and kind <= 7:
+		return SOLIDS
+	if kind >= 9 and kind <= 15:
+		return STRIPES
+	return -1
+
+
+## O grupo de um assento, ou -1 com a mesa da Bola 8 ainda aberta.
+static func seat_group(state: MatchState, seat: int) -> int:
+	if not has_cue_ball(state):
+		return group_of(seat)
+	var groups := PackedInt32Array(state.meta.get(GROUPS, PackedInt32Array([-1, -1])))
+	return groups[seat] if seat >= 0 and seat < groups.size() else -1
+
+
+static func is_breaking(state: MatchState) -> bool:
+	return has_cue_ball(state) and int(state.meta.get(BREAK, 0)) != 0
+
+
+## Quem está na vez já limpou o grupo dele na Bola 8 e só falta a 8.
+static func on_the_eight(state: MatchState, seat: int) -> bool:
+	var group := seat_group(state, seat)
+	return has_cue_ball(state) and group >= 0 and balls_left(state, group) == 0
+
+
+## A tacada precisa cantar a caçapa: é a 8 que está em jogo.
+static func needs_call(state: MatchState) -> bool:
+	return on_the_eight(state, turn_of(state))
 
 
 ## As bolas que este assento já tirou da mesa, para o placar.
 ##
 ## No mata-mata são as do adversário que saíram, e saem do estado: lá não importa
-## quem matou, só que a bola do outro sumiu. Na brasileira são as que ele
-## encaçapou valendo ponto, de [constant POTTED_BY].
+## quem matou, só que a bola do outro sumiu. Na Bola 8 são as do grupo dele que
+## já caíram, em ordem de número (nenhuma com a mesa aberta).
 static func trophies(state: MatchState, seat: int) -> PackedInt32Array:
 	var taken := PackedInt32Array()
-	if has_cue_ball(state):
-		var owners := _owners(state)
-		for ball in owners.size():
-			if owners[ball] == seat:
-				taken.append(ball)
+	var wanted := seat_group(state, seat) if has_cue_ball(state) else group_of(1 - seat)
+	if wanted < 0:
 		return taken
 	for ball in ball_count(state):
-		if kind_of_ball(state, ball) == group_of(1 - seat) and not is_live(state, ball):
+		if group_of_ball(state, ball) == wanted and not is_live(state, ball):
 			taken.append(ball)
 	return taken
-
-
-static func _owners(state: MatchState) -> PackedInt32Array:
-	var owners := PackedInt32Array(state.meta.get(POTTED_BY, PackedInt32Array()))
-	if owners.size() != ball_count(state):
-		owners.resize(ball_count(state))
-		owners.fill(-1)
-	return owners
 
 
 static func ball_in_hand(state: MatchState) -> bool:
@@ -373,17 +464,23 @@ static func ball_in_hand(state: MatchState) -> bool:
 
 static func color_of_ball(state: MatchState, ball: int) -> Color:
 	if has_cue_ball(state):
-		if ball == 0:
+		var kind := kind_of_ball(state, ball)
+		if kind == 0:
 			return Color("f2eae0")
-		return BRAZILIAN_COLORS[(kind_of_ball(state, ball) - 1) % BRAZILIAN_COLORS.size()]
+		return BALL_COLORS[(kind - 1) % BALL_COLORS.size()]
 	return GROUP_COLORS[kind_of_ball(state, ball) % GROUP_COLORS.size()]
 
 
-## Quantas bolas deste grupo ainda estão na mesa. Só faz sentido no mata-mata.
+## A bola é listrada (9 a 15 da Bola 8). Só desenho: a regra usa o grupo.
+static func is_striped(state: MatchState, ball: int) -> bool:
+	return has_cue_ball(state) and kind_of_ball(state, ball) > EIGHT
+
+
+## Quantas bolas deste grupo ainda estão na mesa.
 static func balls_left(state: MatchState, group: int) -> int:
 	var count := 0
 	for ball in ball_count(state):
-		if is_live(state, ball) and kind_of_ball(state, ball) == group:
+		if is_live(state, ball) and group_of_ball(state, ball) == group:
 			count += 1
 	return count
 
@@ -400,25 +497,35 @@ static func can_shoot_with(state: MatchState, seat: int, ball: int) -> bool:
 	return kind_of_ball(state, ball) == group_of(seat)
 
 
-## A bola em que a tacadeira **tem** de bater primeiro, ou -1 quando o que importa
-## não é uma bola e sim um grupo.
+## As bolas em que a tacada de `seat` pode bater primeiro sem falta.
 ##
-## Na brasileira é a de menor número na mesa. No mata-mata não existe uma: o que
-## a regra exige é bater primeiro numa bola **do adversário**, e quem confere isso
-## é [method _legal_first_hit].
-static func target_ball(state: MatchState) -> int:
-	if not has_cue_ball(state):
-		return -1
-	var best := -1
-	var best_value := 99
-	for ball in range(1, ball_count(state)):
+## No mata-mata, as do adversário. Na Bola 8: qualquer uma menos a 8 com a mesa
+## aberta (e qualquer uma na quebra); as do próprio grupo depois; só a 8 quando o
+## grupo acabou.
+static func legal_targets(state: MatchState, seat: int) -> PackedInt32Array:
+	var targets := PackedInt32Array()
+	var group := seat_group(state, seat)
+	var eight := on_the_eight(state, seat)
+	var breaking := is_breaking(state)
+	for ball in ball_count(state):
 		if not is_live(state, ball):
 			continue
-		var value := kind_of_ball(state, ball)
-		if value < best_value:
-			best_value = value
-			best = ball
-	return best
+		var legal: bool
+		if not has_cue_ball(state):
+			legal = kind_of_ball(state, ball) != group_of(seat)
+		elif ball == cue_ball(state):
+			legal = false
+		elif breaking:
+			legal = true
+		elif eight:
+			legal = kind_of_ball(state, ball) == EIGHT
+		elif group < 0:
+			legal = kind_of_ball(state, ball) != EIGHT
+		else:
+			legal = group_of_ball(state, ball) == group
+		if legal:
+			targets.append(ball)
+	return targets
 
 
 ## As bolas com que quem está na vez pode tacar.
@@ -439,7 +546,6 @@ func initial_state() -> MatchState:
 	state.meta[SEATS] = 2
 	state.meta[TURN] = 0
 	state.meta[FORMAT] = format
-	state.meta[SCORE] = PackedInt32Array([0, 0])
 	state.meta[HAND] = 0
 	state.meta[WINNER] = -1
 
@@ -447,25 +553,25 @@ func initial_state() -> MatchState:
 	var kinds := PackedInt32Array()
 	var live := PackedByteArray()
 
-	if format == Format.BRAZILIAN:
-		# A branca na cabeceira, e o triângulo com a ponta virada para ela. Aqui a
-		# saída existe: há uma bola de fora para abrir o agrupamento.
-		_append_ball(spots, kinds, live, _break_spot(), 0)
-		var apex := Vector2(TABLE_WIDTH * 0.72, TABLE_HEIGHT * 0.5)
+	if format == Format.EIGHT_BALL:
+		# A branca na cabeceira, na mão de quem quebra, e o triângulo com a ponta na
+		# marca do pé. O índice de cada bola é o número dela: a branca é a 0.
+		state.meta[HAND] = HAND_KITCHEN
+		state.meta[BREAK] = 1
+		state.meta[GROUPS] = PackedInt32Array([-1, -1])
+		var rack := {}
 		var gap := BALL_RADIUS * 2.02
 		var at := 0
-		for row in 4:
-			if at >= BRAZILIAN_VALUES.size():
-				break
+		for row in 5:
 			for slot in row + 1:
-				if at >= BRAZILIAN_VALUES.size():
-					break
-				var spot := apex + Vector2(
+				rack[EIGHT_RACK[at]] = FOOT_SPOT + Vector2(
 					float(row) * gap * 0.866,
 					(float(slot) - float(row) * 0.5) * gap
 				)
-				_append_ball(spots, kinds, live, spot, BRAZILIAN_VALUES[at])
 				at += 1
+		_append_ball(spots, kinds, live, _break_spot(), 0)
+		for number in range(1, 16):
+			_append_ball(spots, kinds, live, rack[number], number)
 	else:
 		for index in KNOCKOUT_SPOTS.size():
 			_append_ball(
@@ -516,9 +622,14 @@ static func spot_of(move: Move) -> Vector2:
 ## O ponto de batida: `x` é o lado, `y` a altura, os dois entre -1 e 1. Zero no
 ## lance de antes do efeito.
 static func spin_of(move: Move) -> Vector2:
-	if move.path.size() < PATH_SIZE:
+	if move.path.size() < SPIN_PATH_SIZE:
 		return Vector2.ZERO
 	return Vector2(float(move.path[SIDE_AT]), float(move.path[HEIGHT_AT])) / SPIN_SCALE
+
+
+## A caçapa cantada, ou -1.
+static func called_pocket_of(move: Move) -> int:
+	return move.path[POCKET_AT] if move.path.size() >= PATH_SIZE else -1
 
 
 ## Monta a tacada a partir da bola, de uma direção, de uma fração de força e do
@@ -527,7 +638,9 @@ static func spin_of(move: Move) -> Vector2:
 ## **Aqui é o único lugar em que trigonometria toca esta partida**, e ele roda só
 ## no aparelho de quem está mirando: o resultado sai quantizado em inteiros e é
 ## isso que viaja e que a simulação consome. Ver o cabeçalho.
-static func shot(ball: int, direction: Vector2, power: float, spin := Vector2.ZERO) -> Move:
+static func shot(
+	ball: int, direction: Vector2, power: float, spin := Vector2.ZERO, pocket := -1
+) -> Move:
 	var speed := lerpf(MIN_SPEED, MAX_SPEED, clampf(power, 0.0, 1.0))
 	var velocity := direction.normalized() * speed
 	# Um pouco para dentro da borda: o arredondamento não pode jogar o ponto para
@@ -540,6 +653,7 @@ static func shot(ball: int, direction: Vector2, power: float, spin := Vector2.ZE
 		int(roundf(velocity.y * SPEED_SCALE)),
 		int(roundf(spin.x * SPIN_SCALE)),
 		int(roundf(spin.y * SPIN_SCALE)),
+		pocket,
 	])
 	return move
 
@@ -547,7 +661,7 @@ static func shot(ball: int, direction: Vector2, power: float, spin := Vector2.ZE
 static func placement(spot: Vector2) -> Move:
 	var move := Move.new()
 	move.path = PackedInt32Array([
-		PLACE, 0, int(roundf(spot.x * SPEED_SCALE)), int(roundf(spot.y * SPEED_SCALE)), 0, 0,
+		PLACE, 0, int(roundf(spot.x * SPEED_SCALE)), int(roundf(spot.y * SPEED_SCALE)), 0, 0, -1,
 	])
 	return move
 
@@ -559,7 +673,10 @@ static func placement(spot: Vector2) -> Move:
 ## enumerá-las seria discretizar o jogo. Então a conferência é por **predicado**,
 ## e quem aplica um `Move` sem passar por aqui está pulando as regras.
 func validate(state: MatchState, path: PackedInt32Array) -> Move:
-	if (path.size() != PATH_SIZE and path.size() != LEGACY_PATH_SIZE) or winner_of(state) >= 0:
+	if (
+		(path.size() != PATH_SIZE and path.size() != SPIN_PATH_SIZE and path.size() != LEGACY_PATH_SIZE)
+		or winner_of(state) >= 0
+	):
 		return null
 	var move := Move.new()
 	move.path = path.duplicate()
@@ -567,22 +684,37 @@ func validate(state: MatchState, path: PackedInt32Array) -> Move:
 	if path[KIND_AT] == PLACE:
 		if not ball_in_hand(state):
 			return null
-		return move if _placeable(state, spot_of(move), cue_ball(state)) else null
+		return move if can_place(state, spot_of(move)) else null
 
 	if path[KIND_AT] != SHOOT or ball_in_hand(state):
 		return null
 	if not can_shoot_with(state, turn_of(state), ball_of(move)):
 		return null
-	if path.size() == PATH_SIZE:
+	if path.size() >= SPIN_PATH_SIZE:
 		# O ponto de batida tem de cair na bola. Conta em inteiros, sem folga.
 		var side := path[SIDE_AT]
 		var height := path[HEIGHT_AT]
 		if side * side + height * height > int(SPIN_SCALE * SPIN_SCALE):
 			return null
+	# Na 8, a caçapa tem de ser cantada; fora dela, o campo não diz nada.
+	var pocket := called_pocket_of(move)
+	if pocket < -1 or pocket >= POCKETS.size():
+		return null
+	if needs_call(state) and pocket < 0:
+		return null
 	var speed := velocity_of(move).length()
 	# A folga de meio milésimo é o arredondamento da quantização: uma tacada de
 	# força cheia sai com a velocidade máxima mais ou menos meio milésimo.
 	return move if speed >= MIN_SPEED - 0.001 and speed <= MAX_SPEED + 0.001 else null
+
+
+## A branca na mão pode ir para `spot`: na quebra, só atrás da linha de cabeceira.
+static func can_place(state: MatchState, spot: Vector2) -> bool:
+	if not ball_in_hand(state):
+		return false
+	if int(state.meta.get(HAND, 0)) == HAND_KITCHEN and spot.x > HEAD_STRING:
+		return false
+	return _placeable(state, spot, cue_ball(state))
 
 
 ## Uma bola cabe aqui: dentro do pano, sem encostar em nenhuma outra e longe das
@@ -611,15 +743,18 @@ func generate_moves(state: MatchState) -> Array[Move]:
 	if winner_of(state) >= 0:
 		return moves
 	if ball_in_hand(state):
-		for spot in _hand_candidates(state):
+		for spot in hand_candidates(state):
 			moves.append(placement(spot))
 		return moves
 
 	var seat := turn_of(state)
+	# Só as bolas em que é legal bater primeiro: o resto a regra recusaria como
+	# falta antes mesmo de simular.
+	var targets := legal_targets(state, seat)
 	for from in shootable(state):
 		var origin := position_of(state, from)
-		for ball in ball_count(state):
-			if ball == from or not is_live(state, ball) or not _worth_aiming(state, seat, ball):
+		for ball in targets:
+			if ball == from:
 				continue
 			var aim := position_of(state, ball) - origin
 			if aim.length() < 0.0001:
@@ -629,23 +764,15 @@ func generate_moves(state: MatchState) -> Array[Move]:
 	if moves.is_empty():
 		var mine := shootable(state)
 		if not mine.is_empty():
-			moves.append(shot(mine[0], Vector2.RIGHT, 0.6))
+			moves.append(shot(mine[0], Vector2.RIGHT, 0.6, Vector2.ZERO, 0 if needs_call(state) else -1))
 	return moves
 
 
-## Vale a pena mirar nesta bola? É o corte que impede o bot de gerar tacadas que a
-## regra vai recusar antes mesmo de simular.
-static func _worth_aiming(state: MatchState, seat: int, ball: int) -> bool:
-	if has_cue_ball(state):
-		return true
-	return kind_of_ball(state, ball) != group_of(seat)
-
-
-static func _hand_candidates(state: MatchState) -> Array[Vector2]:
+## Lugares legais para a branca na mão: a marca da quebra primeiro, se couber.
+static func hand_candidates(state: MatchState) -> Array[Vector2]:
 	var spots: Array[Vector2] = []
 	var wanted := _break_spot()
-	var cue := cue_ball(state)
-	if _placeable(state, wanted, cue):
+	if can_place(state, wanted):
 		spots.append(wanted)
 	# Uma varredura grossa do pano para o caso de a marca estar ocupada. Grossa de
 	# propósito: escolher **onde** pôr a branca é a decisão do jogador, e o bot só
@@ -656,7 +783,7 @@ static func _hand_candidates(state: MatchState) -> Array[Vector2]:
 				TABLE_WIDTH * (0.1 + 0.1 * float(column)),
 				TABLE_HEIGHT * (0.15 + 0.175 * float(row))
 			)
-			if _placeable(state, spot, cue):
+			if can_place(state, spot):
 				spots.append(spot)
 	if spots.is_empty():
 		spots.append(wanted)
@@ -671,44 +798,40 @@ func apply_move(state: MatchState, move: Move) -> void:
 		_set_position(state, cue_ball(state), spot_of(move))
 		state.meta[HAND] = 0
 	else:
-		_resolve(state, ball_of(move), velocity_of(move), spin_of(move))
+		_resolve(state, ball_of(move), velocity_of(move), spin_of(move), called_pocket_of(move))
 	state.ply += 1
 	state.history.append(move.to_dict())
 
 
 ## A tacada inteira: simula, lê o que aconteceu, e aplica a regra do formato.
-func _resolve(state: MatchState, from: int, velocity: Vector2, spin: Vector2) -> void:
+func _resolve(state: MatchState, from: int, velocity: Vector2, spin: Vector2, called := -1) -> void:
 	var seat := turn_of(state)
-	# O alvo é o de **antes** da tacada, e é por isso que ele viaja como parâmetro.
-	# Perguntar de novo depois seria perguntar a uma mesa em que a bola da vez pode
-	# ter acabado de cair — e aí acertá-la em cheio contaria como falta.
-	var target := target_ball(state)
+	# Tudo o que a regra pergunta sobre a mesa é perguntado **antes** da tacada.
+	# Perguntar depois seria perguntar a uma mesa em que a bola certa pode ter
+	# acabado de cair — e aí acertá-la em cheio contaria como falta.
+	var targets := legal_targets(state, seat)
+	var eight := on_the_eight(state, seat)
+	var breaking := is_breaking(state)
 	trace_spots = []
 	trace_live = []
-	var report := simulate(state, from, velocity, spin, trace_every, trace_spots, trace_live)
+	trace_events = PackedFloat64Array()
+	var report := simulate(state, from, velocity, spin, trace_every, trace_spots, trace_live, trace_events)
 
-	var potted: PackedInt32Array = report["potted"]
 	var first: int = report["first"]
-	var cue_potted: bool = report["cue"]
+	var foul: bool = report["cue"] or first < 0 or not targets.has(first)
+	_judge(state, seat, from, report, foul, eight, breaking, called)
 
-	var foul := cue_potted or not _legal_first_hit(state, seat, target, first)
+
+## A regra do formato sobre o que a tacada fez. Separada da simulação para o bot
+## julgar as candidatas com a mesma regra da partida.
+static func _judge(
+	state: MatchState, seat: int, from: int, report: Dictionary, foul: bool,
+	eight: bool, breaking: bool, called: int
+) -> void:
 	if has_cue_ball(state):
-		_score_brazilian(state, seat, potted, target, foul)
+		_score_eight(state, seat, report, foul, eight, breaking, called)
 	else:
-		_score_knockout(state, seat, from, potted, foul)
-
-
-## A tacadeira bateu em quem devia.
-##
-## Na brasileira, na bola da vez. No mata-mata, numa bola **do adversário** — sem
-## isso, empurrar as próprias para perto das caçapas seria uma tacada grátis, e o
-## jogo deixaria de ter uma decisão por vez.
-static func _legal_first_hit(state: MatchState, seat: int, target: int, first: int) -> bool:
-	if first < 0:
-		return false
-	if has_cue_ball(state):
-		return first == target
-	return kind_of_ball(state, first) != group_of(seat)
+		_score_knockout(state, seat, from, report["potted"], foul)
 
 
 ## Mata-mata: ganha quem primeiro deixar o adversário sem bola na mesa.
@@ -755,34 +878,72 @@ static func _wiped_out(state: MatchState) -> int:
 	return -1
 
 
-## Brasileira: cada bola vale o número dela, a falta entrega sete ao adversário, e
-## a partida acaba com a mesa limpa.
-static func _score_brazilian(
-	state: MatchState, seat: int, potted: PackedInt32Array, target: int, foul: bool
+## Bola 8, a regra do 8 Ball Pool.
+##
+## - A 8 decide a partida: na caçapa cantada, com o grupo limpo e sem falta,
+##   ganha; antes da hora, em outra caçapa ou junto com uma falta, perde. Na
+##   quebra ela não decide nada e volta para a marca do pé.
+## - A mesa fica aberta até a primeira bola encaçapada sem falta depois da quebra,
+##   e o grupo dela é de quem a encaçapou.
+## - Segue tacando quem encaçapa bola do próprio grupo sem falta (na quebra,
+##   qualquer bola).
+## - Falta passa a vez com a branca na mão do adversário, em qualquer lugar.
+static func _score_eight(
+	state: MatchState, seat: int, report: Dictionary, foul: bool,
+	eight: bool, breaking: bool, called: int
 ) -> void:
-	var scores := PackedInt32Array(state.meta.get(SCORE, PackedInt32Array([0, 0])))
 	var opponent := 1 - seat
+	var potted: PackedInt32Array = report["potted"]
+	var pockets: PackedInt32Array = report["pockets"]
+	state.meta[BREAK] = 0
 
-	var owners := _owners(state)
-	if foul:
-		scores[opponent] += FOUL_POINTS
-	else:
+	var eight_at := -1
+	for index in potted.size():
+		if kind_of_ball(state, potted[index]) == EIGHT:
+			eight_at = index
+	if eight_at >= 0:
+		if breaking:
+			_respot(state, potted[eight_at], FOOT_SPOT)
+		else:
+			var won := eight and not foul and pockets[eight_at] == called
+			state.meta[WINNER] = seat if won else opponent
+			return
+
+	var groups := PackedInt32Array(state.meta.get(GROUPS, PackedInt32Array([-1, -1])))
+	if groups[seat] < 0 and not breaking and not foul:
 		for ball in potted:
-			scores[seat] += kind_of_ball(state, ball)
-			owners[ball] = seat
-	state.meta[POTTED_BY] = owners
-	state.meta[SCORE] = scores
+			var group := group_of_ball(state, ball)
+			if group >= 0:
+				groups[seat] = group
+				groups[opponent] = 1 - group
+				break
+	state.meta[GROUPS] = groups
 
-	# Segue tacando quem encaçapou a bola da vez limpo. Encaçapar uma colorida por
-	# tabela conta ponto e **não** dá outra tacada: a mesa premia a mira, não a
-	# sorte.
-	var kept := not foul and potted.has(target)
-	state.meta[HAND] = 1 if foul else 0
+	var kept := false
+	if not foul:
+		for ball in potted:
+			var group := group_of_ball(state, ball)
+			if group >= 0 and (breaking or group == groups[seat]):
+				kept = true
+	state.meta[HAND] = HAND_ANYWHERE if foul else 0
 	if not kept:
 		state.meta[TURN] = opponent
 
-	if target_ball(state) < 0:
-		state.meta[WINNER] = 0 if scores[0] > scores[1] else (1 if scores[1] > scores[0] else -2)
+
+## Devolve uma bola encaçapada à mesa, em `spot` ou, ocupado, no primeiro lugar
+## livre para trás dele (e para a frente, se a tabela chegar antes).
+static func _respot(state: MatchState, ball: int, spot: Vector2) -> void:
+	var live := PackedByteArray(state.meta.get(LIVE, PackedByteArray()))
+	live[ball] = 1
+	state.meta[LIVE] = live
+	var step := BALL_RADIUS * 2.1
+	for attempt in 40:
+		var shift := float((attempt + 1) / 2) * step * (1.0 if attempt % 2 == 0 else -1.0)
+		var at := spot + Vector2(shift, 0.0)
+		if _placeable(state, at, ball):
+			_set_position(state, ball, at)
+			return
+	_set_position(state, ball, spot)
 
 
 # --- a física -----------------------------------------------------------------
@@ -799,7 +960,8 @@ static func _score_brazilian(
 ## dois aparelhos chegarem à mesma mesa.
 static func simulate(
 	state: MatchState, from: int, velocity: Vector2, spin := Vector2.ZERO, trace_every := 0,
-	trace_spots: Array[PackedFloat64Array] = [], trace_live: Array[PackedByteArray] = []
+	trace_spots: Array[PackedFloat64Array] = [], trace_live: Array[PackedByteArray] = [],
+	events := PackedFloat64Array()
 ) -> Dictionary:
 	var count := ball_count(state)
 	var spots := PackedFloat64Array(state.meta.get(POS, PackedFloat64Array()))
@@ -811,13 +973,17 @@ static func simulate(
 		speed[from * 2 + 1] = velocity.y
 
 	var potted := PackedInt32Array()
+	# A caçapa de cada bola de `potted`, na mesma ordem.
+	var pockets := PackedInt32Array()
 	var first := -1
 
-	# O efeito da bola tacada. Ver o cabeçalho. Sem efeito, `spun` é falso e nada
-	# daqui em diante toca a física: a mesa sai igual à de antes, bit a bit.
-	var spun := spin != Vector2.ZERO and from >= 0 and from < count
+	# O efeito da bola tacada. Ver o cabeçalho. Toda tacada tem altura, mesmo a do
+	# meio: ela tende à rolagem natural ([constant NATURAL_ROLL]) até a primeira
+	# batida em outra bola.
+	var spun := from >= 0 and from < count
 	var side := float(spin.x) if spun else 0.0
 	var height := float(spin.y) if spun else 0.0
+	var settling := spun
 	# Follow/draw ainda por entregar, depois da primeira batida.
 	var owed_x := 0.0
 	var owed_y := 0.0
@@ -833,7 +999,8 @@ static func simulate(
 				owed_y = 0.0
 			else:
 				side *= SPIN_KEEP
-				height *= SPIN_KEEP
+				if settling:
+					height = NATURAL_ROLL + (height - NATURAL_ROLL) * ROLL_SETTLE
 				var give_x := owed_x * SPIN_GRIP
 				var give_y := owed_y * SPIN_GRIP
 				speed[from * 2] += give_x
@@ -865,24 +1032,25 @@ static func simulate(
 
 		var in_x := speed[from * 2] if spun else 0.0
 		var in_y := speed[from * 2 + 1] if spun else 0.0
-		_bounce_cushions(spots, speed, live, count)
+		_bounce_cushions(spots, speed, live, count, step, events)
 		if spun and side != 0.0:
 			side = _english_kick(speed, from, in_x, in_y, side)
 
-		if spun and height != 0.0:
+		if settling:
 			in_x = speed[from * 2]
 			in_y = speed[from * 2 + 1]
-		var hit := _collide_balls(spots, speed, live, count, from)
-		if spun and height != 0.0 and hit >= 0:
+		var hit := _collide_balls(spots, speed, live, count, from, step, events)
+		if spun and settling and hit >= 0:
 			# A primeira batida: a altura vira velocidade na direção em que a bola
 			# vinha — para frente no follow, para trás no draw. `in` já tem o módulo
 			# da chegada, então não há raiz aqui.
 			owed_x = in_x * height * FOLLOW_GAIN
 			owed_y = in_y * height * FOLLOW_GAIN
 			height = 0.0
+			settling = false
 		if first < 0 and hit >= 0:
 			first = hit
-		_sink(spots, speed, live, count, potted)
+		_sink(spots, speed, live, count, potted, pockets, step, events)
 
 	var cue_potted := from >= 0 and from < count and live[from] == 0
 	if cue_potted and has_cue_ball(state) and from == cue_ball(state):
@@ -893,7 +1061,9 @@ static func simulate(
 		spots[from * 2 + 1] = _break_spot().y
 		speed[from * 2] = 0.0
 		speed[from * 2 + 1] = 0.0
-		potted = _without(potted, from)
+		var kept_at := potted.find(from)
+		potted.remove_at(kept_at)
+		pockets.remove_at(kept_at)
 
 	if trace_every > 0:
 		# O último retrato é a mesa parada: é nele que a animação termina, e ele tem
@@ -903,57 +1073,166 @@ static func simulate(
 
 	state.meta[POS] = spots
 	state.meta[LIVE] = live
-	return {"potted": potted, "first": first, "cue": cue_potted}
+	return {"potted": potted, "pockets": pockets, "first": first, "cue": cue_potted}
 
 
-static func _without(list: PackedInt32Array, value: int) -> PackedInt32Array:
-	var kept := PackedInt32Array()
-	for entry in list:
-		if entry != value:
-			kept.append(entry)
-	return kept
-
-
-## A bola está na boca de alguma caçapa. Um pouco mais larga que o raio de
-## captura: a borracha tem de sumir **antes** de a bola chegar ao ponto em que ela
-## cai, senão a última quicada acontece dentro do buraco.
-static func _in_jaws(x: float, y: float) -> bool:
-	for pocket: Vector2 in POCKETS:
+## A caçapa em cuja boca a bola está, ou -1. Um pouco mais larga que o raio de
+## captura: a tabela reta tem de sumir **antes** de a bola chegar ao ponto em que
+## ela cai, senão a última quicada acontece dentro do buraco.
+static func _jaw_pocket(x: float, y: float) -> int:
+	for index in POCKETS.size():
+		var pocket: Vector2 = POCKETS[index]
 		var dx := x - pocket.x
 		var dy := y - pocket.y
 		if dx * dx + dy * dy < (POCKET_RADIUS + BALL_RADIUS) * (POCKET_RADIUS + BALL_RADIUS):
-			return true
-	return false
+			return index
+	return -1
+
+
+## A borracha de cada boca: quatro segmentos por caçapa, de seis em seis números
+## `[ax, ay, bx, by, nx, ny]`, com `n` a normal do lado em que a bola anda.
+##
+## Dois são as faces chanfradas da boca, da quina até a madeira (normal para o
+## corredor); dois são o começo do nariz reto de cada lado, da quina para longe
+## da caçapa (normal para o pano). A quina é a ponta comum aos dois, e é nela que
+## a bola que erra a boca bate.
+static var _JAWS: Array[PackedFloat64Array] = _build_jaws()
+
+
+static func _build_jaws() -> Array[PackedFloat64Array]:
+	var all: Array[PackedFloat64Array] = []
+	for pocket: Vector2 in POCKETS:
+		var out_x := -1.0 if pocket.x <= 0.0 else (1.0 if pocket.x >= TABLE_WIDTH else 0.0)
+		var out_y := -1.0 if pocket.y <= 0.0 else 1.0
+		var edge_y := 0.0 if out_y < 0.0 else TABLE_HEIGHT
+		var segments := PackedFloat64Array()
+		if out_x != 0.0:
+			var gap := JAW_CORNER_GAP
+			var run := CUSHION_DEPTH * JAW_CORNER_SLOPE
+			# Na tabela comprida (de cima ou de baixo), e na curta (da esquerda ou da
+			# direita). A quina fica a `gap` do canto, e a face corre para a madeira.
+			_add_jaw(segments, pocket, Vector2(pocket.x - out_x * gap, edge_y),
+				Vector2(pocket.x - out_x * (gap - run), edge_y + out_y * CUSHION_DEPTH), Vector2(-out_x, 0.0))
+			_add_jaw(segments, pocket, Vector2(pocket.x, edge_y - out_y * gap),
+				Vector2(pocket.x + out_x * CUSHION_DEPTH, edge_y - out_y * (gap - run)), Vector2(0.0, -out_y))
+		else:
+			var gap := JAW_SIDE_GAP
+			var run := CUSHION_DEPTH * JAW_SIDE_SLOPE
+			for along: float in [-1.0, 1.0]:
+				_add_jaw(segments, pocket, Vector2(pocket.x + along * gap, edge_y),
+					Vector2(pocket.x + along * (gap - run), edge_y + out_y * CUSHION_DEPTH), Vector2(along, 0.0))
+		all.append(segments)
+	return all
+
+
+## Uma quina: a face da boca de `knuckle` até `wood`, e o nariz de `knuckle` para
+## longe da caçapa, na direção `away`.
+static func _add_jaw(
+	segments: PackedFloat64Array, pocket: Vector2, knuckle: Vector2, wood: Vector2, away: Vector2
+) -> void:
+	var face := wood - knuckle
+	var normal := Vector2(face.y, -face.x) / sqrt(face.x * face.x + face.y * face.y)
+	var to_pocket := pocket - knuckle
+	if normal.x * to_pocket.x + normal.y * to_pocket.y < 0.0:
+		normal = -normal
+	segments.append_array(PackedFloat64Array([knuckle.x, knuckle.y, wood.x, wood.y, normal.x, normal.y]))
+	# O nariz: perpendicular à saída da tabela, e a normal aponta para o pano.
+	var nose_end := knuckle + away * (POCKET_RADIUS + BALL_RADIUS)
+	var cloth := Vector2(-away.y, away.x)
+	if (cloth.x * (TABLE_WIDTH * 0.5 - knuckle.x) + cloth.y * (TABLE_HEIGHT * 0.5 - knuckle.y)) < 0.0:
+		cloth = -cloth
+	segments.append_array(PackedFloat64Array([knuckle.x, knuckle.y, nose_end.x, nose_end.y, cloth.x, cloth.y]))
 
 
 static func _bounce_cushions(
-	spots: PackedFloat64Array, speed: PackedFloat64Array, live: PackedByteArray, count: int
+	spots: PackedFloat64Array, speed: PackedFloat64Array, live: PackedByteArray, count: int,
+	step := 0, events := PackedFloat64Array()
 ) -> void:
 	for ball in count:
 		if live[ball] == 0:
 			continue
-		# Na boca da caçapa não há tabela.
+		# Na boca da caçapa a tabela reta acaba, e no lugar dela estão as quinas.
 		#
-		# Sem isto a borracha atravessa a entrada e a bola **quica** no lugar em que
-		# deveria cair: uma bola mandada no canto volta para o pano, e o jogo fica
-		# com seis buracos que só engolem quem chega pelo meio. A boca é justamente
-		# o pedaço de tabela que não existe.
-		if _in_jaws(spots[ball * 2], spots[ball * 2 + 1]):
+		# Sem a tabela sumir aqui a borracha atravessaria a entrada e a bola
+		# **quicaria** no lugar em que deveria cair. Sem as quinas, a bola que erra
+		# a boca entraria na madeira desenhada e voltaria para o pano teletransportada.
+		var pocket := _jaw_pocket(spots[ball * 2], spots[ball * 2 + 1])
+		if pocket >= 0:
+			_bounce_jaws(spots, speed, ball, _JAWS[pocket], step, events)
 			continue
 		var x := spots[ball * 2]
 		var y := spots[ball * 2 + 1]
 		if x < BALL_RADIUS:
 			spots[ball * 2] = BALL_RADIUS
+			_record(events, step, EVENT_CUSHION, ball, absf(speed[ball * 2]))
 			speed[ball * 2] = absf(speed[ball * 2]) * CUSHION_KEEP
 		elif x > TABLE_WIDTH - BALL_RADIUS:
 			spots[ball * 2] = TABLE_WIDTH - BALL_RADIUS
+			_record(events, step, EVENT_CUSHION, ball, absf(speed[ball * 2]))
 			speed[ball * 2] = -absf(speed[ball * 2]) * CUSHION_KEEP
 		if y < BALL_RADIUS:
 			spots[ball * 2 + 1] = BALL_RADIUS
+			_record(events, step, EVENT_CUSHION, ball, absf(speed[ball * 2 + 1]))
 			speed[ball * 2 + 1] = absf(speed[ball * 2 + 1]) * CUSHION_KEEP
 		elif y > TABLE_HEIGHT - BALL_RADIUS:
 			spots[ball * 2 + 1] = TABLE_HEIGHT - BALL_RADIUS
+			_record(events, step, EVENT_CUSHION, ball, absf(speed[ball * 2 + 1]))
 			speed[ball * 2 + 1] = -absf(speed[ball * 2 + 1]) * CUSHION_KEEP
+
+
+## A bola contra as quinas de uma boca. No meio de um segmento a borracha é um
+## plano (a normal dele); na ponta, a quina arredondada (a normal sai da ponta para
+## o centro da bola). Só quica quem está indo contra a borracha.
+static func _bounce_jaws(
+	spots: PackedFloat64Array, speed: PackedFloat64Array, ball: int,
+	segments: PackedFloat64Array, step: int, events: PackedFloat64Array
+) -> void:
+	for at in range(0, segments.size(), 6):
+		var ax := segments[at]
+		var ay := segments[at + 1]
+		var ex := segments[at + 2] - ax
+		var ey := segments[at + 3] - ay
+		var cx := spots[ball * 2] - ax
+		var cy := spots[ball * 2 + 1] - ay
+		var t := (cx * ex + cy * ey) / (ex * ex + ey * ey)
+		var nx: float
+		var ny: float
+		var gap: float
+		if t > 0.0 and t < 1.0:
+			# A face: distância com sinal até o plano, para a bola rápida que já
+			# passou da linha ainda ser empurrada para o lado certo.
+			nx = segments[at + 4]
+			ny = segments[at + 5]
+			gap = cx * nx + cy * ny
+			if gap >= BALL_RADIUS or gap < -BALL_RADIUS:
+				continue
+		else:
+			if t >= 1.0:
+				continue
+			# A quina (o começo do segmento; a outra ponta é madeira ou nariz reto).
+			var square := cx * cx + cy * cy
+			if square >= BALL_RADIUS * BALL_RADIUS or square < 0.000000001:
+				continue
+			gap = sqrt(square)
+			nx = cx / gap
+			ny = cy / gap
+		var push := BALL_RADIUS - gap
+		spots[ball * 2] += nx * push
+		spots[ball * 2 + 1] += ny * push
+		var into := speed[ball * 2] * nx + speed[ball * 2 + 1] * ny
+		if into >= 0.0:
+			continue
+		_record(events, step, EVENT_CUSHION, ball, -into)
+		var bounce := into * (1.0 + CUSHION_KEEP)
+		speed[ball * 2] -= nx * bounce
+		speed[ball * 2 + 1] -= ny * bounce
+
+
+static func _record(events: PackedFloat64Array, step: int, kind: int, ball: int, strength: float) -> void:
+	events.append(float(step))
+	events.append(float(kind))
+	events.append(float(ball))
+	events.append(strength)
 
 
 ## O inglês numa tabela: se a bola tacada quicou neste passo, empurra a saída
@@ -990,11 +1269,20 @@ static func _english_kick(
 ## Elástica e de massas iguais: a componente da velocidade relativa ao longo da
 ## linha dos centros troca de dono, e o resto passa reto. É a conta de uma linha
 ## que produz a carambola inteira, e é a mesma que uma mesa de verdade faz.
+##
+## A batida é resolvida no **instante do contato**, e não onde o passo encontrou as
+## bolas já encavaladas. Na força cheia uma bola anda mais da metade do diâmetro
+## por passo, e a normal tirada das bolas encavaladas sai torta: o corte ia para
+## um lado diferente do que a bola fantasma da mira promete, e mais torto quanto
+## mais forte a tacada. Então as duas voltam no tempo até se encostarem (uma
+## equação de segundo grau, uma raiz), trocam a velocidade ali, e andam o resto do
+## passo com a velocidade nova.
 static func _collide_balls(
 	spots: PackedFloat64Array, speed: PackedFloat64Array, live: PackedByteArray,
-	count: int, from: int
+	count: int, from: int, step := 0, events := PackedFloat64Array()
 ) -> int:
 	var cue_hit := -1
+	var touch := BALL_RADIUS * 2.0
 	for a in count:
 		if live[a] == 0:
 			continue
@@ -1004,31 +1292,73 @@ static func _collide_balls(
 			var dx := spots[b * 2] - spots[a * 2]
 			var dy := spots[b * 2 + 1] - spots[a * 2 + 1]
 			var square := dx * dx + dy * dy
-			var touch := BALL_RADIUS * 2.0
-			if square >= touch * touch or square < 0.000000001:
+			# Longe demais para terem se encostado neste passo, em qualquer velocidade
+			# que a mesa tem. É o corte que deixa a conta de cada par barata.
+			if square >= SWEEP_REACH:
 				continue
-			var span := sqrt(square)
+			var rvx := speed[b * 2] - speed[a * 2]
+			var rvy := speed[b * 2 + 1] - speed[a * 2 + 1]
+			# `closing` > 0 quer dizer que, voltando no tempo, elas se aproximam.
+			var closing := dx * rvx + dy * rvy
+			var relative := rvx * rvx + rvy * rvy
+			var limit := touch * touch
+			if square >= limit:
+				# Separadas no fim do passo, mas um raspão fino na força cheia pode ter
+				# começado e acabado dentro dele: a menor distância no passo, sem
+				# divisão nenhuma (`closing / relative` é quando ela acontece).
+				if closing <= 0.0 or closing >= STEP * relative:
+					continue
+				if square * relative - closing * closing >= limit * relative:
+					continue
+			elif square < 0.000000001:
+				continue
+
+			# Quanto tempo atrás elas se encostaram pela primeira vez: a maior raiz de
+			# |d - rv·t| = 2r.
+			var back := -1.0
+			if relative > 0.000000000001:
+				back = (closing + sqrt(closing * closing - relative * (square - limit))) / relative
+			if square >= limit and (back < 0.0 or back > STEP):
+				continue
+			if back >= 0.0 and back <= STEP:
+				spots[a * 2] -= speed[a * 2] * back
+				spots[a * 2 + 1] -= speed[a * 2 + 1] * back
+				spots[b * 2] -= speed[b * 2] * back
+				spots[b * 2 + 1] -= speed[b * 2 + 1] * back
+				dx = spots[b * 2] - spots[a * 2]
+				dy = spots[b * 2 + 1] - spots[a * 2 + 1]
+			else:
+				# Encavaladas sem ter vindo uma contra a outra neste passo (uma tabela
+				# as empurrou juntas): separa, senão o passo seguinte volta a detectar
+				# a mesma batida e as bolas grudam.
+				back = 0.0
+				var overlap := sqrt(square)
+				var slack := (touch - overlap) * 0.5
+				spots[a * 2] -= dx / overlap * slack
+				spots[a * 2 + 1] -= dy / overlap * slack
+				spots[b * 2] += dx / overlap * slack
+				spots[b * 2 + 1] += dy / overlap * slack
+				dx = spots[b * 2] - spots[a * 2]
+				dy = spots[b * 2 + 1] - spots[a * 2 + 1]
+			var span := sqrt(dx * dx + dy * dy)
 			var nx := dx / span
 			var ny := dy / span
 
-			# Separa antes de trocar a velocidade: com as duas ainda encavaladas, o
-			# passo seguinte volta a detectar a mesma batida e as bolas grudam.
-			var slack := (touch - span) * 0.5
-			spots[a * 2] -= nx * slack
-			spots[a * 2 + 1] -= ny * slack
-			spots[b * 2] += nx * slack
-			spots[b * 2 + 1] += ny * slack
-
-			var rvx := speed[b * 2] - speed[a * 2]
-			var rvy := speed[b * 2 + 1] - speed[a * 2 + 1]
 			var along := rvx * nx + rvy * ny
+			if along <= 0.0:
+				var impulse := along * BALL_KEEP
+				speed[a * 2] += nx * impulse
+				speed[a * 2 + 1] += ny * impulse
+				speed[b * 2] -= nx * impulse
+				speed[b * 2 + 1] -= ny * impulse
+				_record(events, step, EVENT_BALL, a, -along)
+			if back > 0.0:
+				spots[a * 2] += speed[a * 2] * back
+				spots[a * 2 + 1] += speed[a * 2 + 1] * back
+				spots[b * 2] += speed[b * 2] * back
+				spots[b * 2 + 1] += speed[b * 2 + 1] * back
 			if along > 0.0:
 				continue
-			var impulse := along * BALL_KEEP
-			speed[a * 2] += nx * impulse
-			speed[a * 2 + 1] += ny * impulse
-			speed[b * 2] -= nx * impulse
-			speed[b * 2 + 1] -= ny * impulse
 
 			if cue_hit < 0:
 				if a == from:
@@ -1040,20 +1370,42 @@ static func _collide_balls(
 
 static func _sink(
 	spots: PackedFloat64Array, speed: PackedFloat64Array,
-	live: PackedByteArray, count: int, potted: PackedInt32Array
+	live: PackedByteArray, count: int, potted: PackedInt32Array, pockets: PackedInt32Array,
+	step := 0, events := PackedFloat64Array()
 ) -> void:
 	for ball in count:
 		if live[ball] == 0:
 			continue
-		var spot := Vector2(spots[ball * 2], spots[ball * 2 + 1])
-		for pocket: Vector2 in POCKETS:
-			if spot.distance_to(pocket) > POCKET_RADIUS:
-				continue
-			live[ball] = 0
-			speed[ball * 2] = 0.0
-			speed[ball * 2 + 1] = 0.0
-			potted.append(ball)
-			break
+		var x := spots[ball * 2]
+		var y := spots[ball * 2 + 1]
+		# A caçapa mais perto. Cai quem está no círculo de captura dela, ou — a rede
+		# de segurança — com o centro fora do pano por mais de um raio: com as
+		# quinas, só o corredor de uma boca leva a bola até lá.
+		var nearest := 0
+		var best := INF
+		for index in POCKETS.size():
+			var pocket: Vector2 = POCKETS[index]
+			var dx := x - pocket.x
+			var dy := y - pocket.y
+			var square := dx * dx + dy * dy
+			if square < best:
+				best = square
+				nearest = index
+		var gone := (
+			best <= POCKET_RADIUS * POCKET_RADIUS
+			or x < -BALL_RADIUS or x > TABLE_WIDTH + BALL_RADIUS
+			or y < -BALL_RADIUS or y > TABLE_HEIGHT + BALL_RADIUS
+		)
+		if not gone:
+			continue
+		var vx := speed[ball * 2]
+		var vy := speed[ball * 2 + 1]
+		_record(events, step, EVENT_POCKET, ball, sqrt(vx * vx + vy * vy))
+		live[ball] = 0
+		speed[ball * 2] = 0.0
+		speed[ball * 2 + 1] = 0.0
+		potted.append(ball)
+		pockets.append(nearest)
 
 
 static func _set_position(state: MatchState, ball: int, spot: Vector2) -> void:
@@ -1085,16 +1437,24 @@ func outcome(state: MatchState) -> Outcome:
 func status_hint(state: MatchState) -> String:
 	if winner_of(state) >= 0:
 		return ""
-	if ball_in_hand(state):
-		return "Falta. Ponha a branca onde quiser."
 	if has_cue_ball(state):
-		var target := target_ball(state)
-		if target >= 0:
-			return "Bola da vez: %s." % BRAZILIAN_NAMES[(kind_of_ball(state, target) - 1) % 7]
-		return ""
-	return "Escolha uma das suas %s e bata numa do adversário." % GROUP_NAMES[
-		group_of(turn_of(state)) % GROUP_NAMES.size()
-	]
+		var hand := int(state.meta.get(HAND, 0))
+		if hand == HAND_KITCHEN:
+			return "Arraste a branca e abra o jogo"
+		if hand != 0:
+			return "Branca na mão: arraste para onde quiser"
+		if is_breaking(state):
+			return "Abra o jogo"
+		var seat := turn_of(state)
+		if on_the_eight(state, seat):
+			return "Toque na caçapa da bola 8"
+		var group := seat_group(state, seat)
+		if group < 0:
+			return "Mesa aberta: derrube lisa ou listrada"
+		return "Derrube uma das %s" % EIGHT_GROUP_NAMES[group]
+	if group_of(turn_of(state)) == 0:
+		return "Escolha uma azul e derrube uma laranja"
+	return "Escolha uma laranja e derrube uma azul"
 
 
 func notation(state: MatchState, move: Move) -> String:
@@ -1105,16 +1465,16 @@ func notation(state: MatchState, move: Move) -> String:
 
 
 ## O melhor entre os candidatos, e o critério é simples porque a busca não é: cada
-## tacada é simulada numa cópia da mesa, e vale a que mata o que interessa sem
-## fazer falta.
+## tacada é simulada numa cópia da mesa e julgada pela mesma regra da partida, e
+## vale a que mata o que interessa sem fazer falta.
 ##
 ## Não há alfa-beta aqui. O `Bot` do app procura em profundidade contando lances
-## discretos, e uma tacada não é discreta — o galho seguinte depende de onde dez
+## discretos, e uma tacada não é discreta — o galho seguinte depende de onde as
 ## bolas pararam. Um passo só, simulado de verdade, joga melhor que uma árvore
 ## rasa sobre uma aproximação.
 func best_move(state: MatchState, moves: Array[Move]) -> Move:
 	var best: Move = null
-	var best_score := -1000.0
+	var best_score := -INF
 	for move in moves:
 		var score := _score_shot(state, move)
 		if score > best_score:
@@ -1123,6 +1483,9 @@ func best_move(state: MatchState, moves: Array[Move]) -> Move:
 	return best
 
 
+## Quanto vale a tacada para quem está na vez. Na 8, o lance sai daqui com a
+## caçapa cantada: a física não depende do canto, então o bot canta a caçapa em
+## que a 8 cai na simulação.
 func _score_shot(state: MatchState, move: Move) -> float:
 	if kind_of(move) == PLACE:
 		# Pôr a branca perto do meio abre mais ângulos que encostá-la numa tabela.
@@ -1130,23 +1493,32 @@ func _score_shot(state: MatchState, move: Move) -> float:
 		return -spot.distance_to(Vector2(TABLE_WIDTH * 0.5, TABLE_HEIGHT * 0.5))
 
 	var seat := turn_of(state)
-	var mine := group_of(seat)
+	var targets := legal_targets(state, seat)
+	var eight := on_the_eight(state, seat)
+	var breaking := is_breaking(state)
 	var trial := state.clone()
-	var target := target_ball(trial)
 	var report := simulate(trial, ball_of(move), velocity_of(move), spin_of(move))
-	var potted: PackedInt32Array = report["potted"]
+	if needs_call(state):
+		move.path = _with_call(move.path, _eight_pocket(state, report))
 	var first: int = report["first"]
+	var foul: bool = report["cue"] or first < 0 or not targets.has(first)
+	_judge(trial, seat, ball_of(move), report, foul, eight, breaking, called_pocket_of(move))
 
-	if report["cue"] and has_cue_ball(state):
+	var champion := winner_of(trial)
+	if champion == seat:
+		return 1000.0
+	if champion == 1 - seat:
+		return -1000.0
+	if foul:
 		return -100.0
-	if not _legal_first_hit(state, seat, target, first):
-		return -100.0
-
 	var score := 0.0
-	for ball in potted:
+	var mine := seat_group(trial, seat)
+	for ball in report["potted"]:
+		var group := group_of_ball(state, ball)
 		if has_cue_ball(state):
-			score += 10.0 if ball == target else 4.0
-		elif kind_of_ball(state, ball) == mine:
+			# Bola do adversário na caçapa adianta o lado dele.
+			score += 10.0 if group == mine or breaking else -4.0
+		elif group == mine:
 			# Perder uma bola sua é perder um projétil **e** aproximar o outro do
 			# fim. Dois prejuízos numa tacada só, e por isso ela pesa mais que o
 			# ganho de matar uma.
@@ -1154,3 +1526,21 @@ func _score_shot(state: MatchState, move: Move) -> float:
 		else:
 			score += 10.0
 	return score
+
+
+## A caçapa em que a 8 caiu na tacada simulada, ou 0 se ela não caiu.
+static func _eight_pocket(state: MatchState, report: Dictionary) -> int:
+	var potted: PackedInt32Array = report["potted"]
+	var pockets: PackedInt32Array = report["pockets"]
+	for index in potted.size():
+		if kind_of_ball(state, potted[index]) == EIGHT:
+			return pockets[index]
+	return 0
+
+
+static func _with_call(path: PackedInt32Array, pocket: int) -> PackedInt32Array:
+	var called := path.duplicate()
+	while called.size() < PATH_SIZE:
+		called.append(0 if called.size() < POCKET_AT else -1)
+	called[POCKET_AT] = pocket
+	return called

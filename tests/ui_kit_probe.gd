@@ -342,7 +342,7 @@ func _probe_segments() -> void:
 	control.set_current(1)
 	_equals(control.current, 1, "trocar por código funciona")
 	_equals(heard.size(), 1, "sem avisar — quem trocou já sabe")
-	control.setup(PackedStringArray(["Mata-mata", "Brasileira"]), 1)
+	control.setup(PackedStringArray(["Mata-mata", "Bola 8"]), 1)
 	_equals(control.segment_count(), 2, "refazer troca os segmentos")
 	_equals(control._row.get_child_count(), 2, "sem deixar os velhos na fileira")
 	_equals(control.current, 1, "e marca o pedido")
@@ -578,12 +578,9 @@ func _probe_table_rules() -> void:
 		state_of.call(uno_on, "Esquecer o UNO"), "+%d cartas" % UnoRules.CATCH_PENALTY,
 		"a multa do grito vem da regra"
 	)
-	var brazilian := TableRules.for_game(&"pool", {"format": PoolRules.Format.BRAZILIAN})
-	_equals(state_of.call(brazilian, "Formato"), "brasileira", "a sinuca reflete o formato")
-	_check(
-		state_of.call(brazilian, "Falta").begins_with(str(PoolRules.FOUL_POINTS)),
-		"a falta da brasileira vale os pontos da regra"
-	)
+	var eight := TableRules.for_game(&"pool", {"format": PoolRules.Format.EIGHT_BALL})
+	_equals(state_of.call(eight, "Formato"), "bola 8", "a sinuca reflete o formato")
+	_equals(state_of.call(eight, "Falta"), "branca na mão em qualquer lugar", "a falta da Bola 8 dá a branca na mão")
 	var knockout := TableRules.for_game(&"pool", {"format": PoolRules.Format.KNOCKOUT})
 	_equals(state_of.call(knockout, "Falta"), "passa a vez", "no mata-mata a falta passa a vez")
 	_equals(

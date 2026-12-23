@@ -2,10 +2,9 @@ extends TableMatch
 
 ## Uma partida de sinuca: a mesa, a mira, e a tacada acontecendo.
 ##
-## Em cima, o placar "Jogador 1 VS Jogador 2" com as bolas que cada um já tirou;
-## embaixo, a mesa com a largura toda. Os controles (mira, barra de força e
-## seletor de efeito) moram em [PoolView], em volta da mesa: tudo o que não é a
-## mesa rouba espaço de onde se mira, e por isso não há barra de ações.
+## A mesa vista de cima na altura toda da tela, sem barra no topo. De cada lado,
+## uma faixa: os botões, o jogador ([PoolSeat]) e os controles, que moram em
+## [PoolView] junto com a mesa.
 ##
 ## ## O que viaja é a tacada, não a mesa
 ##
@@ -27,23 +26,24 @@ const AFTER_SHOT := 0.35
 ## Quanto o bot "pensa" antes de tacar. Ele não pensa — escolhe entre candidatos
 ## simulados —, mas sem a pausa a vez dele acontece entre dois quadros.
 const BOT_THINK := 0.7
-## Largura da etiqueta de cada jogador no placar, na base deitada de 768.
-const TAG_WIDTH := 140.0
-## As bolinhas do placar: raio e passo, em pixels da base.
-const TROPHY_RADIUS := 8.0
-const TROPHY_STEP := 19.0
+## Os botões das faixas, na base de 432 de altura, e o topo deles na régua dos
+## controles da [PoolView].
+const BUTTON := 34.0
+const BUTTON_TOP := 12.0
+## A faixa de altura de cada jogador, na mesma régua: entre os botões e a roda.
+const SEAT_TOP := 84.0
+const SEAT_BOTTOM := SEAT_TOP + PoolSeat.TALL
 
 var _rules := PoolRules.new()
 
 var _view: PoolView = null
-var _hint: Label = null
-## As duas etiquetas da coluna, uma por assento, com a cor das bolas de cada um.
-var _tags: Array[PlayerTag] = []
-## Ao lado de cada etiqueta, as bolas que aquele assento já tirou da mesa.
-var _trays: Array[Control] = []
-## "3 : 1" entre as duas etiquetas.
-var _score: Label = null
-var _bar: MatchBar = null
+## Os dois jogadores, o assento 0 à esquerda.
+var _seats: Array[PoolSeat] = []
+## Os botões de cada faixa: sair e relatar à esquerda, conversa e regras à direita.
+var _corners: Array[HBoxContainer] = []
+var _leave_button: LeaveButton = null
+## A conversa fala por cima do pano, longe do meio, onde a partida fala.
+var _talk: Banner = null
 var _overlay: Control = null
 var _overlay_title: Label = null
 var _result_header: ResultHeader = null
@@ -62,8 +62,6 @@ func _ready() -> void:
 	_build()
 
 	Game.begin_match()
-	_bar.bind()
-	_bar.status.counts_rounds = false
 	_take_seats(2)
 
 	_refresh()
@@ -100,79 +98,64 @@ func _build() -> void:
 	safe.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(safe)
 
-	var shell := VBoxContainer.new()
-	shell.add_theme_constant_override("separation", 0)
-	safe.add_child(shell)
-
-	# A barra é montada aqui e ligada à partida depois de `begin_match()`: é ele
-	# que decide se o relógio conta de agora ou da partida retomada.
-	_bar = MatchBar.new()
-	_bar.compact = true
-	_bar.leave_confirmed.connect(_leave)
-	shell.add_child(_bar)
-
-	var pad := MarginContainer.new()
-	pad.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	for side in ["left", "right", "bottom"]:
-		pad.add_theme_constant_override("margin_" + side, 12)
-	pad.add_theme_constant_override("margin_top", 8)
-	shell.add_child(pad)
-
-	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", AppTheme.SPACE_S)
-	pad.add_child(column)
-
-	# O placar mora na barra, no lugar do título, como no protótipo: as duas
-	# etiquetas, as bolas que cada um já tirou da mesa encostadas nela, e "3 : 1"
-	# no meio. A altura toda debaixo da barra fica para a mesa.
-	var scoreboard := HBoxContainer.new()
-	scoreboard.alignment = BoxContainer.ALIGNMENT_CENTER
-	scoreboard.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scoreboard.add_theme_constant_override("separation", 8)
-	_bar.replace_words(scoreboard)
-	for seat in 2:
-		var tag := PlayerTag.new()
-		tag.shape = PlayerTag.Shape.TAG
-		# Alta o bastante para a bolacha (mínimo de 40, a 78% da altura) caber.
-		tag.custom_minimum_size = Vector2(TAG_WIDTH, 52.0)
-		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		_tags.append(tag)
-		var tray := Control.new()
-		tray.custom_minimum_size = Vector2(TROPHY_STEP * 5.0, 52.0)
-		tray.draw.connect(_draw_trophies.bind(tray, seat))
-		_trays.append(tray)
-		# Espelhado: as bolas ficam do lado de dentro, perto do placar.
-		for node: Control in ([tag, tray] if seat == 0 else [tray, tag]):
-			scoreboard.add_child(node)
-		if seat == 0:
-			_score = Label.new()
-			_score.add_theme_font_override("font", AppTheme.display(700))
-			_score.add_theme_font_size_override("font_size", 22)
-			_score.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			scoreboard.add_child(_score)
-
-	# A instrução numa pílula logo acima da mesa: limão quando é com você.
-	_hint = Label.new()
-	_hint.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	_hint.add_theme_font_override("font", AppTheme.font(800))
-	_hint.add_theme_font_size_override("font_size", 13)
-	column.add_child(_hint)
-
 	var stage := Control.new()
-	stage.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	column.add_child(stage)
+	safe.add_child(stage)
 
 	_view = PoolView.new()
 	_view.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_view.state = _state
 	_view.shot_aimed.connect(_on_shot_aimed)
-	_view.ball_placed.connect(_on_ball_placed)
 	stage.add_child(_view)
 
-	# Na barra, e não sobre a mesa: no alto da mesa ficam as caçapas de cima.
-	_banner = _bar.notice
+	for seat in 2:
+		var player := PoolSeat.new()
+		_seats.append(player)
+		stage.add_child(player)
+		var corner := HBoxContainer.new()
+		corner.alignment = BoxContainer.ALIGNMENT_CENTER
+		corner.add_theme_constant_override("separation", 3)
+		_corners.append(corner)
+		stage.add_child(corner)
+
+	_banner = Banner.new()
+	stage.add_child(_banner)
+	_talk = Banner.new()
+	stage.add_child(_talk)
+
+	_leave_button = LeaveButton.new()
+	_leave_button.confirmed.connect(_leave)
+	_corners[0].add_child(_leave_button)
+	_corners[0].add_child(ReportButton.new())
+	if Game.mode == Game.Mode.ONLINE:
+		var chat := ChatButton.new()
+		chat.notice = _talk
+		_corners[1].add_child(chat)
+	_corners[1].add_child(MatchBar.help_button())
+	for corner in _corners:
+		for button: Button in corner.get_children():
+			button.custom_minimum_size = Vector2(BUTTON, BUTTON)
+
+	# Depois da vista: ela mede as faixas no mesmo sinal, e ligou primeiro.
+	_view.resized.connect(_lay_out)
+	_lay_out()
 
 	_build_overlay()
+
+
+func _lay_out() -> void:
+	for side in 2:
+		_place(_seats[side], _view.lane_rect(side, SEAT_TOP, SEAT_BOTTOM))
+		var corner := _view.lane_rect(side, BUTTON_TOP, SEAT_TOP)
+		_place(_corners[side], Rect2(corner.position, Vector2(corner.size.x, BUTTON)))
+	var table := _view.lane_rect(0, 0.0, PoolView.STAGE)
+	var cloth := Rect2(table.size.x, 0.0, _view.size.x - table.size.x * 2.0, 46.0)
+	_place(_banner, Rect2(Vector2(cloth.position.x, _view.size.y * 0.5 - 23.0), cloth.size))
+	_place(_talk, Rect2(Vector2(cloth.position.x, _view.size.y * 0.14), cloth.size))
+
+
+static func _place(control: Control, rect: Rect2) -> void:
+	control.position = rect.position
+	control.size = rect.size
 
 
 func _build_overlay() -> void:
@@ -254,55 +237,65 @@ func _can_act() -> bool:
 	)
 
 
-func _on_shot_aimed(ball: int, direction: Vector2, power: float, spin := Vector2.ZERO) -> void:
+func _on_shot_aimed(
+	ball: int, direction: Vector2, power: float, spin := Vector2.ZERO, pocket := -1,
+	spot := Vector2.INF
+) -> void:
 	if not _can_act():
 		return
-	_submit(PoolRules.shot(ball, direction, power, spin))
-
-
-func _on_ball_placed(spot: Vector2) -> void:
-	if not _can_act():
+	if PoolRules.needs_call(_state) and pocket < 0:
+		_banner.show_message("Toque na caçapa em que a 8 vai cair.", Banner.Kind.ALERT)
+		_view.shake()
 		return
-	_submit(PoolRules.placement(spot))
+	# A branca que estava na mão é posta no mesmo gesto da tacada: dois lances.
+	if spot.is_finite() and not _submit(PoolRules.placement(spot)):
+		return
+	_submit(PoolRules.shot(ball, direction, power, spin, pocket))
 
 
-## Todo lance local passa por aqui, e passa pela **mesma porta** que um lance de
+## Todo lance daqui passa por aqui, e passa pela **mesma porta** que um lance de
 ## rede: `validate`. Um lance montado pela tela não é mais confiável que um que
 ## chegou pelo fio — ele só foi montado mais perto.
-func _submit(move: Move) -> void:
+func _submit(move: Move) -> bool:
 	var checked := _rules.validate(_state, move.path)
 	if checked == null:
-		return
+		return false
 	if Game.mode == Game.Mode.ONLINE:
 		Net.send_move({"p": checked.path, "pr": 0}, _state.ply)
 	_play(checked)
+	return true
 
 
+## Pôr a branca é na hora. A tacada segura a mesa até a animação acabar.
 func _play(move: Move) -> void:
+	var table := _state
+	if PoolRules.kind_of(move) == PoolRules.PLACE:
+		_rules.apply_move(table, move)
+		Sound.play(Sound.Cue.TAP)
+		_view.state = table
+		return
 	_busy = true
 	_view.enabled = false
-	var seat := PoolRules.turn_of(_state)
-	var before := PoolRules.score_of(_state, seat)
-	var kind := PoolRules.kind_of(move)
+	_view.hint = ""
+	var seat := PoolRules.turn_of(table)
+	var before := PoolRules.seat_group(table, seat)
 
-	_rules.apply_move(_state, move)
-	if kind == PoolRules.SHOOT:
-		Sound.play(Sound.Cue.MOVE)
-		_view.play(_rules.trace_spots, _rules.trace_live)
-		await get_tree().create_timer(_view.remaining_animation()).timeout
-	else:
-		Sound.play(Sound.Cue.TAP)
-	if not is_inside_tree():
+	_rules.apply_move(table, move)
+	Sound.play(Sound.Cue.MOVE)
+	_view.play(_rules.trace_spots, _rules.trace_live)
+	await _wait(_view.remaining_animation())
+	# A mesa pode ter sido trocada no caminho (revanche, histórico da rede): o fim
+	# desta tacada não fala mais da partida que está na tela.
+	if not is_inside_tree() or _state != table:
 		return
-
-	_view.state = _state
+	_view.state = table
 	_announce(seat, before)
-	await get_tree().create_timer(AFTER_SHOT).timeout
-	if not is_inside_tree():
+	await _wait(AFTER_SHOT)
+	if not is_inside_tree() or _state != table:
 		return
 
 	_busy = false
-	var champion := PoolRules.winner_of(_state)
+	var champion := PoolRules.winner_of(table)
 	if champion != -1:
 		_finish(champion)
 		return
@@ -315,14 +308,18 @@ func _play(move: Move) -> void:
 ## simplesmente para e a vez troca. Sem o aviso, quem levou a falta descobre pelo
 ## placar, e quem a cometeu não descobre.
 func _announce(seat: int, before: int) -> void:
-	if PoolRules.ball_in_hand(_state):
+	if int(_state.meta.get(PoolRules.HAND, 0)) == PoolRules.HAND_ANYWHERE:
 		_banner.show_message(
-			"Falta de %s. A branca fica na mão." % _seat_name(seat), Banner.Kind.ALERT
+			"%s fez falta. Branca na mão!" % _seat_name(seat), Banner.Kind.ALERT
 		)
 		return
-	var gained := PoolRules.score_of(_state, seat) - before
-	if gained > 0:
-		_banner.show_message("%s fez %d." % [_seat_name(seat), gained], Banner.Kind.INFO)
+	# Na Bola 8, a mesa aberta fechou: de quem é cada grupo.
+	var group := PoolRules.seat_group(_state, seat)
+	if PoolRules.has_cue_ball(_state) and before < 0 and group >= 0:
+		_banner.show_message(
+			"%s fica com as %s." % [_seat_name(seat), PoolRules.EIGHT_GROUP_NAMES[group]],
+			Banner.Kind.INFO
+		)
 
 
 # --- bot ----------------------------------------------------------------------
@@ -330,7 +327,7 @@ func _announce(seat: int, before: int) -> void:
 
 func _run_bot() -> void:
 	_bot_pending = true
-	await get_tree().create_timer(BOT_THINK).timeout
+	await _wait(BOT_THINK)
 	if not is_inside_tree() or _busy:
 		_bot_pending = false
 		return
@@ -340,11 +337,9 @@ func _run_bot() -> void:
 		return
 	var choice := _rules.best_move(_state, _rules.generate_moves(_state))
 	_bot_pending = false
-	if choice == null:
-		return
-	if Game.mode == Game.Mode.ONLINE:
-		Net.send_move({"p": choice.path, "pr": 0}, _state.ply)
-	_play(choice)
+	if choice != null and _submit(choice) and not _busy:
+		# Só pôs a branca: a vez continua dele.
+		_refresh()
 
 
 # --- rede ---------------------------------------------------------------------
@@ -366,27 +361,17 @@ func _on_sync_refused() -> void:
 	_banner.show_message("Histórico recusado: a mesa não bate.", Banner.Kind.DANGER)
 
 
-func _on_remote_move(data: Dictionary) -> void:
-	if _abandoned:
-		return
-	var index := int(data.get("n", -1))
-	if index >= 0 and index < _state.ply:
-		return
-	if index > _state.ply:
-		Net.send_sync(_state.history, [])
-		return
-	# Quem mandou tem de ser quem tinha a vez. A legalidade responde "esta tacada
-	# existe", não "esta tacada é sua".
-	var sender := int(data.get("seat", -1))
-	var allowed := PoolRules.turn_of(_state)
-	if sender != allowed:
-		push_warning("Tacada do assento %d recusada: a vez é do %d." % [sender, allowed])
-		return
-	var move := _rules.validate(_state, PackedInt32Array(data.get("p", [])))
-	if move == null:
-		_banner.show_message("Tacada inválida recebida", Banner.Kind.DANGER)
-		return
-	_play(move)
+func _play_remote(move: Move) -> void:
+	await _play(move)
+	if PoolRules.kind_of(move) == PoolRules.PLACE:
+		# Um instante para se ver onde ela foi posta.
+		_refresh()
+		await _wait(AFTER_SHOT)
+
+
+func _clear_view() -> void:
+	_view.enabled = false
+	_view.play([], [])
 
 
 func _on_opponent_left() -> void:
@@ -402,101 +387,76 @@ func _refresh() -> void:
 	_view.state = _state
 	_view.cue_look = seat_look(PoolRules.turn_of(_state))
 	_view.enabled = _can_act()
-	_hint.text = _rules.status_hint(_state).trim_suffix(".")
-	var lit := _can_act()
-	var pill := AppTheme.box(AppTheme.ACCENT if lit else AppTheme.SURFACE_HIGH, 13)
-	pill.content_margin_left = 14
-	pill.content_margin_right = 14
-	pill.content_margin_top = 4
-	pill.content_margin_bottom = 4
-	_hint.add_theme_stylebox_override("normal", pill)
-	_hint.add_theme_color_override("font_color", AppTheme.ACCENT_INK if lit else AppTheme.TEXT_DIM)
-	_refresh_cards()
-
+	_view.hint = _hint_text()
+	var turn := PoolRules.turn_of(_state)
+	for seat in _seats.size():
+		var player := _seats[seat]
+		player.title = _seat_name(seat)
+		player.detail = _seat_detail(seat)
+		player.look = {} if _is_bot(seat) else seat_look(seat)
+		player.photo = _portrait(seat)
+		player.tint = _seat_color(seat)
+		player.active = seat == turn and _champion() == -1
+		player.slots = 7 if PoolRules.has_cue_ball(_state) else PoolRules.KNOCKOUT_PER_GROUP
+		player.taken = _taken(seat)
 	if _bot_is_due():
 		_run_bot()
+	_drain_incoming()
 
 
-func _refresh_cards() -> void:
+## O que a placa diz: o que fazer, na vez de quem segura o aparelho, ou de quem é
+## a vez. Com a mesa andando, nada.
+func _hint_text() -> String:
+	if _busy or _champion() != -1:
+		return ""
+	if _can_act():
+		return _rules.status_hint(_state)
 	var turn := PoolRules.turn_of(_state)
-	for seat in _tags.size():
-		var tag := _tags[seat]
-		# A bolacha na cor das bolas do assento: é a informação principal da tela no
-		# mata-mata, e a etiqueta a carrega no avatar em vez de numa tarja.
-		tag.seat_color = _seat_color(seat)
-		tag.active = seat == turn
-		tag.title = _seat_name(seat)
-		tag.subtitle = _seat_detail(seat)
-		tag.look = {} if _is_bot(seat) else seat_look(seat)
-		# Mata-mata: cinco casas, que é o que cada um tem de tirar. Brasileira: a
-		# fileira cresce com o que entrou.
-		var slots := maxi(
-			PoolRules.trophies(_state, seat).size(),
-			PoolRules.KNOCKOUT_PER_GROUP if not PoolRules.has_cue_ball(_state) else 3
-		)
-		_trays[seat].custom_minimum_size.x = TROPHY_STEP * slots + 2.0
-		_trays[seat].queue_redraw()
-	# O placar do meio: pontos na brasileira, bolas tiradas no mata-mata.
-	var counts := []
-	for seat in 2:
-		counts.append(
-			PoolRules.score_of(_state, seat) if PoolRules.has_cue_ball(_state)
-			else PoolRules.trophies(_state, seat).size()
-		)
-	_score.text = "%d : %d" % counts
+	return "Vez da máquina" if Game.mode == Game.Mode.SOLO else "Vez de %s" % _seat_name(turn)
 
 
-## As bolas que o assento já tirou da mesa, encostadas na etiqueta dele: à
-## esquerda para o da esquerda, à direita para o da direita. Na brasileira com o
-## número, que é o que elas valem.
-func _draw_trophies(tray: Control, seat: int) -> void:
-	var taken := PoolRules.trophies(_state, seat)
-	var font := AppTheme.font(700)
-	var y := tray.size.y * 0.5
-	var slot := func(index: int) -> Vector2:
-		var offset := TROPHY_RADIUS + 1.0 + TROPHY_STEP * index
-		return Vector2(offset if seat == 0 else tray.size.x - offset, y)
-	# No mata-mata cabem exatamente cinco: as casas vazias dizem quanto falta sem
-	# ninguém ter de ler um número.
-	if not PoolRules.has_cue_ball(_state):
-		for index in PoolRules.KNOCKOUT_PER_GROUP:
-			tray.draw_circle(slot.call(index), TROPHY_RADIUS, AppTheme.SURFACE_HIGH)
-	for index in taken.size():
-		var ball := taken[index]
-		var at: Vector2 = slot.call(index)
-		var tint := PoolRules.color_of_ball(_state, ball)
-		tray.draw_circle(at, TROPHY_RADIUS, tint)
-		tray.draw_arc(at, TROPHY_RADIUS, 0.0, TAU, 20, Color(0, 0, 0, 0.4), 1.0, true)
-		if PoolRules.has_cue_ball(_state):
-			var text := str(PoolRules.kind_of_ball(_state, ball))
-			var body := 11
-			var wide := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, body).x
-			tray.draw_circle(at, TROPHY_RADIUS * 0.58, Color(AppTheme.TEXT, 0.95))
-			tray.draw_string(
-				font, at + Vector2(-wide * 0.5, body * 0.36), text,
-				HORIZONTAL_ALIGNMENT_LEFT, -1, body, tint.darkened(0.45)
-			)
+## A foto da conta, para quem joga neste aparelho, ou o busto do avatar. Máquinas
+## e o segundo jogador do mesmo aparelho ganham um sorteado pelo assento, como no
+## boliche.
+func _portrait(seat: int) -> Texture2D:
+	if _is_bot(seat) or (Game.mode != Game.Mode.ONLINE and seat != Game.local_seat):
+		return AvatarBust.texture(Cosmetics.random_look(seat))
+	return Account.local_portrait() if seat == Game.local_seat else AvatarBust.texture(seat_look(seat))
+
+
+## As bolas que o assento já tirou: o número na Bola 8, a cor no mata-mata.
+func _taken(seat: int) -> Array:
+	return Array(PoolRules.trophies(_state, seat)).map(func(ball: int) -> Variant:
+		return (
+			PoolRules.kind_of_ball(_state, ball) if PoolRules.has_cue_ball(_state)
+			else PoolRules.color_of_ball(_state, ball)
+		)
+	)
 
 
 ## A cor do assento: no mata-mata é a das bolas dele — e essa **é** a informação
 ## principal da tela, porque ela diz com quais bolas ele taca e quais ele tem de
-## matar. Na brasileira os dois tacam com a mesma branca, então a cor volta a ser
-## só o latão de "é a sua vez".
+## matar. Na Bola 8 os dois tacam com a mesma branca, e a cor volta a ser só
+## a da bolacha.
 func _seat_color(seat: int) -> Color:
 	if PoolRules.has_cue_ball(_state):
-		return AppTheme.ACCENT
+		return AppTheme.COASTER
 	return PoolRules.GROUP_COLORS[PoolRules.group_of(seat) % PoolRules.GROUP_COLORS.size()]
 
 
-## O que falta **ao adversário**, e não a ele.
+## O que falta.
 ##
-## No mata-mata a conta que decide a partida é quantas bolas do outro ainda estão
-## na mesa: é isso que precisa chegar a zero. Mostrar as próprias seria mostrar
-## quantos projéteis sobraram, que é outra pergunta — e a resposta errada para a
-## que se está fazendo ao olhar o placar.
+## No mata-mata, **ao adversário**: a conta que decide a partida é quantas bolas do
+## outro ainda estão na mesa, e é isso que precisa chegar a zero. Na Bola 8, ao
+## próprio assento: o grupo dele, ou que ele já está na 8.
 func _seat_detail(seat: int) -> String:
 	if PoolRules.has_cue_ball(_state):
-		return "%d pontos" % PoolRules.score_of(_state, seat)
+		var group := PoolRules.seat_group(_state, seat)
+		if group < 0:
+			return "mesa aberta"
+		if PoolRules.on_the_eight(_state, seat):
+			return "na bola 8"
+		return PoolRules.EIGHT_GROUP_NAMES[group]
 	var hunting := PoolRules.group_of(1 - seat)
 	return "faltam %d" % PoolRules.balls_left(_state, hunting)
 
@@ -517,6 +477,7 @@ func _seat_name(seat: int) -> String:
 func _finish(champion: int) -> void:
 	Sound.play(Sound.Cue.WIN)
 	_view.enabled = false
+	_view.hint = ""
 	if champion == -2:
 		_overlay_title.text = "Empate"
 	else:
@@ -541,7 +502,7 @@ func _restart() -> void:
 	_state = _rules.initial_state()
 	_busy = false
 	_bot_pending = false
-	_view.play([], [])
+	_clear_view()
 	_overlay.visible = false
 	_refresh()
 
@@ -552,9 +513,9 @@ func go_back() -> void:
 	if _overlay.visible:
 		_leave()
 		return
-	_bar.leave.ask()
+	_leave_button.ask()
 
 
-## Onde a reação do chat de `seat` aparece (ver `ChatButton`): a etiqueta dele.
+## Onde a reação do chat de `seat` aparece (ver `ChatButton`): o retrato dele.
 func chat_spot(seat: int) -> Rect2:
-	return ChatButton.spot_of(_tags[seat]) if seat >= 0 and seat < _tags.size() else Rect2()
+	return ChatButton.spot_of(_seats[seat].face()) if seat >= 0 and seat < _seats.size() else Rect2()

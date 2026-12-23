@@ -2473,7 +2473,7 @@ func _test_looks_in_games() -> void:
 	var readers := {
 		Game.LUDO: func(scene: Node) -> Dictionary: return scene._tags[1].look,
 		Game.UNO: func(scene: Node) -> Dictionary: return scene._tags[1].look,
-		Game.POOL: func(scene: Node) -> Dictionary: return scene._tags[1].look,
+		Game.POOL: func(scene: Node) -> Dictionary: return scene._seats[1].look,
 		Game.BATTLESHIP: func(scene: Node) -> Dictionary: return scene.get_node("%TopTag").look,
 		Game.BOWLING: func(scene: Node) -> Dictionary: return scene._card.looks[1],
 		Game.MONOPOLY: func(scene: Node) -> Dictionary: return scene._cards[1].look,
@@ -2539,10 +2539,12 @@ func _test_chat() -> bool:
 			"%s em rede tem o balão da conversa (%d)" % [case[1], found.size()]
 		)
 		# O aviso da partida é o da barra: um `Banner` solto na tela voltaria a
-		# cobrir a mesa.
+		# cobrir a mesa. A sinuca não tem barra: a conversa fala no alto do pano,
+		# longe do meio, onde a partida fala.
 		_check(
-			found.size() == 1 and scene.get("_banner") == found[0].notice,
-			"%s avisa pela barra" % case[1]
+			found.size() == 1 and found[0].notice != null
+			and scene.get("_talk" if case[1] == Game.POOL else "_banner") == found[0].notice,
+			"%s: a conversa avisa no lugar dela" % case[1]
 		)
 		# A reação sobe da etiqueta de quem a mandou: a tela tem de saber onde fica
 		# cada assento, e os dois lugares não podem ser o mesmo.
