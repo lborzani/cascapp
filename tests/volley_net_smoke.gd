@@ -158,6 +158,23 @@ func _probe_return(url: String) -> void:
 	_check(_shown(old) >= _sum(score), "com o placar de agora (%d pontos)" % _shown(old))
 	await _advances()
 
+	print("o app em segundo plano")
+	old = _games[0]._judge
+	_games[old].notification(NOTIFICATION_APPLICATION_PAUSED)
+	_games[old].set_physics_process(false)
+	var other := (old + 1) % SEATS
+	from = _games[other]._net.tick
+	await _wait(1.0)
+	_check(_games[other]._judge != old and _games[other]._net.tick > from + 30, "o juiz passa a vez, e a partida não para (%d ticks em 1 s)" % (_games[other]._net.tick - from))
+	var judge: Node3D = _games[_games[other]._judge]
+	var spot_of: int = judge.places.find(old)
+	await _until(func() -> bool: return judge._machine[spot_of])
+	_check(not _links[judge.seat].bot_seats.has(old), "um bot joga por ele, sem o relay ter notado")
+	_games[old].set_physics_process(true)
+	await _until(func() -> bool: return not _games[old]._resync and _games[old]._net.confirmed >= 0 and not judge._machine[spot_of])
+	_check(_same(func(m: Node3D) -> Variant: return m._judge), "na volta ele joga de novo, com um juiz só: %s" % [_judges()])
+	await _advances()
+
 	print("a revanche")
 	await _finish()
 	await get_tree().process_frame

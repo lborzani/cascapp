@@ -348,7 +348,7 @@ func _settle() -> void:
 	if _is_bot(_judge) and not _resync:
 		_elect()
 	for i in 4:
-		if _is_bot(places[i]):
+		if _is_bot(places[i]) or (_judging() and i != mine and not _machine[i] and _net.gone(i)):
 			if not _machine[i]:
 				_machine[i] = true
 				_net.forget(i)
@@ -395,6 +395,16 @@ func _on_link_lost() -> void:
 func _on_link_restored() -> void:
 	if _resync:
 		_banner.show_message("Conexão de volta.", Banner.Kind.INFO)
+
+
+## O app foi para segundo plano e congela: o juiz passa a vez antes, ou a partida pararia
+## para todos até o relay notar. Na volta ele pergunta como ela está e entra como convidado.
+func _notification(what: int) -> void:
+	if what != NOTIFICATION_APPLICATION_PAUSED or link == null or _start_at == WAITING:
+		return
+	if _judging() and not _resync and _first_person(seat) != seat:
+		link.send_live(VolleyNet.LOADED, _tick, PackedByteArray([1]), true)
+		_resync = true
 
 
 func _on_link_over() -> void:

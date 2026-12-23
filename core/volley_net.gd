@@ -47,6 +47,9 @@ const AHEAD_MAX := 45
 ## jogador para.
 const LATE_MAX := 15
 const SILENT := 30
+## Sem notícia por isto (ticks), um bot joga no lugar até ela chegar: o relay leva até 50 s
+## para notar um app em segundo plano.
+const GONE := 90
 ## Por quantos ticks a folga é medida, e a parte das entradas que pode chegar atrasada.
 const WINDOW := 60
 const LATE_SHARE := 0.05
@@ -79,6 +82,8 @@ var _events: Array[Dictionary] = []
 # direcional, o aperto atrasado e as folgas.
 var _inbox: Array[Dictionary] = []
 var _seen: Array[int] = []
+## O tick em que a última notícia de cada um chegou.
+var _heard: Array[int] = []
 var _held: Array[Vector2] = []
 var _late: Array[int] = []
 var _slack: Array[Array] = []
@@ -117,12 +122,14 @@ func _init(match_sim: VolleySim, index: int) -> void:
 func _clear_inbox() -> void:
 	_inbox.clear()
 	_seen.clear()
+	_heard.clear()
 	_held.clear()
 	_late.clear()
 	_slack.clear()
 	for i in sim.athletes.size():
 		_inbox.append({})
 		_seen.append(-1)
+		_heard.append(tick)
 		_held.append(Vector2.ZERO)
 		_late.append(0)
 		_slack.append([])
@@ -171,12 +178,14 @@ func take_input(who: int, newest: int, body: PackedByteArray) -> void:
 			if tick - t <= LATE_MAX:
 				_late[who] |= buttons
 	_seen[who] = newest
+	_heard[who] = tick
 
 
 ## A cadeira de `who` trocou de dono: o que chegou do anterior não vale.
 func forget(who: int) -> void:
 	_inbox[who].clear()
 	_seen[who] = -1
+	_heard[who] = tick
 	_held[who] = Vector2.ZERO
 	_late[who] = 0
 	_slack[who].clear()
@@ -185,6 +194,11 @@ func forget(who: int) -> void:
 ## Já chegou alguma entrada de `who` desde o começo, ou desde [method forget].
 func hears(who: int) -> bool:
 	return _seen[who] >= 0
+
+
+## `who` está calado há tempo demais para ser só a rede.
+func gone(who: int) -> bool:
+	return tick - _heard[who] > GONE
 
 
 # --- o juiz -----------------------------------------------------------------------
@@ -435,6 +449,7 @@ func take_over() -> void:
 		# A lista continua a do anterior, para ninguém ouvir de novo nem perder nada.
 		var all := _last_body.slice(_last_body.size() - LOG * EVENT)
 		_log = all.slice(0, mini(_count, LOG) * EVENT)
+	_heard.fill(tick)
 	_mine.clear()
 	_early.clear()
 	_shift = 0
