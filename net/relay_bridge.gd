@@ -228,6 +228,11 @@ func room_code() -> String:
 	return _room
 
 
+## O jogo da sala. Quem entrou por código só o conhece quando a cadeira sai.
+func game() -> StringName:
+	return StringName(_game)
+
+
 func capacity() -> int:
 	return _capacity
 
@@ -598,6 +603,7 @@ func _handle(message: Dictionary) -> void:
 			_seat = int(message.get("seat", 0))
 			_capacity = int(message.get("seats", MIN_SEATS))
 			_key = str(message.get("key", ""))
+			_game = str(message.get("game", _game))
 			var before := _present
 			_present = PackedInt32Array(message.get("present", []))
 			seated.emit(_seat, _capacity)

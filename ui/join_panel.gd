@@ -274,7 +274,7 @@ func _show_waiting() -> void:
 		return
 	var capacity := Pairing.relay.capacity()
 	waiting.emit(
-		Game.game_id, Pairing.relay.room_code(), Pairing.relay.present_seats(),
+		Pairing.relay.game(), Pairing.relay.room_code(), Pairing.relay.present_seats(),
 		capacity, Pairing.relay.seat()
 	)
 	if capacity > 2:

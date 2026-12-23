@@ -853,6 +853,12 @@ func _probe_host() -> void:
 	_check(waiting._hint.text.contains("saiu"), "e fica sabendo quando quem abriu saiu")
 	waiting.free()
 
+	# Quem digitou o código estava em outro jogo; o da sala vem com a cadeira.
+	var guest := RelayBridge.new()
+	guest._handle({"t": "joined", "seat": 1, "seats": 4, "game": "volley", "present": [0, 1]})
+	_equals(guest.game(), Game.VOLLEY, "o convidado sabe o jogo da sala antes de a partida começar")
+	guest.free()
+
 	screen.queue_free()
 	await get_tree().process_frame
 	Game.reset_to_menu()
