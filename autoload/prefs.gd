@@ -315,10 +315,20 @@ static func remember_rejoin(code: String, game: StringName, key: String, now: in
 	_file().set_value(REJOIN_SECTION, "game", String(game))
 	_file().set_value(REJOIN_SECTION, "key", key)
 	_file().set_value(REJOIN_SECTION, "at", now)
+	_file().set_value(REJOIN_SECTION, "left", 0)
 	_save()
 
 
-## A partida para onde dá para voltar, ou vazio. `{code, game, key, at}`.
+## Quando este aparelho saiu da partida da sala `code`; 0 é que ele está nela. À parte do
+## `at`, que é o começo e conta o prazo da sala.
+static func mark_left(code: String, when: int) -> void:
+	if code.is_empty() or str(_file().get_value(REJOIN_SECTION, "code", "")) != code:
+		return
+	_file().set_value(REJOIN_SECTION, "left", when)
+	_save()
+
+
+## A partida para onde dá para voltar, ou vazio. `{code, game, key, left}`.
 static func pending_rejoin(now: int) -> Dictionary:
 	var code := str(_file().get_value(REJOIN_SECTION, "code", ""))
 	var at := int(_file().get_value(REJOIN_SECTION, "at", 0))
@@ -328,7 +338,7 @@ static func pending_rejoin(now: int) -> Dictionary:
 		"code": code,
 		"game": StringName(str(_file().get_value(REJOIN_SECTION, "game", ""))),
 		"key": str(_file().get_value(REJOIN_SECTION, "key", "")),
-		"at": at,
+		"left": int(_file().get_value(REJOIN_SECTION, "left", 0)),
 	}
 
 

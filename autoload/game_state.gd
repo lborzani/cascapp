@@ -963,6 +963,18 @@ func begin_match() -> void:
 		Prefs.remember_rejoin(code, game_id, Net.seat_key(), now)
 
 
+## A hora da saída vai para o disco já aqui: depois do segundo plano, o sistema encerra o
+## processo sem avisar.
+func _notification(what: int) -> void:
+	match what:
+		NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_WM_CLOSE_REQUEST:
+			if not Net.is_spectator:
+				Prefs.mark_left(Net.room_code(), int(Time.get_unix_time_from_system()))
+		NOTIFICATION_APPLICATION_RESUMED:
+			if not Net.is_spectator:
+				Prefs.mark_left(Net.room_code(), 0)
+
+
 ## Zera o relógio. É a revanche: a sala é a mesma e a partida é outra, e sem isto
 ## o `begin_match()` devolveria o começo da anterior.
 func restart_match() -> void:
@@ -1021,6 +1033,8 @@ func reset_to_menu() -> void:
 	# a dele, de quando caiu antes de vir assistir.
 	if (Net.connected or Net.session_ended()) and not Net.is_spectator:
 		Prefs.forget_rejoin()
+	elif not Net.is_spectator:
+		Prefs.mark_left(Net.room_code(), int(Time.get_unix_time_from_system()))
 	Net.leave()
 	Pairing.nfc.stop()
 	Pairing.qr_scanner.stop()

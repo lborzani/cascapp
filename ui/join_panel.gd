@@ -110,7 +110,7 @@ func _offer_rejoin() -> void:
 	_resume_card = ResumeCard.new()
 	_resume_card.game_id = pending["game"]
 	_resume_card.code = pending["code"]
-	_resume_card.saved_at = pending["at"]
+	_resume_card.left_at = pending["left"]
 	_resume_card.resume_pressed.connect(func(id: StringName, code: String) -> void:
 		_enter_room(id, code)
 	)

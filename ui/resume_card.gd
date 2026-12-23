@@ -27,8 +27,8 @@ const ICON := 60.0
 
 var game_id := &"chess"
 var code := ""
-## Quando a cadeira foi gravada, em tempo Unix.
-var saved_at := 0
+## Quando este aparelho saiu, em tempo Unix. Zero se o app morreu sem poder anotar.
+var left_at := 0
 
 var _close: IconButton = null
 
@@ -44,7 +44,7 @@ static func pending() -> ResumeCard:
 	var card := ResumeCard.new()
 	card.game_id = saved["game"]
 	card.code = saved["code"]
-	card.saved_at = saved["at"]
+	card.left_at = saved["left"]
 	card.dismissed.connect(func() -> void:
 		Prefs.forget_rejoin()
 		card.queue_free()
@@ -115,7 +115,9 @@ func _status() -> String:
 
 
 func _detail() -> String:
-	return "Você saiu %s" % ago(int(Time.get_unix_time_from_system()) - saved_at)
+	if left_at <= 0:
+		return "Toque para voltar à partida"
+	return "Você saiu %s" % ago(int(Time.get_unix_time_from_system()) - left_at)
 
 
 ## Há quanto tempo, em palavras: o cartão some sozinho em algumas horas, e

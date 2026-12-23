@@ -462,6 +462,7 @@ func _next() -> void:
 			Prefs.remember_rejoin(
 				"DK4P2Q", Game.UNO, "chave", int(Time.get_unix_time_from_system())
 			)
+			Prefs.mark_left("DK4P2Q", int(Time.get_unix_time_from_system()))
 		"01b_pagina", "02_xadrez", "02b_regras_mesa":
 			Game.start_hotseat(Game.CHESS)
 		"01d_como_jogar":

@@ -72,7 +72,11 @@ func _probe_rejoin_offer() -> void:
 	_equals(_resume_cards(bare).size(), 0, "sem partida guardada não há cartão")
 	bare.free()
 
-	Prefs.remember_rejoin("VOLTA7", Game.UNO, "k-assento", now)
+	# A partida começou há meia hora, e o app foi para segundo plano agora.
+	Prefs.remember_rejoin("VOLTA7", Game.UNO, "k-assento", now - 1800)
+	Net._expected_code = "VOLTA7"
+	Game.notification(NOTIFICATION_APPLICATION_PAUSED)
+	Net._expected_code = ""
 	_equals(Prefs.rejoin_key("volta7"), "k-assento", "a chave é achada pelo código, digitado de qualquer jeito")
 	_equals(Prefs.rejoin_key("OUTRA1"), "", "e não vai para o código de outra sala")
 
@@ -87,17 +91,29 @@ func _probe_rejoin_offer() -> void:
 		_equals(card.game_id, Game.UNO, "e o jogo certo")
 		_equals(card.get_index(), 0, "no topo, acima da grade")
 		_equals(card._status(), "EM ANDAMENTO · SALA VOLTA7", "com a sala na linha de cima")
-		_equals(card.saved_at, now, "e sabendo quando a cadeira ficou")
+		_equals(card._detail(), "Você saiu agora há pouco", "contando da saída, e não do começo da partida")
 		card.dismissed.emit()
 		await get_tree().process_frame
 		_check(Prefs.pending_rejoin(now).is_empty(), "o X esquece a partida")
 	menu.free()
 
 	# Cair: o link não está de pé, e sair não manda `bye`. A cadeira fica.
-	Prefs.remember_rejoin("VOLTA7", Game.UNO, "k-assento", now)
+	Prefs.remember_rejoin("VOLTA7", Game.UNO, "k-assento", now - 1800)
+	Net._expected_code = "OUTRA1"
+	Game.notification(NOTIFICATION_APPLICATION_PAUSED)
+	_equals(Prefs.pending_rejoin(now)["left"], 0, "a saída de outra sala não conta para esta")
+	Net._expected_code = "VOLTA7"
+	Game.notification(NOTIFICATION_APPLICATION_PAUSED)
+	Game.notification(NOTIFICATION_APPLICATION_RESUMED)
+	_equals(Prefs.pending_rejoin(now)["left"], 0, "quem voltou do segundo plano não saiu")
+	var crashed := ResumeCard.pending()
+	if crashed != null:
+		_equals(crashed._detail(), "Toque para voltar à partida", "sem a hora da saída o cartão não inventa uma")
+		crashed.free()
 	Net.connected = false
 	Game.reset_to_menu()
 	_check(not Prefs.pending_rejoin(now).is_empty(), "quem caiu continua podendo voltar")
+	_check(Prefs.pending_rejoin(now)["left"] >= now, "com a hora em que foi para o menu")
 
 	# Sair avisando: o link está de pé, e o `leave` manda `bye`. A cadeira vai.
 	Net.connected = true
