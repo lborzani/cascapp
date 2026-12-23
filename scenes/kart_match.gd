@@ -109,6 +109,9 @@ var _heard: Array[int] = []
 var _holders: Array = []
 ## Este aparelho caiu, e ainda não sabe como a corrida ficou sem ele.
 var _resync := false
+## O app está em segundo plano. O Android ainda dá uns quadros antes de o congelar, e
+## neles este aparelho não pode retomar os karts.
+var _paused := false
 ## A rede não volta mais: o resto da corrida é só daqui.
 var _alone := false
 ## O visual que cada kart veste.
@@ -307,7 +310,7 @@ func _send_go() -> void:
 
 
 func _take_go(body: PackedByteArray) -> void:
-	if body.size() < 12:
+	if body.size() < 12 or _paused:
 		return
 	var go := body.slice(0, 12).to_int32_array()
 	var waiting := _start_at == WAITING
@@ -372,6 +375,8 @@ func _on_link_restored() -> void:
 ## O app foi para segundo plano e congela: os karts daqui passam adiante já, sem esperar o
 ## silêncio. Na volta este aparelho pergunta como a corrida está, e retoma os dele.
 func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_APPLICATION_RESUMED:
+		_paused = what == NOTIFICATION_APPLICATION_PAUSED
 	if what != NOTIFICATION_APPLICATION_PAUSED or link == null or _start_at == WAITING:
 		return
 	if _resync or _alone or link.bot_seats.size() == racers - 1:
@@ -462,7 +467,7 @@ func _physics_process(_delta: float) -> void:
 		if link != null and _out(_holders[i]):
 			_hand(i, _rightful(i))
 		karts[i].remote = not _mine(i)
-	if _resync and link.connected:
+	if _resync and link.connected and not _paused:
 		# Sem mais ninguém na sala, não há o que perguntar.
 		if link.bot_seats.size() == racers - 1:
 			_resync = false

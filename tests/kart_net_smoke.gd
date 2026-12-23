@@ -171,18 +171,48 @@ func _probe_return(url: String) -> void:
 	_check(_links[1].bot_seats == PackedInt32Array([3, 4, 5]), "sem o relay ter notado")
 	await _wait(2.0)
 	_check([0, 3, 4, 5].all(func(i: int) -> bool: return _apart(i, [1, 2]) < 3.0) and range(4).all(func(k: int) -> bool: return _games[2].race.racers[[0, 3, 4, 5][k]].distance > bots[k] + 15.0), "e todos continuam correndo")
+	# No celular o relay derruba quem dorme, e o app só descobre ao acordar.
+	_bridge(0)._drop("queda de teste.")
 	away.set_physics_process(true)
+	away.notification(NOTIFICATION_APPLICATION_RESUMED)
+	var left: float = _games[1].race.racers[0].distance
 	await _until(func() -> bool: return not away._resync)
 	await _wait(1.5)
+	_check(away.race.racers[0].distance > left - 2.0, "o kart continua de onde o bot o deixou (de %d a %d m)" % [left, away.race.racers[0].distance])
 	_check(_games.all(func(r: Node3D) -> bool: return r._holders == [0, 1, 2, 0, 0, 0]), "na volta ele retoma o kart e os bots")
 	_check(range(6).all(func(i: int) -> bool: return _apart(i, [0, 1, 2]) < 3.0), "no mesmo lugar em todas as telas: %s" % [range(6).map(func(i: int) -> String: return "%.1f" % _apart(i, [0, 1, 2]))])
-	_check([1, 2].all(func(i: int) -> bool: return _games[i].race.racers[0].distance > bots[0] + 15.0), "de onde o bot o deixou")
 	_games[2].set_physics_process(false)
 	await _wait(1.6)
 	_check([0, 1].all(func(i: int) -> bool: return _games[i]._holders[2] == 0), "quem se cala sem avisar também tem um bot no lugar")
 	_games[2].set_physics_process(true)
 	await _wait(1.0)
 	_check(_games.all(func(r: Node3D) -> bool: return r._holders[2] == 2), "até voltar")
+
+	print("só duas pessoas, e quem dirige os bots dorme até o relay o derrubar")
+	_kill(2)
+	await _until(func() -> bool: return _games[0]._holders[2] == 0 and _links[1].bot_seats.has(2))
+	await _wait(1.0)
+	away.notification(NOTIFICATION_APPLICATION_PAUSED)
+	# O Android ainda dá alguns quadros ao app antes de o congelar.
+	await _wait(1.0)
+	_check(_games[1]._holders == [1, 1, 1, 1, 1, 1], "os quadros antes de congelar não retomam os karts: %s" % [_games[1]._holders])
+	away.process_mode = Node.PROCESS_MODE_DISABLED
+	_links[0].process_mode = Node.PROCESS_MODE_DISABLED
+	_bridge(0)._close_socket()
+	var asleep: float = _games[1].race.racers[0].distance
+	await _until(func() -> bool: return _links[1].bot_seats.has(0))
+	await _wait(2.0)
+	left = _games[1].race.racers[0].distance
+	_check(left > asleep + 15.0, "o bot leva o kart dele (de %d a %d m)" % [asleep, left])
+	away.process_mode = Node.PROCESS_MODE_INHERIT
+	_links[0].process_mode = Node.PROCESS_MODE_INHERIT
+	away.notification(NOTIFICATION_APPLICATION_RESUMED)
+	await _until(func() -> bool: return _links[0].connected and not away._resync)
+	await _wait(1.0)
+	_check(away.race.racers[0].distance > left - 2.0, "e ele o retoma dali (de %d a %d m)" % [left, away.race.racers[0].distance])
+	await _come_back(2, url)
+	await _wait(1.5)
+	_check(_games.all(func(r: Node3D) -> bool: return r._holders == [0, 1, 2, 0, 0, 0]), "com todos de volta nos seus karts")
 
 	print("a revanche")
 	_near_end(0)
