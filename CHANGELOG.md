@@ -7,6 +7,13 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.10
+
+- Kart com três pistas novas, com quase o dobro do tamanho: a Serra, com túnel e mirante, o Parque de diversões à noite e a Vila na neve.
+- Campeonato de kart contra bots: quatro corridas em pistas sorteadas, com tabela de pontos e pódio no fim.
+- Saiu no meio do campeonato? Ele fica guardado, e você continua da corrida em que parou.
+- As pistas novas também valem na corrida online. Para correr juntos, todos precisam desta versão.
+
 ## 1.99.9
 
 - Sinuca refeita do zero: a mesa enche a tela, num boteco, com o seu avatar de um lado e o do adversário do outro.
