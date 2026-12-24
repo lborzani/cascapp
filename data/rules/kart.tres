@@ -27,6 +27,12 @@ art = &"kart_turbo"
 title = "Turbo"
 text = "Solte com faísca azul. A laranja dura mais."
 
+[sub_resource type="Resource" id="items"]
+script = ExtResource("2_card")
+art = &"kart_items"
+title = "Itens"
+text = "Passe pela caixa e toque no botão do item."
+
 [sub_resource type="Resource" id="track"]
 script = ExtResource("2_card")
 art = &"kart_track"
@@ -43,5 +49,5 @@ text = "Mais para o 1º, depois o 2º e o 3º."
 script = ExtResource("1_doc")
 title = "Kart"
 objective = "Chegue na frente no fim da última volta."
-cards = Array[ExtResource("2_card")]([SubResource("start"), SubResource("drive"), SubResource("drift"), SubResource("turbo"), SubResource("track"), SubResource("podium")])
-notes = PackedStringArray("Antes de largar: escolha a pista e o nível dos cinco bots.", "Campeonato: quatro corridas, contra bots ou na sala. Do 1º ao 6º valem 10, 7, 5, 3, 2 e 1 pontos, e empate fica com quem chegou na frente na última.", "Pódio do campeonato: bônus de 50, 30 e 15 moedas, e a taça do 1º fica no perfil.", "Placar: a posição e a volta ficam no canto de cima.", "Mureta: bater nela tira velocidade.", "Fora da pista: o kart volta para o meio dela.", "Quem está atrás: corre um pouco mais. Quem lidera nunca recebe essa ajuda.", "Moedas: do 4º ao 6º também ganham.", "Sair no meio: a corrida não dá prêmio.")
+cards = Array[ExtResource("2_card")]([SubResource("start"), SubResource("drive"), SubResource("drift"), SubResource("turbo"), SubResource("items"), SubResource("track"), SubResource("podium")])
+notes = PackedStringArray("Antes de largar: escolha a pista, o nível dos bots e se a corrida tem itens. Na sala, quem abre escolhe por todos.", "Seu kart: motor, pneu e aerofólio são grátis. O que uma peça dá de um lado, ela tira do outro.", "Sorteio dos itens: quem lidera tira mais os que protegem. Quem está atrás tira mais os que derrubam os da frente.", "Cafezinho: um turbo.", "Dominó: fica na pista, atrás de você. Quem bate nele roda.", "Bola de boliche: vai reto, bate na mureta e volta. Derruba o primeiro que pegar.", "Torre: segura um golpe, por 8 segundos.", "Carta +4: deixa mais lentos todos os que estão à sua frente.", "Bola 8: procura o líder e cai nele depois de 2 segundos. Quem está perto também roda.", "Dado: vira um dos outros itens. No azar, quem roda é você.", "Peão: vira rainha por 6 segundos. Você corre mais, nada pega em você, e quem encosta roda.", "Depois de um golpe: você fica 2 segundos protegido.", "Campeonato: quatro corridas, contra bots ou na sala. Do 1º ao 6º valem 10, 7, 5, 3, 2 e 1 pontos, e empate fica com quem chegou na frente na última.", "Pódio do campeonato: bônus de 50, 30 e 15 moedas, e a taça do 1º fica no perfil.", "Placar: a posição e a volta ficam no canto de cima.", "Mureta: bater nela tira velocidade.", "Fora da pista: o kart volta para o meio dela.", "Corrida sem itens: quem está atrás corre um pouco mais. Quem lidera nunca recebe essa ajuda.", "Moedas: do 4º ao 6º também ganham.", "Sair no meio: a corrida não dá prêmio.")

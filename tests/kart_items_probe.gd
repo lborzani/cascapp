@@ -1,7 +1,7 @@
 extends SceneTree
 
-## Os itens da corrida de kart (`KartItems`): o sorteio, cada efeito, a proteção e corridas
-## inteiras de bots.
+## Os itens da corrida de kart (`KartItems`): o sorteio, cada efeito, a proteção, dois
+## aparelhos contando um ao outro o que aconteceu, e corridas inteiras de bots.
 ##
 ##   godot --headless --fixed-fps 60 --path . --script res://tests/kart_items_probe.gd
 ##
@@ -88,6 +88,7 @@ func _initialize() -> void:
 		_dice()
 		_protection()
 		_cost()
+		_shared()
 	else:
 		await _race(words[0])
 	if _failures == 0:
@@ -283,6 +284,112 @@ func _cost() -> void:
 			lost += (plain.speed - struck.speed) * KartPhysics.DT
 		var cost := lost / KartPhysics.MAX_SPEED
 		_check(cost > 0.8 and cost < 1.2, "%s custa %.2f s" % ["rodar" if kind == &"spin" else "a Carta +4", cost])
+
+
+## Dois aparelhos com a mesma corrida: o primeiro calcula os karts 0 a 2, e o outro, o resto.
+class Pair:
+	var ends: Array[Ring] = []
+
+	func _init() -> void:
+		for d in 2:
+			ends.append(Ring.new(d + 1))
+			for i in 6:
+				ends[d].items.mine[i] = (i < 3) == (d == 0)
+			ends[d].items.news.clear()
+
+	func put(i: int, at: float, side := 0.0) -> void:
+		for ring in ends:
+			ring.put(i, at, side)
+
+	## Um tick nos dois, com o que cada um contou chegando ao outro no seguinte.
+	func run(seconds: float) -> void:
+		for tick in roundi(seconds / KartPhysics.DT):
+			for ring in ends:
+				ring.run(KartPhysics.DT)
+			for d in 2:
+				var body := KartNet.pack_news(ends[d].items.news)
+				ends[d].items.news.clear()
+				ends[1 - d].items.heard.append_array(KartNet.unpack_news(body))
+
+	func give(i: int, kind: int) -> void:
+		ends[int(i >= 3)].give(i, kind)
+
+	func said(what: StringName) -> Array:
+		return ends.map(func(ring: Ring) -> Array: return ring.said(what))
+
+	func left() -> Array:
+		return ends.map(func(ring: Ring) -> int: return ring.items.things.size())
+
+
+func _shared() -> void:
+	print("em dois aparelhos")
+	var pair := Pair.new()
+	pair.give(1, K.DOMINO)
+	pair.run(0.1)
+	_check(pair.left() == [1, 1] and pair.ends[0].items.things[0].id == pair.ends[1].items.things[0].id, "o Dominó de um aparece no outro")
+	var at := pair.ends[1].items.spot(pair.ends[1].items.things[0])
+	pair.put(4, at.x, at.y)
+	pair.run(0.1)
+	_check(pair.said(&"hit") == [[4], [4]] and pair.left() == [0, 0], "quem calcula o kart que bate conta o golpe, e ele some dos dois")
+	_check(pair.ends[1].bodies[4].spin_time > 0.0 and pair.ends[0].bodies[4].spin_time == 0.0, "só lá o kart roda")
+
+	pair = Pair.new()
+	pair.give(5, K.CARD)
+	pair.run(0.1)
+	_check(pair.ends[0].bodies.slice(0, 3).all(func(b: KartPhysics) -> bool: return b.slow_time > 0.0) and pair.ends[1].bodies[3].slow_time > 0.0 and pair.ends[1].bodies[5].slow_time == 0.0, "a Carta +4 pega os da frente, cada um no seu aparelho")
+	_check(pair.said(&"hit").map(func(all: Array) -> Array: all.sort(); return all) == [[0, 1, 2, 3, 4], [0, 1, 2, 3, 4]], "e os dois sabem de todos os golpes")
+
+	pair = Pair.new()
+	pair.put(1, 296.0)
+	pair.give(5, K.EIGHT)
+	pair.run(10.0)
+	_check(pair.said(&"alert") == [[0], []] and pair.said(&"hit") == [[0, 1], [0, 1]] and pair.left() == [0, 0], "a Bola 8 acende no aparelho do líder e cai nos dois")
+	pair = Pair.new()
+	pair.give(5, K.EIGHT)
+	pair.run(0.1)
+	for d in 2:
+		pair.ends[d].race.racers[[2, 4][d]].distance = 2000.0
+		pair.ends[d].items.things[0].from = 1995.0
+	pair.run(0.2)
+	_check(pair.ends.map(func(ring: Ring) -> int: return ring.items.things[0].target) == [2, 2], "dois líderes ao mesmo tempo: os dois ficam com o de menor assento")
+
+	pair = Pair.new()
+	pair.give(5, K.EIGHT)
+	pair.ends[1].items.mine[0] = false
+	for tick in 900:
+		pair.ends[1].run(KartPhysics.DT)
+	_check(pair.ends[1].items.things.is_empty() and pair.ends[1].said(&"hit").is_empty(), "sem resposta do aparelho do líder, ela some")
+
+	print("quem entra no meio")
+	pair = Pair.new()
+	pair.give(1, K.DOMINO)
+	pair.give(2, K.BOWL)
+	pair.run(0.5)
+	var from := pair.ends[0].items
+	from.boxes.append(KartItems.Box.new())
+	from.boxes[0].wait = 1.5
+	var late := Ring.new(9)
+	late.items.boxes.append(KartItems.Box.new())
+	late.items.heard.append([KartItems.News.LAUNCH, 1, K.DOMINO, 1, 7, 0.0, 0.0, 0.0, 0.0])
+	var body := KartNet.pack_items(from)
+	KartNet.take_items(late.items, body)
+	_check(late.items.things.size() == 2 and range(2).all(func(k: int) -> bool: return late.items.spot(late.items.things[k]).distance_to(from.spot(from.things[k])) < 0.01 and late.items.things[k].id == from.things[k].id), "vê o que está na pista, no mesmo lugar (%d bytes)" % body.size())
+	_check(absf(late.items.boxes[0].wait - 1.5) < 0.02 and late.items.heard.is_empty(), "e as caixas, sem contar nada duas vezes")
+	KartNet.take_items(late.items, body.slice(1))
+	KartNet.take_items(late.items, PackedByteArray())
+	_check(late.items.things.size() == 2, "pacote cortado não entra")
+
+	print("notícia que não presta")
+	var news: Array[Array] = [[1, 9, K.BOWL, 0, 1, 0.0, 0.0, 0.0, 0.0], [1, 0, 99, 0, 1, 0.0, 0.0, 0.0, 0.0], [1, 0, K.ROOK, 0, 1, 0.0, 0.0, 0.0, 0.0], [0, 0, 0, 0, 9999, 0.0, 0.0, 0.0, 0.0], [77, 0, 0, 0, 0, 0.0, 0.0, 0.0, 0.0]]
+	late.items.heard.append_array(KartNet.unpack_news(KartNet.pack_news(news)))
+	late.run(KartPhysics.DT)
+	_check(late.items.things.size() == 2, "assento, item e caixa que não existem não entram")
+	news = [[1, 0, K.BOWL, 0, 1, NAN, 0.0, 0.0, 0.0]]
+	_check(KartNet.unpack_news(KartNet.pack_news(news)).is_empty() and KartNet.unpack_news(PackedByteArray([1, 2, 3])).is_empty(), "nem número que não é número, nem pacote cortado")
+	for n in 200:
+		late.items.heard.append([KartItems.News.LAUNCH, 1, K.DOMINO, 1, n, 0.0, 9.0, 0.0, 0.0])
+	late.run(KartPhysics.DT)
+	_check(late.items.things.size() == KartItems.THINGS_MAX, "e a pista não enche sem fim")
 
 
 func _open(track: String, race_seed: int, with_items := true) -> Node3D:

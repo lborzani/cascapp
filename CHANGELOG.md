@@ -7,6 +7,17 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.11
+
+- Kart com itens: passe pelas caixas e use o que sair. São oito, tirados dos jogos do app: Cafezinho, Dominó, Bola de boliche, Torre, Carta +4, Bola 8, Dado e Peão.
+- Os itens valem contra bots e na sala online. Prefere correr sem eles? Desligue na página do Kart.
+- Seu kart: monte motor, pneu e aerofólio. Todas as peças são grátis, e cada ganho tem uma perda do mesmo tamanho.
+- Campeonato de kart com amigos: quatro corridas na mesma sala, com a mesma tabela para todos.
+- O pódio do campeonato dá 50, 30 ou 15 moedas, e a taça de campeão aparece no perfil.
+- Entre as corridas do campeonato, veja a classificação enquanto a próxima pista abre.
+- Na corrida online, os outros karts não ficam mais parados na sua frente quando a sua internet cai.
+- Para correr juntos, todos precisam desta versão.
+
 ## 1.99.10
 
 - Kart com três pistas novas, com quase o dobro do tamanho: a Serra, com túnel e mirante, o Parque de diversões à noite e a Vila na neve.

@@ -11,9 +11,19 @@ extends RefCounted
 ## A cada tick a cena chama [method step] com a conta e o lugar de cada kart; quem usa o
 ## item da mão chama [method use]. O que aconteceu sai em [member events], para o desenho,
 ## o som e os avisos.
+##
+## Em rede cada aparelho cuida só dos karts que calcula ([member mine]): são eles que pegam
+## caixa, usam item e levam golpe aqui. O que os outros aparelhos precisam saber sai em
+## [member news], e o que eles contam entra em [member heard]. A mão e o que cada kart sente
+## vão em toda pose dele ([KartNet]) e entram por [method mirror].
 
 enum Kind { COFFEE, DOMINO, BOWL, ROOK, CARD, EIGHT, DICE, PAWN }
 const NONE := -1
+## O que viaja: uma caixa pega, um lançamento, o que saiu da pista por bater em alguém, um
+## golpe, um golpe que a Torre segurou e a Bola 8 que acendeu.
+enum News { BOX, LAUNCH, GONE, HIT, BLOCK, LOCK }
+## Os que ficam na pista depois de usados.
+const THROWN := [Kind.DOMINO, Kind.BOWL, Kind.EIGHT]
 ## O nome de cada item no modelo (`assets/kart/items.glb`) e no ícone, e na tela.
 const NAMES := ["coffee", "domino", "bowl", "rook", "card", "eight", "dice", "pawn"]
 const LABELS := ["Cafezinho", "Dominó", "Bola de boliche", "Torre", "Carta +4", "Bola 8", "Dado", "Peão"]
@@ -59,6 +69,10 @@ const EIGHT_SPEED := 42.0
 const EIGHT_NEAR := 10.0
 const EIGHT_FUSE := 2.0
 const EIGHT_BLAST := 6.0
+## Em rede quem acende a Bola 8 é o aparelho do líder; sem resposta por isto (s), ela some.
+const EIGHT_WAIT := 3.0
+## Mais que isto na pista só de um aparelho com defeito.
+const THINGS_MAX := 64
 
 
 class Box:
@@ -70,6 +84,8 @@ class Box:
 
 ## O que foi lançado e está na pista.
 class Thing:
+	## O mesmo em todos os aparelhos.
+	var id := 0
 	var kind := NONE
 	var owner := 0
 	## O lançamento: de onde, e a velocidade ao longo da pista e de lado. Na Bola 8, `from`
@@ -96,6 +112,13 @@ var things: Array[Thing] = []
 ## `dice` (o item que saiu, NONE no azar), `hit`, `block` (a Torre segurou) e `alert` (a
 ## Bola 8 acendeu em cima dele).
 var events: Array[Array] = []
+## Os karts que este aparelho calcula. Fora de rede, todos.
+var mine: Array[bool] = []
+## O que contar aos outros aparelhos e o que eles contaram, em ordem:
+## `[News, assento, item, de quem, número, from, side, pace, aside]`. O número é o da caixa
+## ou o do que foi lançado.
+var news: Array[Array] = []
+var heard: Array[Array] = []
 
 var _curve: Curve3D = null
 var _half := 5.0
@@ -115,6 +138,8 @@ func _init(of_race: KartRace, curve: Curve3D, half_width: float, seed_value: int
 	held.fill(NONE)
 	shield.resize(count)
 	guard.resize(count)
+	mine.resize(count)
+	mine.fill(true)
 	for at in rows(curve):
 		for spot_of: Array in BOX_SPOTS:
 			var box := Box.new()
@@ -167,14 +192,19 @@ func step(bodies: Array[KartPhysics], offsets: Array[float], sides: Array[float]
 	_bodies = bodies
 	_offsets = offsets
 	_sides = sides
+	for record in heard:
+		_obey(record)
+	heard.clear()
 	for i in bodies.size():
 		guard[i] = maxf(0.0, guard[i] - KartPhysics.DT)
-		shield[i] = maxf(0.0, shield[i] - KartPhysics.DT)
+		if mine[i]:
+			shield[i] = maxf(0.0, shield[i] - KartPhysics.DT)
 	for box in boxes:
 		box.wait = maxf(0.0, box.wait - KartPhysics.DT)
 	for i in bodies.size():
 		if not race.finished(i):
-			_pick(i)
+			if mine[i]:
+				_pick(i)
 			if bodies[i].queen_time > 0.0:
 				for j in _touching(offsets[i], sides[i], QUEEN_REACH):
 					if j != i:
@@ -184,13 +214,15 @@ func step(bodies: Array[KartPhysics], offsets: Array[float], sides: Array[float]
 
 ## A caixa some com quem encosta nela, também de mão cheia; o item é só de quem não tem um.
 func _pick(i: int) -> void:
-	for box in boxes:
+	for k in boxes.size():
+		var box := boxes[k]
 		if box.wait > 0.0 or absf(_gap(box.offset, _offsets[i])) > BOX_REACH.x or absf(box.side - _sides[i]) > BOX_REACH.y:
 			continue
 		box.wait = BOX_BACK
 		if held[i] == NONE:
 			held[i] = draw(race.place_of(i))
 			events.append([&"pick", i, held[i], i])
+		_report(News.BOX, i, 0, i, k)
 
 
 ## Usa o item da mão. Rodando ninguém usa nada.
@@ -223,16 +255,13 @@ func _fire(i: int, kind: int) -> void:
 		Kind.BOWL:
 			# Para onde o kart aponta, em relação à pista; atravessado, ela ainda sai andando.
 			var angle := KartBot._heading(_curve, fposmod(_offsets[i], race.length)).signed_angle_to(body.forward(), Vector3.UP)
-			var ball := _launch(kind, i, _offsets[i] + 2.0, _sides[i])
-			ball.pace = BOWL_SPEED * (maxf(cos(angle), 0.5) if absf(angle) < PI * 0.5 else minf(cos(angle), -0.5))
-			ball.aside = -BOWL_SPEED * sin(angle)
+			var pace := BOWL_SPEED * (maxf(cos(angle), 0.5) if absf(angle) < PI * 0.5 else minf(cos(angle), -0.5))
+			_launch(kind, i, _offsets[i] + 2.0, _sides[i], pace, -BOWL_SPEED * sin(angle))
 		Kind.ROOK:
 			shield[i] = SHIELD_TIME
 		Kind.CARD:
-			for j in race.order():
-				if j == i:
-					break
-				strike(j, kind, i)
+			_deal(i)
+			_report(News.LAUNCH, i, kind, i)
 		Kind.EIGHT:
 			_launch(kind, i, race.racers[i].distance, 0.0)
 		Kind.PAWN:
@@ -240,24 +269,100 @@ func _fire(i: int, kind: int) -> void:
 			body.slow_time = 0.0
 
 
-func _launch(kind: int, owner: int, from: float, side: float) -> Thing:
+func _launch(kind: int, owner: int, from: float, side: float, pace := 0.0, aside := 0.0) -> Thing:
+	var id := randi()
+	_report(News.LAUNCH, owner, kind, owner, id, [from, side, pace, aside])
+	return put(id, kind, owner, [from, side, pace, aside])
+
+
+## Põe na pista o que foi lançado, daqui ou de outro aparelho.
+func put(id: int, kind: int, owner: int, path: Array) -> Thing:
 	var thing := Thing.new()
+	thing.id = id
 	thing.kind = kind
 	thing.owner = owner
-	thing.from = from
-	thing.side = side
+	thing.from = path[0]
+	thing.side = path[1]
+	thing.pace = path[2]
+	thing.aside = path[3]
 	things.append(thing)
 	return thing
 
 
-## Atinge `i`. A rainha e quem acabou de levar um golpe não sentem; a Torre gasta o escudo.
+## A Carta +4 de `by`: todos os que estão à frente dele.
+func _deal(by: int) -> void:
+	for i in race.order():
+		if i == by:
+			break
+		strike(i, Kind.CARD, by)
+
+
+func _report(what: News, seat: int, kind := 0, by := 0, id := 0, path := [0.0, 0.0, 0.0, 0.0]) -> void:
+	news.append([what, seat, kind, by, id] + path)
+
+
+## O que outro aparelho contou. Vem de fora: o que não faz sentido fica de fora.
+func _obey(record: Array) -> void:
+	var seat: int = record[1]
+	var kind: int = record[2]
+	var by: int = record[3]
+	var id: int = record[4]
+	if maxi(seat, by) >= held.size() or kind >= Kind.size():
+		return
+	match record[0]:
+		News.BOX:
+			if id < boxes.size():
+				boxes[id].wait = BOX_BACK
+				events.append([&"pick", seat, kind, by])
+		News.LAUNCH:
+			if kind == Kind.CARD:
+				_deal(seat)
+			elif kind in THROWN and things.size() < THINGS_MAX:
+				put(id, kind, seat, record.slice(5))
+		News.GONE:
+			things = things.filter(func(thing: Thing) -> bool: return thing.id != id)
+		News.HIT:
+			events.append([&"hit", seat, kind, by])
+		News.BLOCK:
+			events.append([&"block", seat, kind, by])
+		News.LOCK:
+			for thing in things:
+				# Dois líderes ao mesmo tempo, cada um na própria tela: fica o de menor assento.
+				if thing.id == id and (thing.target == NONE or seat < thing.target):
+					thing.target = seat
+					thing.fuse = EIGHT_FUSE
+
+
+## O kart `i` como outro aparelho o calcula: o item na mão e o que ele sente. A pose diz só
+## se dura; o tempo que falta é contado aqui, para quem assumir o kart seguir dali.
+func mirror(i: int, pose: Dictionary, body: KartPhysics) -> void:
+	held[i] = pose["held"]
+	shield[i] = _ebb(shield[i], pose["shield"], SHIELD_TIME)
+	body.spin_time = _ebb(body.spin_time, pose["spin"], KartPhysics.SPIN_TIME)
+	body.slow_time = _ebb(body.slow_time, pose["slow"], CARD_TIME)
+	body.queen_time = _ebb(body.queen_time, pose["queen"], QUEEN_TIME)
+	if body.spin_time > 0.0:
+		guard[i] = body.spin_time + GUARD
+	elif body.slow_time > 0.0:
+		guard[i] = body.slow_time
+
+
+static func _ebb(left: float, on: bool, full: float) -> float:
+	if not on:
+		return 0.0
+	return full if left == 0.0 else maxf(left - KartPhysics.DT, KartPhysics.DT)
+
+
+## Atinge `i`, se é daqui: quem calcula o kart decide se ele foi atingido. A rainha e quem
+## acabou de levar um golpe não sentem; a Torre gasta o escudo.
 func strike(i: int, kind: int, by: int) -> void:
-	if race.finished(i) or guard[i] > 0.0 or _bodies[i].queen_time > 0.0:
+	if not mine[i] or race.finished(i) or guard[i] > 0.0 or _bodies[i].queen_time > 0.0:
 		return
 	if shield[i] > 0.0:
 		shield[i] = 0.0
 		guard[i] = GUARD
 		events.append([&"block", i, kind, by])
+		_report(News.BLOCK, i, kind, by)
 		return
 	if kind == Kind.CARD:
 		_bodies[i].slow_time = CARD_TIME
@@ -266,6 +371,7 @@ func strike(i: int, kind: int, by: int) -> void:
 		_bodies[i].knock()
 		guard[i] = KartPhysics.SPIN_TIME + GUARD
 	events.append([&"hit", i, kind, by])
+	_report(News.HIT, i, kind, by)
 
 
 ## Um tick do que está na pista. Devolve se continua nela.
@@ -278,9 +384,10 @@ func _run(thing: Thing) -> bool:
 	var at := spot(thing)
 	for i in _touching(at.x, at.y, REACH):
 		# Quem lançou não leva a própria bola; no dominó dele, uma volta depois, cai.
-		if guard[i] > 0.0 or (i == thing.owner and thing.kind == Kind.BOWL):
+		if not mine[i] or guard[i] > 0.0 or (i == thing.owner and thing.kind == Kind.BOWL):
 			continue
 		strike(i, thing.kind, thing.owner)
+		_report(News.GONE, i, thing.kind, thing.owner, thing.id)
 		return false
 	return true
 
@@ -297,9 +404,14 @@ func _chase(ball: Thing) -> bool:
 			ball.pace = signf(gap) * EIGHT_SPEED
 			ball.from += ball.pace * KartPhysics.DT
 			return true
+		if not mine[ahead[0]]:
+			ball.from += clampf(gap, -EIGHT_SPEED * KartPhysics.DT, EIGHT_SPEED * KartPhysics.DT)
+			ball.fuse += KartPhysics.DT
+			return ball.fuse < EIGHT_WAIT
 		ball.target = ahead[0]
 		ball.fuse = EIGHT_FUSE
 		events.append([&"alert", ball.target, ball.kind, ball.owner])
+		_report(News.LOCK, ball.target, ball.kind, ball.owner, ball.id)
 	if race.finished(ball.target):
 		return false
 	ball.from = race.racers[ball.target].distance

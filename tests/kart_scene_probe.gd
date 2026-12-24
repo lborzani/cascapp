@@ -231,9 +231,10 @@ func _probe_app() -> void:
 	await process_frame
 	_equals(scene.track, "salao", "a corrida abre na pista escolhida")
 	var trips: Array = game.KART_TRACKS.map(func(entry: Dictionary) -> bool:
-		var packed: int = game.kart_option(entry["value"], 2, 0xFFFFF)
-		return [game.kart_track_of(packed), game.kart_level_of(packed), game.kart_seed_of(packed)] == [entry["value"], 2, 0x100000])
-	_check(trips.size() == 6 and trips.all(func(same: bool) -> bool: return same), "as seis pistas, o nível e a semente cabem no número da sala")
+		return [false, true].all(func(on: bool) -> bool:
+			var packed: int = game.kart_option(entry["value"], 2, 0xFFFFF, on)
+			return [game.kart_track_of(packed), game.kart_level_of(packed), game.kart_seed_of(packed), game.kart_items_of(packed)] == [entry["value"], 2, 0x100000, on]))
+	_check(trips.size() == 6 and trips.all(func(same: bool) -> bool: return same), "as seis pistas, o nível, a semente e os itens cabem no número da sala")
 	_check(game.match_started_at > 0, "e conta como partida")
 	game.match_started_at = 0  # daqui em diante nada entra no histórico do aparelho
 	scene._count = 0.0

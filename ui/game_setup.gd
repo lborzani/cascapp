@@ -45,7 +45,7 @@ var _visibility: HBoxContainer = null
 ## O campeonato de kart: a escolha entre ele e a corrida avulsa, e as pistas sorteadas.
 var _kinds: HBoxContainer = null
 var _races: VBoxContainer = null
-## O kart contra bots: itens na corrida ou não e, no app de teste, o lugar do botão deles.
+## O kart: itens na corrida ou não e, no app de teste, o lugar do botão deles.
 var _items: HBoxContainer = null
 var _item_button: HBoxContainer = null
 ## O botão da garagem do kart, que diz as peças em uso.
@@ -250,8 +250,7 @@ func select_mode(chosen: int) -> void:
 	_section("kind").visible = (solo or online) and game_id == Game.KART
 	_section("races").visible = cup
 	_section("garage").visible = game_id == Game.KART
-	# Em rede os itens ainda não existem.
-	_section("items").visible = solo and game_id == Game.KART
+	_section("items").visible = (solo or online) and game_id == Game.KART
 	_section("item_button").visible = _section("items").visible and OS.is_debug_build() and Prefs.kart_items()
 	if cup:
 		_fill_races()

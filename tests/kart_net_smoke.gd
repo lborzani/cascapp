@@ -18,12 +18,39 @@ extends "res://tests/room_smoke.gd"
 ## Com `campeonato`, as quatro corridas: as mesmas pistas, os mesmos pontos e o mesmo
 ## pódio em todos os aparelhos, com um convidado que cai e volta só na corrida seguinte, e
 ## quem abriu a sala fora na hora de começar a próxima.
+##
+## Com `itens`, os itens: cada lançamento e cada golpe aparece em todos os aparelhos, quem
+## cai e volta vê o que está na pista, a corrida solta com 10% das poses perdidas, e quantas
+## mensagens por segundo saem de quem dirige os bots.
 
 const KartMatch := preload("res://scenes/kart_match.gd")
+const K := KartItems.Kind
 
 ## O maior passo de cada kart num tick, em qualquer tela, desde [method _watch].
 var _steps := {}
 var _last_seen := {}
+## Os golpes que cada aparelho viu, na prova dos itens: `[assento, item, de quem]`.
+var _hits: Array = [[], [], []]
+## As caixas ficam fora da pista, para só acontecer o que a prova manda.
+var _quiet := false
+var _free_box := -1
+## O que saiu do primeiro aparelho em cada tick, e o pior segundo.
+var _sent: Array[int] = []
+var _busiest := 0
+
+
+## Guarda os golpes, além de os desenhar.
+class Log extends KartItemView:
+	var hits: Array = []
+
+	func _init(race: Node3D, into: Array) -> void:
+		super(race.items, race.curve, race.karts, race._paint)
+		hits = into
+
+	func show_event(event: Array) -> void:
+		super(event)
+		if event[0] == &"hit":
+			hits.append(event.slice(1))
 
 
 func _init() -> void:
@@ -32,7 +59,7 @@ func _init() -> void:
 	capacity = 6
 	var state := preload("res://autoload/game_state.gd")
 	limit = 150.0 if "campeonato" in OS.get_cmdline_user_args() else 90.0
-	option = state.kart_option(state.KART_CUP if "campeonato" in OS.get_cmdline_user_args() else 3, 2, 12345)
+	option = state.kart_option(state.KART_CUP if "campeonato" in OS.get_cmdline_user_args() else 3, 2, 12345, limit > 90.0 or "itens" in OS.get_cmdline_user_args())
 	looks = [{"kart": "kart_wood", "kart_parts": "120"}, {}, {"top": "x", "kart_parts": "212"}]
 
 
@@ -41,6 +68,8 @@ func _probe(url: String) -> void:
 		await _probe_return(url)
 	elif "campeonato" in OS.get_cmdline_user_args():
 		await _probe_cup(url)
+	elif "itens" in OS.get_cmdline_user_args():
+		await _probe_items(url)
 	else:
 		await _probe_race()
 
@@ -280,6 +309,8 @@ func _probe_return(url: String) -> void:
 
 
 func _probe_cup(url: String) -> void:
+	# Com itens, mas sem caixas: aqui o que se prova é a troca de corrida.
+	_quiet = true
 	for i in SEATS:
 		_open(i)
 	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._start_at != KartMatch.WAITING))
@@ -289,6 +320,8 @@ func _probe_cup(url: String) -> void:
 
 	print("corrida 1, com todos")
 	await _until(_racing)
+	for each in _games:
+		each.items.put(7, K.DOMINO, 4, [each.race.length * 0.5, 0.0, 0.0, 0.0])
 	await _cross([1])
 	_check(_games[1]._result.visible and not _games[1]._closed and _games[1]._again_button.text == "Esperando Ana", "quem chega antes vê os tempos, e a classificação ainda não fecha")
 	await _cross([0, 2])
@@ -312,12 +345,13 @@ func _probe_cup(url: String) -> void:
 	_check([0, 1].all(func(i: int) -> bool: return not _games[i]._intro.visible), "que sai antes da largada")
 	_check(_games[0].track == _games[1].track and _games[0].track == Game.KART_TRACKS[cup.tracks[1]]["track"], "a sala muda de pista: %s" % _games[1].track)
 	_check(_games[0]._grid_order() == _games[1]._grid_order() and _games[0]._grid_order()[5] == 1, "e quem lidera larga em último: %s" % [_games[1]._grid_order()])
+	_check(_games[0].items.things.is_empty() and _games[1].items.things.is_empty() and _games[0].items.boxes.map(func(b: KartItems.Box) -> float: return b.offset) == _games[1].items.boxes.map(func(b: KartItems.Box) -> float: return b.offset), "com as caixas da pista nova, e nada do que ficou na outra")
 	_check(absi(_games[0]._start_at - _games[1]._start_at) < 150, "todos juntos (%d ms)" % absi(_games[0]._start_at - _games[1]._start_at))
 	_check([0, 1].all(func(i: int) -> bool: return _tune(i, 2) == _tune_of("212")), "e o bot na cadeira de quem caiu larga com as peças dele")
 	await _wait(1.0)
 	await _come_back(2, url)
 	await _wait(1.5)
-	_check(_same(func(r: Node3D) -> Variant: return [r._number, r.track, r.cup.rounds]), "quem volta entra na corrida certa, com os pontos da anterior: %s" % [_games[2].cup.rounds])
+	_check(_same(func(r: Node3D) -> Variant: return [r._number, r.track, r.cup.rounds]) and _games[2].items.boxes.size() == _games[0].items.boxes.size(), "quem volta entra na corrida certa, com os pontos da anterior: %s" % [_games[2].cup.rounds])
 	_check(_games[2]._holders[2] == 2 and _apart(2, [0, 1, 2]) < 3.0, "no próprio kart (%.2f m)" % _apart(2, [0, 1, 2]))
 
 	print("quem abriu a sala cai antes de fechar a classificação")
@@ -379,6 +413,212 @@ func _probe_cup(url: String) -> void:
 			PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([200, 1]), PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([0])]:
 		_games[1]._take_go(bad)
 	_check(_games[1]._number == 5 and _games[1]._start_at == start, "não muda a corrida")
+
+
+func _probe_items(url: String) -> void:
+	for i in SEATS:
+		_open(i)
+	await _until(_racing)
+	_check(_games.all(func(r: Node3D) -> bool: return r.items != null and r.pad.item != KartPad.NO_ITEMS), "a sala com itens tem itens em todos os aparelhos")
+	_check(_same(func(r: Node3D) -> Variant: return r.items.boxes.map(func(b: KartItems.Box) -> Array: return [b.offset, b.side])), "com as caixas nos mesmos lugares (%d)" % _games[0].items.boxes.size())
+	_quiet = true
+	for i in SEATS:
+		_listen(i)
+	await _wait(2.0)
+	_empty_hands()
+	# Cada um no seu trecho, e os da prova longe dos bots.
+	var row: float = _games[0].items.boxes[7].offset
+
+	print("a caixa")
+	_put(1, row - 6.0)
+	_put(0, row + 90.0)
+	_put(2, row + 60.0)
+	var box: KartItems.Box = _games[1].items.boxes[7]
+	for each in _games:
+		each.items.boxes[7].side = 0.0
+		each.items.boxes[7].wait = 0.0
+	_free_box = 7
+	await _until(func() -> bool: return box.wait > 0.0)
+	await _wait(0.4)
+	_free_box = -1
+	_check(_games.all(func(r: Node3D) -> bool: return r.items.boxes[7].wait > 1.0), "quem a pega a tira de todas as telas")
+	_check(_games[1].items.held[1] != KartItems.NONE and _same(func(r: Node3D) -> Variant: return r.items.held[1]), "e todos sabem o que ele tem na mão")
+	_empty_hands()
+
+	print("o Dominó")
+	_put(1, row)
+	await _use(1, K.DOMINO)
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r.items.things.size() == 1))
+	_check(_same(func(r: Node3D) -> Variant: return r.items.things[0].id) and _same(func(r: Node3D) -> Variant: return r.items.spot(r.items.things[0])), "cai no mesmo lugar em todas as telas")
+	# Em cima dele: os karts da prova andam sozinhos e desviam.
+	_put(2, _games[2].items.spot(_games[2].items.things[0]).x)
+	await _until(func() -> bool: return _games[2].karts[2].physics.spin_time > 0.0)
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r.karts[2].physics.spin_time > 0.0))
+	await _wait(0.2)
+	_check(_games.all(func(r: Node3D) -> bool: return r.items.things.is_empty()), "quem bate roda em todas, e o dominó some de todas")
+	_check(_all_hits([[2, K.DOMINO, 1]]), "um golpe só, igual em todas")
+	await _wait(1.0)
+	_check(_games.all(func(r: Node3D) -> bool: return r.karts[2].physics.spin_time == 0.0), "e ele para de rodar em todas")
+
+	print("a Torre")
+	_put(1, row)
+	await _use(1, K.ROOK)
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r.items.shield[1] > 0.0))
+	_games[1].items.strike(1, K.BOWL, 0)
+	await _wait(0.5)
+	_check(_games.all(func(r: Node3D) -> bool: return r.items.shield[1] == 0.0) and _all_hits([]), "aparece em todas, segura o golpe e some de todas")
+
+	print("a Bola de boliche")
+	await _wait(1.8)  # a proteção de quem a Torre salvou
+	_put(1, row + 8.0)
+	_put(0, row - 6.0)
+	await _use(0, K.BOWL)
+	await _until(func() -> bool: return not _hits[1].is_empty())
+	await _wait(0.4)
+	_check(_all_hits([[1, K.BOWL, 0]]) and _games.all(func(r: Node3D) -> bool: return r.items.things.is_empty()), "derruba quem está na frente, e some de todas")
+	_check(_games[0].hud._note.text == "Bola de boliche em Beto", "quem lançou fica sabendo: %s" % _games[0].hud._note.text)
+
+	print("a Carta +4 e a Bola 8")
+	await _wait(3.0)
+	var order: Array = _games[0].race.order()
+	var last: int = order[5]
+	await _use(last, K.CARD)
+	await _wait(0.6)
+	_check(_all_hits(order.slice(0, 5).map(func(i: int) -> Array: return [i, K.CARD, last])), "a carta pega os cinco da frente, em todas")
+	_check(_same(func(r: Node3D) -> Variant: return range(6).map(func(i: int) -> bool: return r.karts[i].physics.slow_time > 0.0)), "lentos em todas as telas")
+	await _wait(2.5)
+	_clear_hits()
+	order = _games[0].race.order()
+	last = order[5]
+	await _use(last, K.EIGHT)
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r.items.things.size() == 1 and r.items.things[0].target != KartItems.NONE))
+	_check(_same(func(r: Node3D) -> Variant: return r.items.things[0].target), "a Bola 8 acende em cima do mesmo líder (%s)" % _games[0]._name_of(_games[0].items.things[0].target))
+	var leader: int = _games[0].items.things[0].target
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r.items.things.is_empty()))
+	await _wait(0.4)
+	_check(_hits[0].any(func(hit: Array) -> bool: return hit == [leader, K.EIGHT, last]) and _all_hits(_hits[0].duplicate()), "e cai nele em todas")
+
+	print("quem dirige os bots cai com itens na pista e nas mãos")
+	_empty_hands()
+	_put(0, row + 40.0)
+	await _use(0, K.DOMINO)
+	_games[0].items.held[4] = K.PAWN
+	await _wait(0.3)
+	_check(_games[1].items.held[4] == K.PAWN, "os outros sabem o que o bot tem")
+	_kill(0)
+	await _until(func() -> bool: return [1, 2].all(func(i: int) -> bool: return _games[i]._holders == [1, 1, 2, 1, 1, 1]))
+	await _wait(0.3)
+	_check(_games[1].items.mine == [true, true, false, true, true, true], "outro aparelho assume os itens deles")
+	await _use(1, K.DOMINO)
+	await _wait(0.4)
+	await _come_back(0, url)
+	var before: Array = _ids(1)
+	_check(before.size() > 0 and _ids(0) == before, "ele volta e vê o que está na pista: %d" % before.size())
+	_listen(0)
+	await _wait(1.0)
+	_check(_games.all(func(r: Node3D) -> bool: return r._holders == [0, 1, 2, 0, 0, 0]) and _games[0].items.mine == [true, false, false, true, true, true], "e retoma os karts dele")
+
+	print("a corrida solta, com 10% das poses perdidas")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 5
+	for i in SEATS:
+		_links[i].live_received.disconnect(_games[i]._on_live)
+		_links[i].live_received.connect(_lossy.bind(i, rng))
+	_quiet = false
+	_clear_hits()
+	_busiest = 0
+	for k in 12:
+		await _wait(1.0)
+		# Mais itens do que as caixas dão, e usados na hora, para sobrar o que comparar.
+		for i in 6:
+			var items: KartItems = _games[_games[0]._holders[i]].items
+			items.held[i] = [K.DOMINO, K.BOWL, K.CARD, K.DICE][(k + i) % 4]
+			items.use(i)
+	_quiet = true
+	for i in 6:
+		_games[_games[0]._holders[i]].items.held[i] = KartItems.NONE
+	await _wait(0.8)
+	var counts := _hits.map(func(all: Array) -> Array:
+		var words := all.map(func(hit: Array) -> String: return str(hit))
+		words.sort()
+		return words)
+	_check(_hits[0].size() > 8 and counts[0] == counts[1] and counts[1] == counts[2], "os mesmos golpes nas três telas: %s" % [_hits.map(func(all: Array) -> int: return all.size())])
+	_check(range(6).all(func(i: int) -> bool: return _apart(i, [0, 1, 2]) < 4.0), "e os karts no mesmo lugar: %s" % [range(6).map(func(i: int) -> String: return "%.1f" % _apart(i, [0, 1, 2]))])
+	_check(_ids(0) == _ids(1) and _ids(1) == _ids(2), "com as mesmas coisas na pista: %s" % [_games.map(func(r: Node3D) -> int: return r.items.things.size())])
+	_check(_busiest <= 30, "%d mensagens no segundo mais cheio de quem dirige os bots" % _busiest)
+
+	print("sozinho com cinco bots, todos usando itens sem parar")
+	_kill(2)
+	_kill(1)
+	await _until(func() -> bool: return _games[0]._holders == [0, 0, 0, 0, 0, 0] and _links[0].bot_seats.size() == 5)
+	_busiest = 0
+	_sent.clear()
+	for k in 40:
+		for i in 6:
+			_games[0].items.held[i] = [K.DOMINO, K.BOWL, K.CARD, K.DICE, K.EIGHT][(k + i) % 5]
+			_games[0].items.use(i)
+		await _wait(0.1)
+	# Pelo UDP as poses não passam pelo relay: sobram as notícias.
+	_check(_busiest > 5 and _busiest <= 30, "%d mensagens no segundo mais cheio, com o relay a cortar em 40" % _busiest)
+
+
+## O registro dos golpes no aparelho `i`.
+func _listen(i: int) -> void:
+	var race := _games[i]
+	race._items_view.free()
+	race._items_view = Log.new(race, _hits[i])
+	race.add_child(race._items_view)
+
+
+func _lossy(seat: int, kind: int, stamp: int, body: PackedByteArray, i: int, rng: RandomNumberGenerator) -> void:
+	if _games[i] != null and (kind != KartNet.POSE or rng.randf() >= 0.1):
+		_games[i]._on_live(seat, kind, stamp, body)
+
+
+## Todos os aparelhos viram estes golpes, em qualquer ordem. Depois disto a conta recomeça.
+func _all_hits(wanted: Array) -> bool:
+	var same := _hits.all(func(all: Array) -> bool:
+		return all.size() == wanted.size() and wanted.all(func(hit: Array) -> bool: return all.has(hit)))
+	if same:
+		_clear_hits()
+	return same
+
+
+func _clear_hits() -> void:
+	for all: Array in _hits:
+		all.clear()
+
+
+func _empty_hands() -> void:
+	for each in _games:
+		each.items.held.fill(KartItems.NONE)
+
+
+func _ids(i: int) -> Array:
+	var all: Array = _games[i].items.things.map(func(thing: KartItems.Thing) -> int: return thing.id)
+	all.sort()
+	return all
+
+
+## O kart `i` usa `kind`, no aparelho que o calcula.
+func _use(i: int, kind: int) -> void:
+	# Os itens veem o kart onde ele estava no último tick.
+	await _wait(0.05)
+	_clear_hits()
+	var items: KartItems = _games[_games[1]._holders[i]].items
+	items.held[i] = kind
+	items.use(i)
+
+
+## O kart `i` andando a `at` m da linha, no meio da pista, na volta em que está.
+func _put(i: int, at: float) -> void:
+	var race: Node3D = _games[_games[1]._holders[i]]
+	var frame: Array = race._frame(at)
+	var racer: KartRace.Racer = race.race.racers[i]
+	racer.lap = maxi(racer.lap, 1)
+	racer.next = (int(at / (race.race.length / race.race.sections)) + 1) % race.race.sections
+	race.karts[i].place(frame[0] + Vector3.UP * 0.3, frame[2])
+	race.karts[i].physics.speed = 14.0
 
 
 ## A conta das peças do kart `i` no aparelho `device`, e a de uma montagem escrita.
@@ -452,6 +692,16 @@ func _watch() -> void:
 
 
 func _physics_process(_delta: float) -> void:
+	if _quiet:
+		for race in _games:
+			if race != null and race.items != null:
+				for k in race.items.boxes.size():
+					if k != _free_box:
+						race.items.boxes[k].wait = KartItems.BOX_BACK
+	if not _links.is_empty() and _links[0] != null:
+		_sent.append(_links[0].live_stats["copies"])
+		if _sent.size() > 60:
+			_busiest = maxi(_busiest, _sent[-1] - _sent.pop_front())
 	if _steps.is_empty():
 		return
 	for device in _games.size():

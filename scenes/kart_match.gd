@@ -19,8 +19,10 @@ extends Node3D
 ## corrida inteira de quem ficou ([method _send_go]) e só então pega o kart de volta; até a
 ## primeira pose dele chegar, quem o dirigia continua. Ver [member _holders].
 ##
-## Os itens ([KartItems]) são só contra bots, e dá para desligá-los na página do jogo. Aqui a
-## cena leva a eles o lugar de cada kart e mostra o que aconteceu ([method _tell]).
+## Os itens ([KartItems]) são de quem abre a corrida ligar ou não, na página do jogo. Aqui a
+## cena leva a eles o lugar de cada kart e mostra o que aconteceu ([method _tell]). Em rede
+## viajam o lançamento e o golpe ([method _send_news]); quem calcula o kart decide se ele foi
+## atingido, e o caminho do que foi lançado cada aparelho calcula.
 ##
 ## No campeonato ([member cup]) são quatro corridas nesta cena, cada uma na sua pista
 ## ([method _open_track]), com os mesmos bots. Cada chegada vai para o disco, e a corrida
@@ -82,7 +84,7 @@ var track := ""
 ## O campeonato, ou nulo na corrida avulsa. Fora das provas, o escolhido na página.
 var cup: KartCup = null
 
-## A corrida tem itens. Em rede ainda não.
+## A corrida tem itens. Em rede, quem abriu a sala decide.
 var with_items := Prefs.kart_items()
 
 ## A sala, ou nulo fora de rede. A prova põe a de cada aparelho.
@@ -107,6 +109,8 @@ var camera: Camera3D = null
 ## O que muda com a pista: o céu, o sol, o modelo e a colisão.
 var _stage: Node3D = null
 var _items_view: KartItemView = null
+## O tick da última notícia dos itens que saiu daqui.
+var _news_at := 0
 ## A tinta das pistas e a das luzes acesas. São da cena, e não da pista: soltas na troca,
 ## o shader era compilado de novo, e a tela parava mais de um segundo na largada.
 var _paint: StandardMaterial3D = null
@@ -208,6 +212,7 @@ func _enter_room() -> void:
 	track = Game.KART_TRACKS[Game.kart_track_of(link.option)]["track"]
 	level = Game.kart_level_of(link.option)
 	race_seed = Game.kart_seed_of(link.option)
+	with_items = Game.kart_items_of(link.option)
 	_opened = Time.get_ticks_msec()
 	_tick = int(Time.get_unix_time_from_system()) * 60 & 0x7FFFFF
 	link.live_received.connect(_on_live)
@@ -302,7 +307,7 @@ func _open_items() -> void:
 		_items_view.free()
 		_items_view = null
 	pad.item = KartPad.NO_ITEMS
-	if not with_items or link != null:
+	if not with_items:
 		return
 	items = KartItems.new(race, curve, road_width * 0.5, race_seed)
 	_items_view = KartItemView.new(items, curve, karts, _paint)
@@ -413,14 +418,16 @@ func _start(elapsed: int) -> void:
 
 
 ## Conta a corrida inteira: qual é, há quanto tempo a contagem começou, como está o
-## campeonato e onde está cada kart. É a largada para quem espera por ela, o que põe em dia
-## quem voltou e, no campeonato, a classificação que fechou.
+## campeonato, onde está cada kart e o que há na pista. É a largada para quem espera por
+## ela, o que põe em dia quem voltou e, no campeonato, a classificação que fechou.
 func _send_go() -> void:
 	var elapsed := Time.get_ticks_msec() - _start_at + int(_lead * 1000.0)
 	var body := PackedInt32Array([_number, race_seed, elapsed]).to_byte_array()
 	body.append_array(cup.pack() if cup != null else PackedByteArray([0]))
 	for i in racers:
-		body.append_array(KartNet.pack(i, karts[i], race.racers[i]))
+		body.append_array(KartNet.pack(i, karts[i], race.racers[i], items))
+	if items != null:
+		body.append_array(KartNet.pack_items(items))
 	link.send_live(KartNet.GO, KartNet.stamp(_number, _tick), body, true)
 
 
@@ -459,7 +466,10 @@ func _take_go(body: PackedByteArray) -> void:
 	var elapsed := maxi(go[2], 1) + Time.get_ticks_msec() - heard_at
 	_start(elapsed)
 	if elapsed > _lead * 1000.0:
-		_adopt(KartNet.unpack(body.slice(poses_at)), waiting or not same or _holders[player] != player)
+		var poses_end := poses_at + racers * KartNet.SIZE
+		_adopt(KartNet.unpack(body.slice(poses_at, poses_end)), waiting or not same or _holders[player] != player)
+		if items != null:
+			KartNet.take_items(items, body.slice(poses_end))
 	_heard.fill(_tick)
 	_holders = range(racers).map(_rightful)
 	_net = KartNet.new(racers)
@@ -503,6 +513,8 @@ func _adopt(poses: Array[Dictionary], all: bool) -> void:
 		_score(i, pose)
 		if keep:
 			continue
+		if items != null:
+			items.mirror(i, pose, karts[i].physics)
 		# Duas vezes: o desenho anda entre as duas últimas poses.
 		karts[i].follow(pose, Vector3.UP)
 		karts[i].follow(pose, Vector3.UP)
@@ -569,6 +581,9 @@ func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
 				_send_go()
 		KartNet.GO:
 			_take_go(body)
+		KartNet.ITEMS:
+			if items != null and stamp >> KartNet.RACE_SHIFT == _number & 0xFF:
+				items.heard.append_array(KartNet.unpack_news(body))
 		KartNet.POSE:
 			if stamp >> KartNet.RACE_SHIFT != _number & 0xFF:
 				return
@@ -596,6 +611,8 @@ func _follow(i: int) -> void:
 	if pose.is_empty():
 		return
 	_score(i, pose)
+	if items != null:
+		items.mirror(i, pose, karts[i].physics)
 	var at: Vector3 = pose["at"]
 	var offset := curve.get_closest_offset(at)
 	var frame := _frame(offset)
@@ -613,7 +630,7 @@ func _send_poses(sure: bool) -> void:
 	var body := PackedByteArray()
 	for i in racers:
 		if _mine(i):
-			body.append_array(KartNet.pack(i, karts[i], race.racers[i]))
+			body.append_array(KartNet.pack(i, karts[i], race.racers[i], items))
 	link.send_live(KartNet.POSE, KartNet.stamp(_number, _tick), body, sure)
 
 
@@ -624,6 +641,8 @@ func _physics_process(_delta: float) -> void:
 		if link != null and _out(_holders[i]):
 			_hand(i, _rightful(i))
 		karts[i].remote = not _mine(i)
+		if items != null:
+			items.mine[i] = not karts[i].remote
 		# Sem rede os outros ficam parados onde estavam, e não estão mais lá: ninguém bate neles.
 		# Nem em quem roda: o golpe já custou o bastante a ele, e quem vem atrás não paga junto.
 		karts[i].collision_layer = 0 if (_resync and karts[i].remote) or karts[i].physics.spin_time > 0.0 else 1
@@ -757,6 +776,18 @@ func _step_items(offsets: Array[float], spots: Array[Vector3]) -> void:
 		_tell(event)
 	items.events.clear()
 	pad.item = items.held[player]
+	_send_news()
+
+
+## Conta aos outros aparelhos o que aconteceu com os itens daqui. O que acontece sem rede
+## fica aqui: na volta vale o que os outros viram.
+func _send_news() -> void:
+	if link == null or _resync:
+		items.news.clear()
+	elif not items.news.is_empty() and _tick - _news_at >= KartNet.NEWS_EVERY:
+		_news_at = _tick
+		link.send_live(KartNet.ITEMS, KartNet.stamp(_number, _tick), KartNet.pack_news(items.news), true)
+		items.news.clear()
 
 
 ## O aviso e o som do que aconteceu com o jogador ou por causa dele.

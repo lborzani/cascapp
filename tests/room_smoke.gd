@@ -45,7 +45,7 @@ func _run(url: String) -> void:
 	await get_tree().process_frame
 	# Uma sala por jeito de rodar: eles usam o mesmo relay ao mesmo tempo. Código não tem O.
 	var words := OS.get_cmdline_user_args()
-	_code = String(game).to_upper().replace("O", "X").substr(0, 4) + ("VT" if "volta" in words else ("CP" if "campeonato" in words else "NT"))
+	_code = String(game).to_upper().replace("O", "X").substr(0, 4) + ("VT" if "volta" in words else ("CP" if "campeonato" in words else ("IT" if "itens" in words else "NT")))
 	Game.mode = Game.Mode.ONLINE
 	Game.game_id = game
 	var ready := {}
@@ -62,10 +62,13 @@ func _run(url: String) -> void:
 	await _until(func() -> bool: return _links[0].start_table(PackedInt32Array(range(SEATS, capacity))))
 	await _until(func() -> bool: return ready.size() == SEATS)
 	await _probe(url)
+	# Quem a prova derrubou e não voltou já não tem cena nem rede.
 	for each in _games:
-		each.queue_free()
+		if each != null:
+			each.queue_free()
 	for link in _links:
-		link.leave()
+		if link != null:
+			link.leave()
 	await _wait(0.3)
 	print("OK — %s." % title if _failures == 0 else "%d teste(s) falharam." % _failures)
 	get_tree().quit(1 if _failures > 0 else 0)

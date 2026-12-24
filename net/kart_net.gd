@@ -14,16 +14,26 @@ extends RefCounted
 ##
 ## Sem nó e sem relógio: quem usa passa o `now`, e a prova também.
 
-## Os `kind` do canal (`Net.send_live`): as poses, "carreguei a pista" e a largada.
+## Os `kind` do canal (`Net.send_live`): as poses, "carreguei a pista", a largada e o que
+## aconteceu com os itens (`KartItems.news`).
 const POSE := 3
 const LOADED := 4
 const GO := 5
+const ITEMS := 6
 
 ## Ticks entre dois pacotes: 15 por segundo, longe do teto de 40 do relay.
 const EVERY := 4
-const SIZE := 30
+const SIZE := 31
+## As notícias dos itens saem na hora, mas nunca a menos ticks que isto da anterior: com as
+## poses, 25 mensagens por segundo no pior caso.
+const NEWS_EVERY := 6
+const NEWS_SIZE := 24
+## Na largada, o que está na pista leva também a idade, o pavio e o alvo.
+const THING_SIZE := NEWS_SIZE + 8
 ## O quanto a pose pode andar para a frente do que chegou (s).
 const LEAD_MAX := 0.25
+## Mais depressa que isto ninguém anda: a rainha com turbo e a melhor peça de máxima.
+const TOP_SPEED := KartPhysics.BOOST_SPEED * KartPhysics.QUEEN_SCALE * 1.05
 ## O carimbo leva a corrida nos bits de cima: a pose atrasada da anterior não entra
 ## na revanche.
 const RACE_SHIFT := 24
@@ -41,8 +51,8 @@ static func stamp(number: int, tick: int) -> int:
 	return ((number & 0xFF) << RACE_SHIFT) | (tick & 0xFFFFFF)
 
 
-## A pose do kart `i`: 30 bytes.
-static func pack(i: int, kart: Kart, racer: KartRace.Racer) -> PackedByteArray:
+## A pose do kart `i`: 31 bytes. O último é dos itens: o da mão e o que o kart sente.
+static func pack(i: int, kart: Kart, racer: KartRace.Racer, items: KartItems = null) -> PackedByteArray:
 	var p := kart.physics
 	var body := PackedByteArray()
 	body.resize(SIZE)
@@ -60,6 +70,9 @@ static func pack(i: int, kart: Kart, racer: KartRace.Racer) -> PackedByteArray:
 	body[21] = racer.next
 	body.encode_float(22, racer.distance)
 	body.encode_float(26, racer.finish)
+	if items != null:
+		body[30] = ((items.held[i] + 1) | (int(items.shield[i] > 0.0) << 4) | (int(p.spin_time > 0.0) << 5)
+			| (int(p.slow_time > 0.0) << 6) | (int(p.queen_time > 0.0) << 7))
 	return body
 
 
@@ -77,11 +90,12 @@ static func unpack(body: PackedByteArray) -> Array[Dictionary]:
 		if not (at.is_finite() and is_finite(speed) and is_finite(distance) and is_finite(finish)):
 			return []
 		var flags := body[from + 1]
+		var state := body[from + 30]
 		poses.append({
 			"seat": body[from],
 			"at": at,
 			"yaw": body.decode_s16(from + 14) / 32767.0 * PI,
-			"speed": clampf(speed, -KartPhysics.REVERSE_SPEED, KartPhysics.BOOST_SPEED * 1.2),
+			"speed": clampf(speed, -KartPhysics.REVERSE_SPEED, TOP_SPEED),
 			"slip": body.decode_s8(from + 18) / 127.0,
 			"steer": body.decode_s8(from + 19) / 127.0,
 			"drift": clampi((flags & 3) - 1, -1, 1),
@@ -92,8 +106,81 @@ static func unpack(body: PackedByteArray) -> Array[Dictionary]:
 			"distance": distance,
 			# Nos mesmos centésimos de quem mandou: o número perde casas no caminho.
 			"finish": snappedf(finish, 0.01),
+			"held": mini((state & 15) - 1, KartItems.Kind.size() - 1),
+			"shield": state & 16 != 0,
+			"spin": state & 32 != 0,
+			"slow": state & 64 != 0,
+			"queen": state & 128 != 0,
 		})
 	return poses
+
+
+## O que aconteceu com os itens, 24 bytes por acontecimento (`KartItems.news`).
+static func pack_news(news: Array[Array]) -> PackedByteArray:
+	var body := PackedByteArray()
+	for record in news:
+		body.append_array(_record(record))
+	return body
+
+
+static func _record(record: Array) -> PackedByteArray:
+	var body := PackedByteArray()
+	body.resize(NEWS_SIZE)
+	for k in 4:
+		body[k] = record[k]
+	body.encode_u32(4, record[4])
+	for k in 4:
+		body.encode_float(8 + k * 4, record[5 + k])
+	return body
+
+
+## Vazio se o pacote não presta.
+static func unpack_news(body: PackedByteArray) -> Array[Array]:
+	var news: Array[Array] = []
+	if body.size() % NEWS_SIZE != 0:
+		return news
+	for from in range(0, body.size(), NEWS_SIZE):
+		var path := range(4).map(func(k: int) -> float: return body.decode_float(from + 8 + k * 4))
+		if not path.all(is_finite):
+			return []
+		news.append([body[from], body[from + 1], body[from + 2], body[from + 3], body.decode_u32(from + 4)] + path)
+	return news
+
+
+## As caixas e o que está na pista agora, para quem entra no meio da corrida.
+static func pack_items(items: KartItems) -> PackedByteArray:
+	var body := PackedByteArray()
+	for box in items.boxes:
+		body.append(roundi(box.wait / KartItems.BOX_BACK * 255.0))
+	for thing in items.things:
+		var one := _record([0, thing.owner, thing.kind, thing.target + 1, thing.id, thing.from, thing.side, thing.pace, thing.aside])
+		one.append_array(PackedFloat32Array([thing.age, thing.fuse]).to_byte_array())
+		body.append_array(one)
+	return body
+
+
+## Deixa em `items` as caixas e o que está na pista como outro aparelho os vê.
+static func take_items(items: KartItems, body: PackedByteArray) -> void:
+	var count := items.boxes.size()
+	if body.size() < count or (body.size() - count) % THING_SIZE != 0:
+		return
+	for k in count:
+		items.boxes[k].wait = body[k] / 255.0 * KartItems.BOX_BACK
+	items.things.clear()
+	# O que chegou antes já está contado aqui.
+	items.heard.clear()
+	for from in range(count, body.size(), THING_SIZE):
+		var known := unpack_news(body.slice(from, from + NEWS_SIZE))
+		var times := body.slice(from + NEWS_SIZE, from + THING_SIZE).to_float32_array()
+		if known.is_empty() or not (is_finite(times[0]) and is_finite(times[1])):
+			continue
+		var record: Array = known[0]
+		if maxi(record[1], record[3] - 1) >= items.held.size() or not record[2] in KartItems.THROWN:
+			continue
+		var thing := items.put(record[4], record[2], record[1], record.slice(5))
+		thing.target = record[3] - 1
+		thing.age = times[0]
+		thing.fuse = times[1]
 
 
 ## Guarda a pose do kart dela, carimbada com o tick de quem mandou.

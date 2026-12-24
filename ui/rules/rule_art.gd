@@ -31,6 +31,7 @@ var tint := AppTheme.SURFACE_HIGH
 
 ## O meio do desenho, refeito a cada `_draw`.
 var _mid := Vector2.ZERO
+var _icons: Array = []
 
 
 static func exists(drawing: StringName) -> bool:
@@ -1173,6 +1174,18 @@ func art_kart_turbo() -> void:
 		]), SPARKS[index])
 		_kart(at, GOOD)
 		_arrow(at + Vector2(20, 0), at + Vector2(38 + index * 10, 0), INK, 2.4)
+
+
+func art_kart_items() -> void:
+	_road()
+	_kart(_at(-66, 0), GOOD)
+	_arrow(_at(-48, 0), _at(-36, 0), INK, 2.4)
+	draw_style_box(AppTheme.box(Color("ffd25a"), 5), Rect2(_at(-32, -12), Vector2(24, 24)))
+	_word("?", _at(-20, 0), 17, AppTheme.BACKGROUND)
+	# Guardados aqui: o desenho não segura a textura, e solta ela sai branca.
+	_icons = KartItems.NAMES.map(func(item: String) -> Texture2D: return load(KartPad.ICONS % item))
+	for index in _icons.size():
+		draw_texture_rect(_icons[index], Rect2(_at(-2 + index % 4 * 21, -23 + index / 4 * 24), Vector2(22, 22)), false)
 
 
 func art_kart_track() -> void:

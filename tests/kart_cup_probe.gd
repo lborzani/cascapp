@@ -127,7 +127,7 @@ func _probe_page() -> void:
 	setup._items.get_child(0).pressed.emit()
 	_check(Prefs.kart_items(), "e ligar de novo")
 	setup.select_mode(game.Mode.ONLINE)
-	_check(not shown.call("items"), "na sala ainda não há itens")
+	_check(shown.call("items"), "na sala, quem a abre também escolhe")
 	setup.select_mode(game.Mode.SOLO)
 	setup._select_cup(true)
 	var saved := Prefs.kart_cup()

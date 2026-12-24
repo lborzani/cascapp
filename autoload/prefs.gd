@@ -582,7 +582,7 @@ const KART_ITEMS_KEY := "items"
 const KART_ITEM_LEFT_KEY := "item_left"
 
 
-## A corrida contra bots tem itens. Ligados até alguém desligar.
+## A corrida de kart que este aparelho abre tem itens. Ligados até alguém desligar.
 static func kart_items() -> bool:
 	return bool(_file().get_value(KART_SECTION, KART_ITEMS_KEY, true))
 

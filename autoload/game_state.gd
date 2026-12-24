@@ -488,7 +488,7 @@ func set_format(value: int, id: StringName = game_id) -> void:
 ##   viajam juntas de propósito — separá-las em dois campos seria admitir um
 ##   estado em que o baralho chegou e a regra não;
 ## - **Truco**: só a semente do baralho, que é rembaralhado a cada mão;
-## - **Kart**: a pista, o nível dos bots e a semente. Ver [method kart_option];
+## - **Kart**: a pista, o nível dos bots, a semente e os itens. Ver [method kart_option];
 ## - **Vôlei**: os pontos, o nível dos bots, os times e a semente. Ver [method volley_option].
 ##
 ## A semente é sorteada aqui, e não na cena da partida: quando a cena abre, quem
@@ -510,8 +510,8 @@ func host_option(id: StringName = game_id) -> int:
 		return round_limit
 	if id == KART:
 		if kart_cup != null:
-			return kart_option(KART_CUP, bot_level, kart_cup.seed_value - 1)
-		return kart_option(kart_track, bot_level, randi())
+			return kart_option(KART_CUP, bot_level, kart_cup.seed_value - 1, Prefs.kart_items())
+		return kart_option(kart_track, bot_level, randi(), Prefs.kart_items())
 	if id == VOLLEY:
 		var packed := volley_option(volley_points, bot_level, volley_rivals, randi())
 		# O cenário sai da semente, e quem abre a sala não repete o da última partida.
@@ -526,12 +526,16 @@ func host_option(id: StringName = game_id) -> int:
 const KART_CUP := 7
 
 
-## O kart leva a pista (3 bits), o nível dos bots (2 bits) e a semente da grade e dos
-## bots (20 bits). No campeonato a pista é [constant KART_CUP], e a semente sorteia as
-## quatro. Mudou aqui, muda o carimbo do kart em `RULES_STAMP` (`net_link.gd`): a versão
-## antiga abriria outra pista.
-static func kart_option(track: int, level: int, seed_value: int) -> int:
-	return track | (level << 3) | ((seed_value & 0xFFFFF) << 5)
+## O kart leva a pista (3 bits), o nível dos bots (2 bits), a semente da grade e dos
+## bots (20 bits) e se a corrida tem itens (1 bit). No campeonato a pista é
+## [constant KART_CUP], e a semente sorteia as quatro. Mudou aqui, muda o carimbo do kart em
+## `RULES_STAMP` (`net_link.gd`): a versão antiga abriria outra pista.
+static func kart_option(track: int, level: int, seed_value: int, items := false) -> int:
+	return track | (level << 3) | ((seed_value & 0xFFFFF) << 5) | (int(items) << 25)
+
+
+static func kart_items_of(option: int) -> bool:
+	return option & (1 << 25) != 0
 
 
 static func kart_track_of(option: int) -> int:

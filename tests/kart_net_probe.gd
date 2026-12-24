@@ -44,11 +44,27 @@ func _probe_pack() -> void:
 	kart.physics.drift_dir = -1
 	kart.physics.drift_time = 1.0
 	kart.physics.boost_time = 0.4
+	kart.physics.slow_time = 1.0
 	var racer := KartRace.Racer.new()
 	racer.lap = 2
 	racer.next = 7
 	racer.distance = 1234.5
 	var body := KartNet.pack(4, kart, racer)
+	var ring := Curve3D.new()
+	for at: Vector3 in [Vector3.ZERO, Vector3(0, 0, -300), Vector3(5, 0, -300), Vector3.ZERO]:
+		ring.add_point(at)
+	var items := KartItems.new(KartRace.new(600.0, 6), ring, 5.0, 1)
+	items.held[4] = KartItems.Kind.PAWN
+	items.shield[4] = 3.0
+	var felt: Dictionary = KartNet.unpack(KartNet.pack(4, kart, racer, items))[0]
+	_check(["held", "shield", "spin", "slow", "queen"].map(func(key: String) -> Variant: return felt[key]) == [KartItems.Kind.PAWN, true, false, true, false], "o item da mão e o que o kart sente")
+	var fast := KartPhysics.new()
+	fast.queen_time = 99.0
+	for tick in 600:
+		fast.boost_time = 1.0
+		fast.step(0.0, true, false, false)
+	kart.physics.speed = fast.speed
+	_check(absf(KartNet.unpack(KartNet.pack(4, kart, racer))[0]["speed"] - fast.speed) < 0.05, "a rainha com turbo cabe no pacote (%.1f m/s)" % fast.speed)
 	_check(body.size() == KartNet.SIZE, "%d bytes por kart, %d com os seis" % [body.size(), body.size() * 6])
 	var pose: Dictionary = KartNet.unpack(body + body)[1]
 	_check(pose["seat"] == 4 and pose["lap"] == 2 and pose["next"] == 7 and pose["finish"] == -1.0, "cadeira, volta, checkpoint e chegada")
