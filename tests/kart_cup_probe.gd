@@ -143,6 +143,7 @@ func _probe_races() -> void:
 	var looks: Dictionary = scene._dressed.duplicate(true)
 	var memory: Array[float] = []
 	var nodes: Array[int] = []
+	var paint: Material = scene._paint
 	for round in KartCup.RACES:
 		await process_frame
 		var wanted: String = game.KART_TRACKS[cup.tracks[round]]["track"]
@@ -151,6 +152,7 @@ func _probe_races() -> void:
 		order.sort_custom(func(a: int, b: int) -> bool: return spots[a] > spots[b])
 		_equals([scene.track, scene.race.laps, order], [wanted, 3 if round % 2 == 0 else 2, cup.grid()], "corrida %d: %s, na grade da tabela" % [round + 1, wanted])
 		_check(scene._dressed == looks, "com os mesmos cinco bots")
+		_check(scene._paint == paint, "e a mesma tinta: outra compilaria o shader de novo na largada")
 		while not scene._result.visible:
 			await physics_frame
 			if scene.race.time > 400.0:

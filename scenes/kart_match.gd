@@ -96,6 +96,10 @@ var map: KartMap = null
 var camera: Camera3D = null
 ## O que muda com a pista: o céu, o sol, o modelo e a colisão.
 var _stage: Node3D = null
+## A tinta das pistas e a das luzes acesas. São da cena, e não da pista: soltas na troca,
+## o shader era compilado de novo, e a tela parava mais de um segundo na largada.
+var _paint: StandardMaterial3D = null
+var _glow: StandardMaterial3D = null
 var _camera_yaw := 0.0
 ## A contagem que falta (s), e o tempo que o "Vai!" ainda fica na tela.
 var _count := 0.0
@@ -864,19 +868,20 @@ func _build_track(data: Dictionary) -> void:
 
 	var model: Node3D = (load(TRACK_PATH % track + ".glb") as PackedScene).instantiate()
 	_stage.add_child(model)
-	# A cor vem nos vértices, em sRGB: linear, o modo do celular a escurece.
-	var paint := StandardMaterial3D.new()
-	paint.vertex_color_use_as_albedo = true
-	paint.vertex_color_is_srgb = true
-	paint.roughness = 0.9
-	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
-	# Lâmpadas e janelas acesas: a cor crua, sem luz de verdade na cena.
-	var glow: StandardMaterial3D = paint.duplicate()
-	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	if _paint == null:
+		# A cor vem nos vértices, em sRGB: linear, o modo do celular a escurece.
+		_paint = StandardMaterial3D.new()
+		_paint.vertex_color_use_as_albedo = true
+		_paint.vertex_color_is_srgb = true
+		_paint.roughness = 0.9
+		_paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+		# Lâmpadas e janelas acesas: a cor crua, sem luz de verdade na cena.
+		_glow = _paint.duplicate()
+		_glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	# A colisão é a malha do asfalto e da mureta; o cenário fica sem física.
 	var faces := PackedVector3Array()
 	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		node.material_override = glow if node.name.begins_with("glow") else paint
+		node.material_override = _glow if node.name.begins_with("glow") else _paint
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if node.name.begins_with("road") or node.name.begins_with("wall"):
 			faces.append_array(node.mesh.get_faces())
