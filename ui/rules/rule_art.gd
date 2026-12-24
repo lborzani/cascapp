@@ -966,10 +966,10 @@ func art_pool_white() -> void:
 func art_pool_groups() -> void:
 	_felt()
 	for index in 3:
-		PoolBall.draw_number(self, _at(-58 + index * 26, -8), 11.0, index + 1)
-		PoolBall.draw_number(self, _at(8 + index * 26, -8), 11.0, index + 9)
-	_word("lisas", _at(-32, 24), 14, GOOD)
-	_word("listradas", _at(34, 24), 14, INK)
+		PoolBall.draw_number(self, _at(-66 + index * 24, -8), 11.0, index + 1)
+		PoolBall.draw_number(self, _at(18 + index * 24, -8), 11.0, index + 9)
+	_word("lisas", _at(-42, 24), 14, GOOD)
+	_word("listradas", _at(42, 24), 14, INK)
 
 
 func art_pool_eight() -> void:

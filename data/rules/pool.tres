@@ -38,7 +38,7 @@ text = "Bola sua na caçapa sai do jogo."
 script = ExtResource("2_card")
 art = &"pool_spin"
 title = "Efeito"
-text = "Arraste o ponto vermelho na bola branca."
+text = "Arraste o ponto vermelho na bola à esquerda."
 
 [sub_resource type="Resource" id="format_0"]
 script = ExtResource("3_format")
@@ -81,7 +81,7 @@ text = "A branca vai para a mão do outro."
 script = ExtResource("2_card")
 art = &"pool_spin"
 title = "Efeito"
-text = "Arraste o ponto vermelho na bola branca."
+text = "Arraste o ponto vermelho na bola à esquerda."
 
 [sub_resource type="Resource" id="format_1"]
 script = ExtResource("3_format")

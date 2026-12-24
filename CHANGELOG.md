@@ -7,6 +7,14 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.9
+
+- Sinuca refeita do zero: a mesa enche a tela, num boteco, com o seu avatar de um lado e o do adversário do outro.
+- Tacada nova: puxe o taco e empurre. A velocidade do empurrão é a força.
+- Dois formatos: a Bola 8, que entra no lugar da brasileira, com lisas, listradas e a 8 na caçapa cantada, e o mata-mata, cinco bolas para cada.
+- O bot da sinuca agora corta bola para a caçapa e tem três níveis: fácil, médio e difícil.
+- Online, você vê o outro mirar, puxar o taco e tacar. E cada batida tem o seu som.
+
 ## 1.99.8
 
 - Kart online: corra com até seis pessoas. Cadeira vazia vira bot.
