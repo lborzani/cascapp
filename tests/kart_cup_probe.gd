@@ -176,6 +176,7 @@ func _probe_races() -> void:
 		var order := range(6)
 		order.sort_custom(func(a: int, b: int) -> bool: return spots[a] > spots[b])
 		_equals([scene.track, scene.race.laps, order], [wanted, 3 if round % 2 == 0 else 2, cup.grid()], "corrida %d: %s, na grade da tabela" % [round + 1, wanted])
+		_equals(range(6).map(scene.race.place_of), range(6).map(func(i: int) -> int: return cup.grid().find(i) + 1), "o placar já conta o lugar na grade")
 		_check(scene._dressed == looks, "com os mesmos cinco bots")
 		_check(scene._paint == paint, "e a mesma tinta: outra compilaria o shader de novo na largada")
 		_equals([scene._intro.visible, scene._intro_rows.get_child_count()], [round > 0, 7 * 4 if round > 0 else 0], "a tela da próxima pista, com a tabela, vem da segunda em diante")

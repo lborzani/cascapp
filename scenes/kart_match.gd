@@ -279,6 +279,8 @@ func start_race() -> void:
 		bots.append(KartBot.new(chosen, road_width * 0.5, seed_value))
 		var spot := _grid(grid.find(i))
 		karts[i].place(spot[0], spot[1])
+		# Já na contagem o placar mostra o lugar na grade.
+		race.update(i, curve.get_closest_offset(spot[0]))
 		_drive(karts[i], 0.0, false, false, false)
 		_dressed[i] = _look_of(i, seed_value if cup == null else cup.seed_value * 31 + i)
 		karts[i].dress(_dressed[i], COLORS[i + RACERS - racers])
