@@ -37,6 +37,8 @@ const TELAS = [
   { name: 'kart_cup_probe', fps: true },
   ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao'].map((track) => (
     { name: 'kart_race_probe', as: `kart_race_${track}`, fps: true, args: ['--', track] })),
+  ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao'].map((track) => (
+    { name: 'kart_items_probe', as: `kart_itens_${track}`, fps: true, args: ['--', track] })),
   { name: 'scene_probe', tscn: true },
   { name: 'resync_probe', tscn: true },
   { name: 'test_runner' },
@@ -58,6 +60,7 @@ const TELAS = [
   { name: 'bowling_physics_probe', fps: true },
   { name: 'bowling_scene_probe', fps: true, tscn: true },
   { name: 'kart_physics_probe', fps: true },
+  { name: 'kart_items_probe', fps: true },
   { name: 'kart_scene_probe', fps: true },
   { name: 'kart_net_probe', fps: true },
   { name: 'volley_scene_probe', fps: true },

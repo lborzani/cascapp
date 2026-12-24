@@ -142,6 +142,8 @@ func _run() -> void:
 	_touch(0, buttons["gas"][0], false)
 	_check(not pad.gas, "levantar o dedo solta tudo")
 
+	await _probe_item_button(scene)
+
 	print("a pergunta de sair para a corrida")
 	pad.gas = true
 	await _frames(60)
@@ -165,6 +167,56 @@ func _run() -> void:
 	else:
 		printerr("%d teste(s) falharam." % _failures)
 	quit(1 if _failures > 0 else 0)
+
+
+## O botão do item, nos dois lugares, e a corrida sem itens.
+func _probe_item_button(scene: Node3D) -> void:
+	print("o botão do item")
+	var pad: KartPad = scene.pad
+	var kart: Kart = scene.kart
+	_check(pad.item != KartItems.NONE, "de tanto andar, ele já pegou um na pista")
+	for box: KartItems.Box in scene.items.boxes:
+		box.wait = 999.0
+	scene.items.held[0] = KartItems.NONE
+	await _frames(2)
+	_check(pad.item == KartItems.NONE and pad._buttons().has("item"), "com itens na corrida ele aparece, de mão vazia")
+	for left: bool in [false, true]:
+		pad.item_left = left
+		var where := "ao lado do volante" if left else "perto do ▲"
+		var buttons: Dictionary = pad._buttons()
+		var keys: Array = buttons.keys()
+		var apart: bool = keys.all(func(a: String) -> bool: return keys.all(func(b: String) -> bool:
+			return a == b or buttons[a][0].distance_to(buttons[b][0]) > buttons[a][1] + buttons[b][1] + 6.0))
+		var wheel: float = buttons["item"][0].distance_to(pad._wheel_center()) - pad.WHEEL_R - buttons["item"][1]
+		_check(apart and wheel > 6.0 and Rect2(Vector2.ZERO, pad.size).grow(-buttons["item"][1]).has_point(buttons["item"][0]), "%s, cabe na tela e não encosta em nada" % where)
+		scene.items.held[0] = KartItems.Kind.COFFEE
+		kart.physics.boost_time = 0.0
+		await _frames(2)
+		_check(pad.item == KartItems.Kind.COFFEE and pad._icon != null, "mostra o que está na mão")
+		if left:
+			_touch(0, buttons["item"][0], true)
+		else:
+			_touch(0, buttons["gas"][0], true)
+			_drag(0, buttons["item"][0])
+		_check(pad.gas != left, "tocar nele também acelera" if not left else "tocar nele não acelera")
+		await _frames(2)
+		_check(kart.physics.boost_time > 0.0 and scene.items.held[0] == KartItems.NONE, "e usa o item")
+		scene.items.held[0] = KartItems.Kind.COFFEE
+		await _frames(5)
+		_check(scene.items.held[0] == KartItems.Kind.COFFEE, "segurar o dedo não gasta o próximo")
+		_touch(0, buttons["item"][0], false)
+		scene.items.held[0] = KartItems.NONE
+	pad.item_left = false
+	kart.physics.boost_time = 0.0
+	var plain: Node3D = load("res://scenes/kart_match.tscn").instantiate()
+	plain.racers = 1
+	plain.track = "metropole"
+	plain.with_items = false
+	root.add_child(plain)
+	await process_frame
+	_check(plain.items == null and plain._items_view == null and not plain.pad._buttons().has("item"), "desligados: sem caixa, sem botão")
+	plain.queue_free()
+	await process_frame
 
 
 ## Do catálogo ao prêmio. `Game` pelo nó: um `--script` não conhece os autoloads.

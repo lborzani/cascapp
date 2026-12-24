@@ -28,6 +28,10 @@ const EDGE := 1.6
 ## Quanto tempo parado (s) até achar que está preso, e quanto tempo de ré.
 const STUCK_AFTER := 1.0
 const REVERSE_FOR := 1.0
+## O item na mão: espera pelo menos `ITEM_WAIT` s (sorteado) e a boa hora, mas não mais que
+## `ITEM_LIMIT`.
+const ITEM_WAIT := [0.6, 2.5]
+const ITEM_LIMIT := 8.0
 
 var steer := 0.0
 var gas := false
@@ -44,6 +48,10 @@ var _lane_timer := 0.0
 var _dodge := 0.0
 var _slow := 0.0
 var _reverse := 0.0
+var _item_age := 0.0
+var _item_wait := 0.0
+## O Cafezinho que ele tomou: enquanto dura, não freia por estar acima da máxima (s).
+var _rush := 0.0
 
 
 ## `level`: índice em [constant LEVELS]. `half_width`: meia largura da pista (m).
@@ -92,7 +100,10 @@ func think(at: Vector3, physics: KartPhysics, curve: Curve3D, offset: float, oth
 	# O quanto a pista vira mais adiante: dá a velocidade da curva.
 	var bend := _bend(curve, offset, 8.0 + absf(speed) * 1.2)
 	var sharp := clampf(bend / 1.4, 0.0, 1.0)
-	var wanted := KartPhysics.MAX_SPEED * physics.tune.top * physics.top_scale * lerpf(1.0, float(_level["corner"]), sharp)
+	var wanted := KartPhysics.MAX_SPEED * physics.tune.top * physics.top_scale * physics.pace() * lerpf(1.0, float(_level["corner"]), sharp)
+	if _rush > 0.0:
+		_rush -= dt
+		wanted *= KartPhysics.BOOST_SPEED / KartPhysics.MAX_SPEED
 	gas = speed < wanted
 	brake = speed > wanted + 3.0
 
@@ -105,6 +116,34 @@ func think(at: Vector3, physics: KartPhysics, curve: Curve3D, offset: float, oth
 		drift = bend > 0.7 and speed > 10.0 and absf(steer) > 0.5
 	# O drift também acelera, como no controle da tela.
 	gas = gas or drift
+
+
+## É a hora de `i` (este bot) usar o item da mão?
+func wants_item(items: KartItems, i: int, curve: Curve3D, offset: float) -> bool:
+	var kind := items.held[i]
+	if kind == KartItems.NONE:
+		_item_age = 0.0
+		return false
+	if _item_age == 0.0:
+		_item_wait = _rng.randf_range(ITEM_WAIT[0], ITEM_WAIT[1])
+	_item_age += KartPhysics.DT
+	if _item_age < _item_wait:
+		return false
+	var good := true
+	match kind:
+		KartItems.Kind.COFFEE:
+			good = _bend(curve, offset, 30.0) < 0.5
+		KartItems.Kind.DOMINO:
+			good = items.near(i, -15.0, 3.0)
+		KartItems.Kind.BOWL:
+			good = items.near(i, 30.0, 2.0)
+		KartItems.Kind.CARD, KartItems.Kind.EIGHT:
+			good = items.race.place_of(i) > 1
+	if not good and _item_age < ITEM_LIMIT:
+		return false
+	if kind == KartItems.Kind.COFFEE:
+		_rush = KartItems.COFFEE_TIME
+	return true
 
 
 func _pick_lane(dt: float) -> void:

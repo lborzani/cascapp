@@ -45,6 +45,9 @@ var _visibility: HBoxContainer = null
 ## O campeonato de kart: a escolha entre ele e a corrida avulsa, e as pistas sorteadas.
 var _kinds: HBoxContainer = null
 var _races: VBoxContainer = null
+## O kart contra bots: itens na corrida ou não e, no app de teste, o lugar do botão deles.
+var _items: HBoxContainer = null
+var _item_button: HBoxContainer = null
 ## O botão da garagem do kart, que diz as peças em uso.
 var _garage: Button = null
 var _cup: KartCup = null
@@ -127,6 +130,14 @@ func _init() -> void:
 	_levels = HBoxContainer.new()
 	_levels.add_theme_constant_override("separation", AppTheme.SPACE_S)
 	add_child(_wrap("level", "Nível do bot", _levels))
+
+	_items = HBoxContainer.new()
+	_items.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	add_child(_wrap("items", "Itens", _items))
+
+	_item_button = HBoxContainer.new()
+	_item_button.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	add_child(_wrap("item_button", "Botão do item (só no teste)", _item_button))
 
 	_races = VBoxContainer.new()
 	_races.add_theme_constant_override("separation", AppTheme.SPACE_S)
@@ -239,6 +250,9 @@ func select_mode(chosen: int) -> void:
 	_section("kind").visible = (solo or online) and game_id == Game.KART
 	_section("races").visible = cup
 	_section("garage").visible = game_id == Game.KART
+	# Em rede os itens ainda não existem.
+	_section("items").visible = solo and game_id == Game.KART
+	_section("item_button").visible = _section("items").visible and OS.is_debug_build() and Prefs.kart_items()
 	if cup:
 		_fill_races()
 	_section("format").visible = not Game.formats_of(game_id).is_empty() and not cup
@@ -404,10 +418,20 @@ func _picture(chip: Button, track: String) -> void:
 ## escolhido; o sorteio vale enquanto ela estiver aberta.
 func _build_cup() -> void:
 	_clear(_kinds)
+	_clear(_items)
+	_clear(_item_button)
 	if game_id != Game.KART:
 		return
 	# As pistas enchem a página: o nível vem antes, para não ficar escondido embaixo delas.
 	move_child(_section("level"), _section("kind").get_index() + 1)
+	move_child(_section("items"), _section("level").get_index() + 1)
+	move_child(_section("item_button"), _section("items").get_index() + 1)
+	_items.add_child(_chip("Ligados", _select_items.bind(true)))
+	_items.add_child(_chip("Desligados", _select_items.bind(false)))
+	_mark(_items, int(not Prefs.kart_items()))
+	_item_button.add_child(_chip("Perto do ▲", _select_item_button.bind(false)))
+	_item_button.add_child(_chip("Perto do volante", _select_item_button.bind(true)))
+	_mark(_item_button, int(Prefs.kart_item_left()))
 	_show_parts()
 	_kinds.add_child(_chip("Corrida", _select_cup.bind(false)))
 	_kinds.add_child(_chip("Campeonato", _select_cup.bind(true)))
@@ -419,6 +443,18 @@ func _build_cup() -> void:
 			_draw_cup()
 		_room_cup = KartCup.new(randi_range(1, 1 << 20), Game.bot_level)
 	_mark(_kinds, int(_cup_on))
+
+
+func _select_items(on: bool) -> void:
+	Prefs.set_kart_items(on)
+	_mark(_items, int(not on))
+	select_mode(mode)
+
+
+## Qual dos dois lugares do botão fica se decide no celular; depois disto, a escolha sai.
+func _select_item_button(left: bool) -> void:
+	Prefs.set_kart_item_left(left)
+	_mark(_item_button, int(left))
 
 
 func _open_garage() -> void:

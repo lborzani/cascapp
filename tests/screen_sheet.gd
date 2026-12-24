@@ -117,6 +117,9 @@ const SHOTS := [
 	["res://scenes/game_page.tscn", "36o_garagem_aerofolio"],
 	["res://scenes/kart_match.tscn", "36p_kart_com_pecas"],
 	["res://scenes/kart_match.tscn", "36q_entre_corridas"],
+	["res://scenes/kart_match.tscn", "36r_kart_itens"],
+	["res://scenes/kart_match.tscn", "36s_kart_item_no_volante"],
+	["res://scenes/kart_match.tscn", "36t_kart_bola_8"],
 	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
 
@@ -173,7 +176,8 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_bola8",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
-	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas", "36q_entre_corridas",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas", "36q_entre_corridas", "36r_kart_itens", "36s_kart_item_no_volante",
+	"36t_kart_bola_8",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -558,10 +562,10 @@ func _next() -> void:
 		"37_pagina_volei":
 			Game.start_solo(Game.VOLLEY)
 			Game.bot_level = 1
-		"36_pagina_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
+		"36r_kart_itens", "36s_kart_item_no_volante", "36t_kart_bola_8", "36_pagina_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
-			Game.kart_track = 1
+			Game.kart_track = 4 if shot == "36t_kart_bola_8" else 1  # a noturna
 		"36n_garagem", "36o_garagem_aerofolio", "36p_kart_com_pecas":
 			Account.look = {"kart": "kart_formula", "kart_parts": "110" if shot == "36n_garagem" else "222"}
 			Game.start_solo(Game.KART)
@@ -862,6 +866,8 @@ func _next() -> void:
 		_stage_pool(_scene)
 	elif shot == "36c_kart_corrida":
 		_scene.autopilot = true
+	elif shot in ["36r_kart_itens", "36s_kart_item_no_volante", "36t_kart_bola_8"]:
+		_stage_kart_items(_scene, shot)
 	elif shot in ["36d_kart_resultado", "36e_kart_podio"]:
 		_stage_kart_finish(_scene, 0 if shot == "36d_kart_resultado" else 2)
 	elif shot in ["36k_campeonato_tabela", "36l_campeonato_podio"]:
@@ -1006,6 +1012,37 @@ func _play_opening(scene: Node, plies: int = OPENING.size()) -> void:
 				break
 	scene._board.cancel_animation()
 	scene._refresh()
+
+## O jogador chegando a uma fileira de caixas, com um pouco de cada item na pista.
+func _stage_kart_items(scene: Node, shot: String) -> void:
+	scene._count = 0.0
+	Game.match_started_at = 0  # não entra no histórico do aparelho
+	var items: KartItems = scene.items
+	var row: float = items.boxes[0].offset
+	var spots := [[14.0, 2.0], [9.0, -2.6], [7.0, 1.2], [18.0, -1.0], [22.0, 2.6], [-14.0, 0.4]]
+	for i in scene.racers:
+		var frame: Array = scene._frame(row + spots[i][0])
+		scene.karts[i].place(frame[0] + frame[1] * spots[i][1], frame[2])
+		scene.karts[i].hold(true)
+		scene.race.racers[i].distance = scene.race.length + row + spots[i][0]
+		scene.race.racers[i].lap = 1
+	scene.karts[1].physics.queen_time = 99.0
+	scene.karts[2].physics.slow_time = 99.0
+	items.shield[0] = 99.0
+	items.boxes[1].wait = 99.0
+	for at: Array in [[KartItems.Kind.DOMINO, -5.0, -1.6], [KartItems.Kind.BOWL, 3.5, 2.8]]:
+		items._launch(at[0], 0, row + at[1], at[2])
+	items.held[scene.player] = KartItems.Kind.COFFEE
+	scene.pad.item_left = shot == "36s_kart_item_no_volante"
+	if shot == "36t_kart_bola_8":
+		scene.race.racers[scene.player].distance += 60.0
+		items.shield[scene.player] = 99.0
+		items.held[scene.player] = KartItems.NONE
+		var ball: KartItems.Thing = items._launch(KartItems.Kind.EIGHT, 0, 0.0, 0.0)
+		ball.target = scene.player
+		ball.fuse = KartItems.EIGHT_FUSE
+		items.events.append([&"alert", scene.player, KartItems.Kind.EIGHT, 0])
+
 
 ## O fim da corrida com `ahead` bots na frente do jogador e o resto na pista.
 func _stage_kart_finish(scene: Node, ahead: int) -> void:

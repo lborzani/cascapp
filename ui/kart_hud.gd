@@ -9,6 +9,9 @@ var _lap: Label = null
 var _time: Label = null
 var _speed: Label = null
 var _count: Label = null
+var _note: Label = null
+## Quanto o aviso ainda fica na tela (s).
+var _note_left := 0.0
 
 
 func _init() -> void:
@@ -32,6 +35,17 @@ func _init() -> void:
 	_count.grow_vertical = Control.GROW_DIRECTION_BOTH
 	_count.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	add_child(_count)
+	_note = _label(26, true)
+	_note.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_note.position.y = 84.0
+	_note.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	add_child(_note)
+
+
+func _process(delta: float) -> void:
+	_note_left -= delta
+	_note.visible = _note_left > 0.0
 
 
 func show_race(place: int, count: int, lap: int, laps: int, time: float, speed: float) -> void:
@@ -46,6 +60,12 @@ func show_count(text: String) -> void:
 	_count.text = text
 	_count.add_theme_font_size_override("font_size", 96 if text.length() < 5 else 34)
 	_count.visible = not text.is_empty()
+
+
+## Um aviso curto dos itens, no alto da tela. O novo toma o lugar do anterior.
+func show_note(text: String, seconds := 1.6) -> void:
+	_note.text = text
+	_note_left = seconds
 
 
 ## "1:23.45".

@@ -578,6 +578,29 @@ static func forget_training() -> void:
 
 const KART_SECTION := "kart"
 const KART_CUP_KEY := "cup"
+const KART_ITEMS_KEY := "items"
+const KART_ITEM_LEFT_KEY := "item_left"
+
+
+## A corrida contra bots tem itens. Ligados até alguém desligar.
+static func kart_items() -> bool:
+	return bool(_file().get_value(KART_SECTION, KART_ITEMS_KEY, true))
+
+
+static func set_kart_items(on: bool) -> void:
+	_file().set_value(KART_SECTION, KART_ITEMS_KEY, on)
+	_save()
+
+
+## O botão do item do lado do volante, e não perto do acelerador. Só o app de teste oferece
+## a escolha: fica um dos dois, e isto sai (Fase 8 do plano).
+static func kart_item_left() -> bool:
+	return bool(_file().get_value(KART_SECTION, KART_ITEM_LEFT_KEY, false))
+
+
+static func set_kart_item_left(left: bool) -> void:
+	_file().set_value(KART_SECTION, KART_ITEM_LEFT_KEY, left)
+	_save()
 
 
 ## O campeonato contra bots que ficou no meio (`KartCup.save`), ou vazio.

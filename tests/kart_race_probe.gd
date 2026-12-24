@@ -107,6 +107,7 @@ func _track_races(track: String) -> void:
 		scene.autopilot = true
 		scene.level = level
 		scene.race_seed = 1
+		scene.with_items = false
 		root.add_child(scene)
 		await process_frame
 		var started := Time.get_ticks_msec()

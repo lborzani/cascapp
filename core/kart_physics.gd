@@ -62,6 +62,13 @@ const BOOST_TIME := [0.0, 0.6, 1.1]
 ## Cair abaixo disto (m/s) no meio do drift o desfaz sem turbo.
 const DRIFT_STALL := 4.0
 
+## Os itens (`KartItems`): quem é derrubado roda sem comando por `SPIN_TIME` s, freando;
+## a Carta +4 e a rainha mudam a velocidade máxima. O golpe custa perto de 1 s.
+const SPIN_TIME := 0.9
+const SPIN_BRAKE := 16.0
+const SLOW_SCALE := 0.6
+const QUEEN_SCALE := 1.25
+
 ## O rumo do kart (rad), a velocidade ao longo dele (m/s; negativa é ré) e o
 ## quanto o movimento sai do rumo no drift (rad).
 var yaw := 0.0
@@ -72,6 +79,10 @@ var drift_dir := 0
 var drift_time := 0.0
 ## O turbo que falta (s).
 var boost_time := 0.0
+## O que falta (s) de rodar, da Carta +4 e da rainha. Sem itens ficam sempre em zero.
+var spin_time := 0.0
+var slow_time := 0.0
+var queen_time := 0.0
 ## A velocidade máxima e a do turbo multiplicadas por isto: o nível do bot e a
 ## ajuda a quem está atrás (`KartRace.assist`). Quem corre manda a cada tick.
 var top_scale := 1.0
@@ -86,6 +97,13 @@ func _init(parts := KartTune.new()) -> void:
 ## Um tick. `steer` de -1 (direita) a 1 (esquerda).
 func step(steer: float, gas: bool, brake: bool, drift: bool) -> void:
 	steer = clampf(steer, -1.0, 1.0)
+	slow_time = maxf(0.0, slow_time - DT)
+	queen_time = maxf(0.0, queen_time - DT)
+	if spin_time > 0.0:
+		spin_time = maxf(0.0, spin_time - DT)
+		speed = move_toward(speed, 0.0, SPIN_BRAKE * DT)
+		slip = move_toward(slip, 0.0, SLIP_RATE * DT)
+		return
 	_throttle(gas, brake)
 	_drift(steer, drift)
 	_turn(steer)
@@ -94,7 +112,7 @@ func step(steer: float, gas: bool, brake: bool, drift: bool) -> void:
 
 
 func _throttle(gas: bool, brake: bool) -> void:
-	var scale := tune.top * top_scale
+	var scale := tune.top * top_scale * pace()
 	var top := (BOOST_SPEED if boost_time > 0.0 else MAX_SPEED) * scale
 	if boost_time > 0.0:
 		boost_time = maxf(0.0, boost_time - DT)
@@ -172,6 +190,21 @@ func bump(normal: Vector3) -> void:
 		boost_time = 0.0
 
 
+## O quanto os itens mudam a velocidade máxima agora.
+func pace() -> float:
+	if slow_time > 0.0:
+		return SLOW_SCALE
+	return QUEEN_SCALE if queen_time > 0.0 else 1.0
+
+
+## Um golpe: o kart roda e perde o drift e o turbo.
+func knock() -> void:
+	spin_time = SPIN_TIME
+	drift_dir = 0
+	drift_time = 0.0
+	boost_time = 0.0
+
+
 ## O estado inteiro, para comparar e para mandar pela rede depois.
 func snapshot() -> Array:
-	return [yaw, speed, slip, drift_dir, drift_time, boost_time, top_scale]
+	return [yaw, speed, slip, drift_dir, drift_time, boost_time, top_scale, spin_time, slow_time, queen_time]

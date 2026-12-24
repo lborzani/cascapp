@@ -19,6 +19,9 @@ extends Node3D
 ## corrida inteira de quem ficou ([method _send_go]) e só então pega o kart de volta; até a
 ## primeira pose dele chegar, quem o dirigia continua. Ver [member _holders].
 ##
+## Os itens ([KartItems]) são só contra bots, e dá para desligá-los na página do jogo. Aqui a
+## cena leva a eles o lugar de cada kart e mostra o que aconteceu ([method _tell]).
+##
 ## No campeonato ([member cup]) são quatro corridas nesta cena, cada uma na sua pista
 ## ([method _open_track]), com os mesmos bots. Cada chegada vai para o disco, e a corrida
 ## interrompida recomeça do início.
@@ -79,6 +82,9 @@ var track := ""
 ## O campeonato, ou nulo na corrida avulsa. Fora das provas, o escolhido na página.
 var cup: KartCup = null
 
+## A corrida tem itens. Em rede ainda não.
+var with_items := Prefs.kart_items()
+
 ## A sala, ou nulo fora de rede. A prova põe a de cada aparelho.
 var link: Node = null
 
@@ -89,6 +95,8 @@ var laps := 3
 var karts: Array[Kart] = []
 var bots: Array[KartBot] = []
 var race: KartRace = null
+## Os itens da corrida, ou nulo sem eles.
+var items: KartItems = null
 ## O kart do jogador (o último de `karts`).
 var kart: Kart = null
 var player := 0
@@ -98,6 +106,7 @@ var map: KartMap = null
 var camera: Camera3D = null
 ## O que muda com a pista: o céu, o sol, o modelo e a colisão.
 var _stage: Node3D = null
+var _items_view: KartItemView = null
 ## A tinta das pistas e a das luzes acesas. São da cena, e não da pista: soltas na troca,
 ## o shader era compilado de novo, e a tela parava mais de um segundo na largada.
 var _paint: StandardMaterial3D = null
@@ -270,6 +279,7 @@ func start_race() -> void:
 		karts[i].dress(_dressed[i], COLORS[i + RACERS - racers])
 		if i != player:
 			karts[i].pilot_shadow(false)
+	_open_items()
 	_lead = COUNTDOWN + (INTRO if cup != null and not cup.rounds.is_empty() else 0.0)
 	_count = _lead
 	_go = 0.0
@@ -283,6 +293,22 @@ func start_race() -> void:
 		_banner.show_message("Corrida %d de %d: %s" % [cup.rounds.size() + 1, KartCup.RACES, _track_name()], Banner.Kind.INFO)
 	_camera_yaw = kart.physics.yaw
 	_place_camera(1.0)
+
+
+## Os itens desta corrida: caixas novas, mãos vazias.
+func _open_items() -> void:
+	items = null
+	if _items_view != null:
+		_items_view.free()
+		_items_view = null
+	pad.item = KartPad.NO_ITEMS
+	if not with_items or link != null:
+		return
+	items = KartItems.new(race, curve, road_width * 0.5, race_seed)
+	_items_view = KartItemView.new(items, curve, karts, _paint)
+	add_child(_items_view)
+	pad.item = KartItems.NONE
+	pad.item_left = Prefs.kart_item_left()
 
 
 ## A pista da corrida de agora do campeonato, por extenso.
@@ -599,7 +625,8 @@ func _physics_process(_delta: float) -> void:
 			_hand(i, _rightful(i))
 		karts[i].remote = not _mine(i)
 		# Sem rede os outros ficam parados onde estavam, e não estão mais lá: ninguém bate neles.
-		karts[i].collision_layer = 0 if _resync and karts[i].remote else 1
+		# Nem em quem roda: o golpe já custou o bastante a ele, e quem vem atrás não paga junto.
+		karts[i].collision_layer = 0 if (_resync and karts[i].remote) or karts[i].physics.spin_time > 0.0 else 1
 	if _resync and link.connected and not _paused:
 		# Sem mais ninguém na sala, não há o que perguntar.
 		if link.bot_seats.size() == racers - 1:
@@ -614,6 +641,8 @@ func _physics_process(_delta: float) -> void:
 		_held = _leave.asking()
 		for each in karts:
 			each.hold(_held)
+		if _items_view != null:
+			_items_view.set_process(not _held)
 	if _held:
 		return
 	var dt := KartPhysics.DT
@@ -653,6 +682,10 @@ func _physics_process(_delta: float) -> void:
 					race.racers[i].finish = snappedf(race.racers[i].finish, 0.01)
 	if link != null and not _resync and (arrived or _tick % KartNet.EVERY == 0):
 		_send_poses(arrived)
+	var traps: Array[Vector3] = []
+	if items != null:
+		_step_items(offsets, spots)
+		traps = items.traps()
 	for i in racers:
 		var each := karts[i]
 		if each.remote:
@@ -664,6 +697,8 @@ func _physics_process(_delta: float) -> void:
 		var human := i == player and not autopilot
 		each.physics.top_scale = (1.0 if human else bots[i].top_speed()) * (1.0 + race.assist(i))
 		if human and not race.finished(i):
+			if items != null and pad.take_item():
+				items.use(i)
 			if _leave.asking():
 				_drive(each, 0.0, false, false, false)
 			else:
@@ -672,7 +707,10 @@ func _physics_process(_delta: float) -> void:
 		# Os bots, e o jogador depois da chegada, que segue no piloto automático.
 		var others := spots.duplicate()
 		others.remove_at(i)
+		others.append_array(traps)
 		var bot := bots[i]
+		if items != null and bot.wants_item(items, i, curve, offsets[i]):
+			items.use(i)
 		bot.think(spots[i], each.physics, curve, offsets[i], others)
 		_drive(each, bot.steer, bot.gas, bot.brake, bot.drift)
 	if not _result.visible:
@@ -700,6 +738,52 @@ func _process(delta: float) -> void:
 		spots.append(each.smooth().origin)
 	map.show_racers(spots)
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), laps, time, kart.physics.speed)
+
+
+## Um tick dos itens, com o lugar de cada kart na pista.
+func _step_items(offsets: Array[float], spots: Array[Vector3]) -> void:
+	var bodies: Array[KartPhysics] = []
+	var sides: Array[float] = []
+	for i in racers:
+		var frame := _frame(offsets[i])
+		bodies.append(karts[i].physics)
+		sides.append((spots[i] - frame[0]).dot(frame[1]))
+	items.step(bodies, offsets, sides)
+	for event: Array in items.events:
+		_items_view.show_event(event)
+		_tell(event)
+	items.events.clear()
+	pad.item = items.held[player]
+
+
+## O aviso e o som do que aconteceu com o jogador ou por causa dele.
+func _tell(event: Array) -> void:
+	var seat: int = event[1]
+	var kind: int = event[2]
+	var by: int = event[3]
+	if seat != player and by != player:
+		return
+	var label: String = "" if kind == KartItems.NONE else KartItems.LABELS[kind]
+	match event[0]:
+		&"pick":
+			Sound.play(Sound.Cue.CARD)
+		&"use":
+			Sound.play(Sound.Cue.DICE if kind == KartItems.Kind.DICE else Sound.Cue.SMASH, 0.6)
+		&"dice":
+			hud.show_note("Dado: azar!" if kind == KartItems.NONE else "Dado: %s" % label)
+		&"alert":
+			if seat == player:
+				Sound.play(Sound.Cue.ALERT)
+				hud.show_note("Bola 8 em cima de você!", KartItems.EIGHT_FUSE)
+		&"block":
+			Sound.play(Sound.Cue.RAIL)
+			hud.show_note("A Torre segurou: %s" % label if seat == player else "%s se protegeu" % _name_of(seat))
+		&"hit":
+			Sound.play(Sound.Cue.CAPTURE)
+			if by == player and seat != player:
+				hud.show_note("%s em %s" % [label, _name_of(seat)])
+			elif by != player:
+				hud.show_note("%s de %s" % [label, _name_of(by)])
 
 
 func _drive(each: Kart, steer: float, gas: bool, brake: bool, drift: bool) -> void:

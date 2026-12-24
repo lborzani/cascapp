@@ -13,21 +13,42 @@ extends Control
 ## O DRIFT também acelera, e o polegar direito escorrega entre os botões sem
 ## levantar: do ▲ para o DRIFT na entrada da curva, e de volta.
 ##
+## Com itens, um botão a mais mostra o que está na mão e o usa. Ele tem dois lugares, para
+## escolher no celular: entre o ▲ e o DRIFT, onde também acelera, ou ao lado do volante.
+##
 ## No PC (e nos testes), o teclado dirige quando nenhum dedo está na tela:
-## setas ou WASD, espaço é o drift.
+## setas ou WASD, espaço é o drift, e E usa o item.
 
 const WHEEL_R := 62.0
 const MARGIN := 26.0
 const GAS_R := 46.0
 const SMALL_R := 34.0
+## [member item] numa corrida sem itens: o botão não aparece.
+const NO_ITEMS := -2
+const ICONS := "res://assets/kart/items/%s.png"
 
 var steer := 0.0
 var gas := false
 var brake := false
 var drift := false
 
-## índice do toque -> "wheel", "gas", "brake" ou "drift".
+## O que está na mão (`KartItems.Kind`), `KartItems.NONE` ou [constant NO_ITEMS].
+var item := NO_ITEMS:
+	set(value):
+		if item != value:
+			item = value
+			# Guardada aqui: solta no fim do desenho, a textura sai branca.
+			_icon = load(ICONS % KartItems.NAMES[item]) if item >= 0 else null
+			queue_redraw()
+## O botão do item ao lado do volante, e não perto do ▲.
+var item_left := false
+
+var _icon: Texture2D = null
+## O botão do item foi tocado e ninguém leu ainda.
+var _fired := false
+## índice do toque -> "wheel", "gas", "brake", "drift" ou "item".
 var _touches := {}
+var _key_held := false
 ## Onde o dedo do volante encostou (x).
 var _wheel_from := 0.0
 
@@ -43,11 +64,21 @@ func _wheel_center() -> Vector2:
 
 func _buttons() -> Dictionary:
 	var gas_at := Vector2(size.x - MARGIN - GAS_R - 6.0, size.y - MARGIN - GAS_R - 6.0)
-	return {
+	var all := {
 		"gas": [gas_at, GAS_R],
 		"brake": [gas_at + Vector2(-GAS_R - SMALL_R - 18.0, 14.0), SMALL_R],
 		"drift": [gas_at + Vector2(-10.0, -GAS_R - SMALL_R - 18.0), SMALL_R],
 	}
+	if item != NO_ITEMS:
+		all["item"] = [_wheel_center() + Vector2(WHEEL_R + SMALL_R + 22.0, 30.0) if item_left else gas_at + Vector2(-84.0, -66.0), SMALL_R]
+	return all
+
+
+## O botão do item foi tocado desde a última pergunta?
+func take_item() -> bool:
+	var fired := _fired
+	_fired = false
+	return fired
 
 
 func _input(event: InputEvent) -> void:
@@ -58,6 +89,7 @@ func _input(event: InputEvent) -> void:
 			if zone.is_empty():
 				return
 			_touches[touch.index] = zone
+			_fired = _fired or zone == "item"
 			if zone == "wheel":
 				_wheel_from = touch.position.x
 		elif _touches.erase(touch.index) and not _touches.values().has("wheel"):
@@ -74,16 +106,24 @@ func _input(event: InputEvent) -> void:
 		var zone := _zone(drag.position)
 		if not zone.is_empty() and zone != "wheel" and zone != _touches[drag.index]:
 			_touches[drag.index] = zone
+			_fired = _fired or zone == "item"
 			_sync()
 
 
 ## Que parte do controle fica sob `at`: o volante ocupa a metade esquerda de
 ## baixo, folgado (o polegar erra a roda desenhada); os botões, um raio a mais.
 func _zone(at: Vector2) -> String:
-	for key: String in _buttons():
-		var button: Array = _buttons()[key]
-		if at.distance_to(button[0]) < float(button[1]) + 14.0:
-			return key
+	# Onde a folga de dois botões se cruza, vale o mais perto.
+	var found := ""
+	var nearest := 14.0
+	var buttons := _buttons()
+	for key: String in buttons:
+		var off := at.distance_to(buttons[key][0]) - float(buttons[key][1])
+		if off < nearest:
+			nearest = off
+			found = key
+	if not found.is_empty():
+		return found
 	if at.x < size.x * 0.45 and at.y > size.y * 0.35:
 		return "wheel"
 	return ""
@@ -92,8 +132,8 @@ func _zone(at: Vector2) -> String:
 func _sync() -> void:
 	var held := _touches.values()
 	drift = held.has("drift")
-	# O DRIFT também acelera: um polegar só não segura dois botões.
-	gas = held.has("gas") or drift
+	# O DRIFT também acelera: um polegar só não segura dois botões. O item, perto do ▲, também.
+	gas = held.has("gas") or drift or (held.has("item") and not item_left)
 	brake = held.has("brake")
 	queue_redraw()
 
@@ -110,6 +150,9 @@ func _process(_delta: float) -> void:
 	brake = Input.is_physical_key_pressed(KEY_DOWN) or Input.is_physical_key_pressed(KEY_S)
 	if was != [steer, gas, brake, drift]:
 		queue_redraw()
+	var firing := Input.is_physical_key_pressed(KEY_E)
+	_fired = _fired or (firing and not _key_held)
+	_key_held = firing
 
 
 func _draw() -> void:
@@ -134,6 +177,9 @@ func _draw() -> void:
 		var button: Array = _buttons()[key]
 		var at: Vector2 = button[0]
 		var r: float = button[1]
+		if key == "item":
+			_draw_item(at, r, held.has(key))
+			continue
 		var on: bool = pressed[key] or held.has(key)
 		draw_circle(at, r, Color(1, 1, 1, 0.42) if on else shade)
 		draw_arc(at, r - 2.0, 0.0, TAU, 32, ink, 3.0, true)
@@ -141,3 +187,12 @@ func _draw() -> void:
 		var font_size := 15 if text.length() > 1 else 26
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+
+
+## O botão do item: um aro apagado de mão vazia, e o ícone com aro aceso quando há um.
+func _draw_item(at: Vector2, r: float, on: bool) -> void:
+	var full := item != KartItems.NONE
+	draw_circle(at, r, Color(1, 1, 1, 0.42) if on else Color(0, 0, 0, 0.45 if full else 0.28))
+	draw_arc(at, r - 2.0, 0.0, TAU, 32, AppTheme.ACCENT if full else Color(1, 1, 1, 0.4), 4.0 if full else 2.0, true)
+	if full:
+		draw_texture_rect(_icon, Rect2(at - Vector2.ONE * r * 0.78, Vector2.ONE * r * 1.56), false)

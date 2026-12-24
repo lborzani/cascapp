@@ -61,6 +61,7 @@ var _spin := 0.0
 ## O volante na tela anda atrás do comando, para a pose não pular.
 var _shown_steer := 0.0
 var _hop := 0.0
+var _grown := 1.0
 var _was_drifting := false
 var _against_wall := false
 ## A normal do chão de um kart remoto, que não encosta em nada.
@@ -306,7 +307,12 @@ func _process(delta: float) -> void:
 	var tilt := Quaternion(Vector3.UP, local_up)
 	var target := Basis(tilt * Quaternion(Vector3.UP, physics.slip * 0.6))
 	_lean = _lean.slerp(target, 1.0 - exp(-delta * 10.0))
-	_visual.global_transform = smooth() * Transform3D(_lean, Vector3(0.0, sin(_hop * PI) * 0.12, 0.0))
+	# Derrubado, dá duas voltas; de rainha, cresce.
+	var turned := _lean
+	if physics.spin_time > 0.0:
+		turned = _lean * Basis(Vector3.UP, TAU * 2.0 * physics.spin_time / KartPhysics.SPIN_TIME)
+	_grown = move_toward(_grown, 1.25 if physics.queen_time > 0.0 else 1.0, delta)
+	_visual.global_transform = smooth() * Transform3D(turned.scaled(Vector3.ONE * _grown), Vector3(0.0, sin(_hop * PI) * 0.12, 0.0))
 
 	_spin -= physics.speed * delta
 	var radius: Dictionary = _data["wheels"]
@@ -329,7 +335,7 @@ func _process(delta: float) -> void:
 	for spark in _sparks:
 		spark.emitting = drifting and physics.speed > KartPhysics.DRIFT_STALL
 		spark.color = SPARK_COLORS[level]
-	_flame.emitting = physics.boost_time > 0.0
+	_flame.emitting = physics.boost_time > 0.0 or physics.queen_time > 0.0
 
 
 func _pose_pilot() -> void:
@@ -347,7 +353,7 @@ func _pose_pilot() -> void:
 ## de CPU: no `gl_compatibility` do celular é a que funciona sem surpresa.
 func _build_fx() -> void:
 	for x: float in [-0.48, 0.48]:
-		var spark := _particles(0.16, 0.035)
+		var spark := particles(0.16, 0.035)
 		spark.position = Vector3(x, 0.04, 0.6)
 		spark.direction = Vector3(0.0, 0.6, 1.0)
 		spark.spread = 35.0
@@ -356,7 +362,7 @@ func _build_fx() -> void:
 		spark.gravity = Vector3(0.0, -9.0, 0.0)
 		_visual.add_child(spark)
 		_sparks.append(spark)
-	_flame = _particles(0.22, 0.09)
+	_flame = particles(0.22, 0.09)
 	_flame.position = Vector3(0.0, 0.42, 0.82)
 	_flame.direction = Vector3(0.0, 0.3, 1.0)
 	_flame.spread = 12.0
@@ -367,7 +373,7 @@ func _build_fx() -> void:
 	_visual.add_child(_flame)
 
 
-func _particles(life: float, size: float) -> CPUParticles3D:
+static func particles(life: float, size: float) -> CPUParticles3D:
 	var p := CPUParticles3D.new()
 	p.emitting = false
 	p.amount = 24
