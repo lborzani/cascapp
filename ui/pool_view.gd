@@ -209,6 +209,7 @@ var _strip := Rect2()
 
 var _viewport: SubViewport = null
 var _camera: Camera3D = null
+var _lamp: DirectionalLight3D = null
 var _cue: Node3D = null
 var _ball_mesh: Mesh = null
 var _balls: Array[MeshInstance3D] = []
@@ -229,6 +230,21 @@ func _ready() -> void:
 	resized.connect(_on_resized)
 	_on_resized()
 	set_process(false)
+
+
+## No celular o projeto não suaviza sombra, para o kart e o boliche correrem
+## leves. A mesa é leve e tem a sombra do taco no meio da tela: ela suaviza, e
+## devolve ao sair.
+func _enter_tree() -> void:
+	RenderingServer.directional_soft_shadow_filter_set_quality(RenderingServer.SHADOW_QUALITY_SOFT_HIGH)
+
+
+func _exit_tree() -> void:
+	RenderingServer.directional_soft_shadow_filter_set_quality(
+		ProjectSettings.get_setting_with_override(
+			"rendering/lights_and_shadows/directional_shadow/soft_shadow_filter_quality"
+		)
+	)
 
 
 # --- a cena 3D ----------------------------------------------------------------
@@ -259,8 +275,9 @@ func _build_world() -> void:
 	lamp.light_color = Color(1.0, 0.96, 0.90)
 	lamp.shadow_enabled = true
 	lamp.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
-	lamp.directional_shadow_max_distance = 8.0
+	lamp.directional_shadow_fade_start = 1.0
 	_viewport.add_child(lamp)
+	_lamp = lamp
 
 	_camera = Camera3D.new()
 	_camera.fov = FOV
@@ -295,6 +312,11 @@ func _on_resized() -> void:
 	_camera.position = Vector3(
 		Rules.TABLE_WIDTH * 0.5, Rules.BALL_RADIUS + distance, Rules.TABLE_HEIGHT * 0.5
 	)
+	# O mapa de sombra cobre o que a câmera vê entre estas duas distâncias. Justo na
+	# mesa, cada ponto dele fica do tamanho de um pixel; folgado, a sombra do taco
+	# sai em degraus.
+	_camera.near = maxf(0.05, distance - 0.4)
+	_lamp.directional_shadow_max_distance = distance + 0.4
 	_sync_balls(false)
 	_sync_cue()
 	_render()
@@ -1024,6 +1046,18 @@ func _draw_strip() -> void:
 			]),
 			_ink(part[2])
 		)
+		# No celular a tela não tem MSAA, e a lateral quase em pé sairia em degraus:
+		# uma beirada que some em um pixel.
+		var solid := _ink(part[2])
+		var clear := Color(solid, 0.0)
+		for side: float in [-1.0, 1.0]:
+			draw_polygon(
+				PackedVector2Array([
+					Vector2(center + side * near, from), Vector2(center + side * (near + _k), from),
+					Vector2(center + side * (far + _k), to), Vector2(center + side * far, to),
+				]),
+				PackedColorArray([solid, clear, clear, solid])
+			)
 
 
 ## A linha de mira, e ela para onde a bola vai parar: na primeira bola do caminho,

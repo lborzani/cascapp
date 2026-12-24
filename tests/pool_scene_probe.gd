@@ -145,6 +145,10 @@ func _probe_layout() -> void:
 		var frame := PoolView.FRAME * view._scale
 		var table := Rect2(view._origin, Vector2(2.0, 1.0) * view._scale).grow(frame)
 		_check(Rect2(Vector2.ZERO, shape).encloses(table), "a mesa cabe inteira")
+		# Fora destas duas distâncias, a câmera corta o taco e o pano perde a sombra.
+		var high: float = view._camera.position.y
+		_check(view._camera.near < high - 0.2, "a câmera não corta o taco nem a madeira")
+		_check(view._lamp.directional_shadow_max_distance > high + 0.05, "e a sombra chega ao pano")
 		var parts: Array[Rect2] = [table.grow(-1.0), view._wheel, view._strip]
 		parts.append(Rect2(view._spin_center, Vector2.ZERO).grow(view._spin_radius))
 		for node: Control in scene._seats + scene._corners:

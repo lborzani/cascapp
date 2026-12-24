@@ -17,6 +17,9 @@ extends SceneTree
 
 const WIDTH := 1024
 const HEIGHT := 128
+## Amostras por pixel, em cada eixo. Com uma só, o fio mais fino que um pixel
+## entrava na textura já picotado, e nem mipmap nem MSAA tiram isso depois.
+const SAMPLES := 4
 const OUT := "res://assets/pool/cues"
 ## Onde cada trecho do `cue.glb` começa, em fração do comprimento (ver
 ## `build_cue` em `art/pool/build_pool.py`: 0,032, 0,700, 0,712, 0,860, 1,080 m).
@@ -35,7 +38,11 @@ func _init() -> void:
 		var paint: Callable = Callable(self, "_" + name)
 		for y in HEIGHT:
 			for x in WIDTH:
-				image.set_pixel(x, y, paint.call((x + 0.5) / WIDTH, (y + 0.5) / HEIGHT))
+				var sum := Color(0.0, 0.0, 0.0, 0.0)
+				for i in SAMPLES * SAMPLES:
+					var at := Vector2(x, y) + (Vector2(i % SAMPLES, i / SAMPLES) + Vector2(0.5, 0.5)) / SAMPLES
+					sum += paint.call(at.x / WIDTH, at.y / HEIGHT)
+				image.set_pixel(x, y, sum / (SAMPLES * SAMPLES))
 		image.save_png("%s/cue_%s.png" % [OUT, name])
 		print("ok ", name)
 	quit()
@@ -197,9 +204,10 @@ func _pioneer(u: float, v: float) -> Color:
 			return _palette(t * 0.66 + v)
 		return gold if _star(u * 140.0, v * 14.0) else night
 	if u < BUTT:
-		var wrap := fposmod(u * 260.0 + v * 3.0, 1.0)
-		var cross := fposmod(u * 260.0 - v * 3.0, 1.0)
-		return gold.darkened(0.25) if wrap < 0.14 or cross < 0.14 else Color("0f0a28")
+		# Fio contado para a tela: na mesa, cada volta tem uns 10 px de comprimento.
+		var wrap := fposmod(u * 90.0 + v * 3.0, 1.0)
+		var cross := fposmod(u * 90.0 - v * 3.0, 1.0)
+		return gold.darkened(0.25) if wrap < 0.16 or cross < 0.16 else Color("0f0a28")
 	if _rings(u, BUTT, 1.0, 0.006):
 		return Color(gold, METAL)
 	# O Cruzeiro: quatro estrelas em cruz e a Ginan, repetidas duas vezes em volta.
