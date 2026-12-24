@@ -304,7 +304,12 @@ func _probe_cup(url: String) -> void:
 	_kill(2)
 	await _until(func() -> bool: return _links[0].bot_seats.has(2) and _links[1].bot_seats.has(2))
 	_games[0]._again()
-	await _until(func() -> bool: return [0, 1].all(func(i: int) -> bool: return _games[i]._number == 2 and _games[i]._count <= 0.0))
+	await _until(func() -> bool: return [0, 1].all(func(i: int) -> bool: return _games[i]._number == 2 and _games[i]._start_at != KartMatch.WAITING))
+	await get_tree().physics_frame
+	await get_tree().process_frame
+	_check([0, 1].all(func(i: int) -> bool: return _games[i]._intro.visible and _games[i]._intro_name.text == Game.KART_TRACKS[cup.tracks[1]]["label"]), "a tela da próxima pista nos dois")
+	await _until(func() -> bool: return [0, 1].all(func(i: int) -> bool: return _games[i]._count <= 0.0))
+	_check([0, 1].all(func(i: int) -> bool: return not _games[i]._intro.visible), "que sai antes da largada")
 	_check(_games[0].track == _games[1].track and _games[0].track == Game.KART_TRACKS[cup.tracks[1]]["track"], "a sala muda de pista: %s" % _games[1].track)
 	_check(_games[0]._grid_order() == _games[1]._grid_order() and _games[0]._grid_order()[5] == 1, "e quem lidera larga em último: %s" % [_games[1]._grid_order()])
 	_check(absi(_games[0]._start_at - _games[1]._start_at) < 150, "todos juntos (%d ms)" % absi(_games[0]._start_at - _games[1]._start_at))

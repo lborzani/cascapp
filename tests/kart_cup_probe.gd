@@ -169,6 +169,13 @@ func _probe_races() -> void:
 		_equals([scene.track, scene.race.laps, order], [wanted, 3 if round % 2 == 0 else 2, cup.grid()], "corrida %d: %s, na grade da tabela" % [round + 1, wanted])
 		_check(scene._dressed == looks, "com os mesmos cinco bots")
 		_check(scene._paint == paint, "e a mesma tinta: outra compilaria o shader de novo na largada")
+		_equals([scene._intro.visible, scene._intro_rows.get_child_count()], [round > 0, 7 * 4 if round > 0 else 0], "a tela da próxima pista, com a tabela, vem da segunda em diante")
+		if round > 0:
+			var cells: Array = scene._intro_rows.get_children().map(func(cell: Label) -> String: return cell.text)
+			_equals([scene._intro_name.text, scene._intro_round.text, cells[5], cells[7]], [game.KART_TRACKS[cup.tracks[round]]["label"], "Corrida %d de 4" % (round + 1), scene._name_of(cup.standings()[0]), str(cup.points_of(cup.standings()[0]))], "com a pista e quem lidera")
+			while scene._count > scene.COUNTDOWN - 0.1:
+				await physics_frame
+			_check(not scene._intro.visible and scene.race.time == 0.0, "e sai antes da contagem")
 		while not scene._result.visible:
 			await physics_frame
 			if scene.race.time > 400.0:
@@ -181,7 +188,7 @@ func _probe_races() -> void:
 		if round < KartCup.RACES - 1:
 			_equals(Prefs.kart_cup(), cup.save(), "e já está no disco")
 			_equals(scene._again_button.text, "Próxima corrida: %s" % game.KART_TRACKS[cup.tracks[round + 1]]["label"], "o botão diz a próxima pista")
-			scene._again()
+			await scene._press_again()
 	_equals([Prefs.kart_cup(), scene._again_button.text], [{}, "Ver o pódio"], "a última tira o campeonato do disco")
 	scene._again()
 	var place := cup.standings().find(5) + 1

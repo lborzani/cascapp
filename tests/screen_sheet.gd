@@ -116,6 +116,7 @@ const SHOTS := [
 	["res://scenes/game_page.tscn", "36n_garagem"],
 	["res://scenes/game_page.tscn", "36o_garagem_aerofolio"],
 	["res://scenes/kart_match.tscn", "36p_kart_com_pecas"],
+	["res://scenes/kart_match.tscn", "36q_entre_corridas"],
 	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
 
@@ -172,7 +173,7 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_bola8",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
-	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas", "36q_entre_corridas",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -565,14 +566,14 @@ func _next() -> void:
 			Account.look = {"kart": "kart_formula", "kart_parts": "110" if shot == "36n_garagem" else "222"}
 			Game.start_solo(Game.KART)
 			Game.kart_track = 1
-		"36i_pagina_campeonato", "36j_pagina_continuar", "36m_pagina_campeonato_sala", "36k_campeonato_tabela", "36l_campeonato_podio":
+		"36i_pagina_campeonato", "36j_pagina_continuar", "36m_pagina_campeonato_sala", "36k_campeonato_tabela", "36l_campeonato_podio", "36q_entre_corridas":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_cup = KartCup.new(7, 1)
 			Account.look = {"kart_parts": "210"}
 			if shot == "36m_pagina_campeonato_sala":
 				Prefs.remember_mode(Game.KART, Game.Mode.ONLINE)
-			if shot in ["36j_pagina_continuar", "36k_campeonato_tabela", "36l_campeonato_podio"]:
+			if shot in ["36j_pagina_continuar", "36k_campeonato_tabela", "36l_campeonato_podio", "36q_entre_corridas"]:
 				Game.kart_cup.rounds = [[2, 5, 0, 1, 3, 4], [5, 0, 2, 4, 1, 3]]
 			if shot == "36l_campeonato_podio":
 				Game.kart_cup.rounds.append([5, 2, 1, 0, 4, 3])

@@ -48,6 +48,8 @@ const RACERS := 6
 const COLORS := [Color("3a7be8"), Color("f2c230"), Color("3cb371"), Color("9b59d0"), Color("f08a24"), Color("e8443a")]
 ## A contagem da largada (s) e quanto tempo o "Vai!" fica na tela.
 const COUNTDOWN := 3.0
+## Quanto a tela entre duas corridas do campeonato fica, antes da contagem (s).
+const INTRO := 4.0
 const GO_SHOWN := 0.8
 ## Em rede: quanto se espera por quem ainda carrega a pista (ms), de quantos em quantos
 ## ticks cada um diz que carregou, e quanto o resultado espera pela chegada de quem cruzou
@@ -104,6 +106,14 @@ var _camera_yaw := 0.0
 ## A contagem que falta (s), e o tempo que o "Vai!" ainda fica na tela.
 var _count := 0.0
 var _go := 0.0
+## A contagem inteira desta corrida, com a tela de entre corridas. Em rede é a mesma em
+## todos: sai das corridas que já acabaram.
+var _lead := COUNTDOWN
+var _intro: ColorRect = null
+var _intro_face: TextureRect = null
+var _intro_round: Label = null
+var _intro_name: Label = null
+var _intro_rows: GridContainer = null
 var _result: Control = null
 var _result_title: Label = null
 var _result_header: ResultHeader = null
@@ -260,13 +270,16 @@ func start_race() -> void:
 		karts[i].dress(_dressed[i], COLORS[i + RACERS - racers])
 		if i != player:
 			karts[i].pilot_shadow(false)
-	_count = COUNTDOWN
+	_lead = COUNTDOWN + (INTRO if cup != null and not cup.rounds.is_empty() else 0.0)
+	_count = _lead
 	_go = 0.0
 	_result.visible = false
 	_podium.visible = false
 	_bonus.visible = false
 	_bonus.text = ""
-	if cup != null:
+	if _lead > COUNTDOWN:
+		_show_intro()
+	elif cup != null:
 		_banner.show_message("Corrida %d de %d: %s" % [cup.rounds.size() + 1, KartCup.RACES, _track_name()], Banner.Kind.INFO)
 	_camera_yaw = kart.physics.yaw
 	_place_camera(1.0)
@@ -361,7 +374,7 @@ func _hand(i: int, seat: int) -> void:
 
 ## A largada, daqui a uma contagem menos o tempo que já passou dela (ms).
 func _start(elapsed: int) -> void:
-	_start_at = Time.get_ticks_msec() - elapsed + int(COUNTDOWN * 1000.0)
+	_start_at = Time.get_ticks_msec() - elapsed + int(_lead * 1000.0)
 	_count = _left()
 	if _count <= 0.0:
 		hud.show_count("")
@@ -377,7 +390,7 @@ func _start(elapsed: int) -> void:
 ## campeonato e onde está cada kart. É a largada para quem espera por ela, o que põe em dia
 ## quem voltou e, no campeonato, a classificação que fechou.
 func _send_go() -> void:
-	var elapsed := Time.get_ticks_msec() - _start_at + int(COUNTDOWN * 1000.0)
+	var elapsed := Time.get_ticks_msec() - _start_at + int(_lead * 1000.0)
 	var body := PackedInt32Array([_number, race_seed, elapsed]).to_byte_array()
 	body.append_array(cup.pack() if cup != null else PackedByteArray([0]))
 	for i in racers:
@@ -419,7 +432,7 @@ func _take_go(body: PackedByteArray) -> void:
 	# Abrir a pista leva tempo, e a contagem dos outros já corria.
 	var elapsed := maxi(go[2], 1) + Time.get_ticks_msec() - heard_at
 	_start(elapsed)
-	if elapsed > COUNTDOWN * 1000.0:
+	if elapsed > _lead * 1000.0:
 		_adopt(KartNet.unpack(body.slice(poses_at)), waiting or not same or _holders[player] != player)
 	_heard.fill(_tick)
 	_holders = range(racers).map(_rightful)
@@ -604,9 +617,10 @@ func _physics_process(_delta: float) -> void:
 	if _held:
 		return
 	var dt := KartPhysics.DT
+	_intro.visible = _count > COUNTDOWN
 	if _count > 0.0:
 		_count = _count - dt if link == null else _left()
-		hud.show_count(str(ceili(_count)) if _count > 0.0 else "Vai!")
+		hud.show_count("" if _intro.visible else (str(ceili(_count)) if _count > 0.0 else "Vai!"))
 		# Na contagem ninguém manda pose.
 		_heard.fill(_tick)
 		if _count <= 0.0:
@@ -745,16 +759,30 @@ func _fill_rows() -> int:
 		var i: int = order[place]
 		var time := KartHud.clock(race.finish_time(i))
 		rows.append([i, "%dº" % (place + 1), _name_of(i), time if race.finished(i) else "~" + time])
-	_write_rows(rows)
+	_write_rows(_result_rows, rows)
 	return order.find(player) + 1
 
 
-## A tabela do campeonato no cartão: os pontos desta corrida e o total de cada um.
-func _show_table() -> void:
-	var rows := [[-1, "", "Corrida %d de %d" % [cup.rounds.size(), KartCup.RACES], "pontos", "total"]]
+## A tabela do campeonato: os pontos da última corrida e o total de cada um.
+func _table(title: String) -> Array:
+	var rows := [[-1, "", title, "pontos", "total"]]
 	for seat: int in cup.standings():
 		rows.append([seat, "%dº" % rows.size(), _name_of(seat), "+%d" % cup.gained(seat), str(cup.points_of(seat))])
-	_write_rows(rows)
+	return rows
+
+
+func _show_table() -> void:
+	_write_rows(_result_rows, _table("Corrida %d de %d" % [cup.rounds.size(), KartCup.RACES]))
+
+
+## A tela entre duas corridas do campeonato: a próxima pista e a classificação. Cobre a
+## pista enquanto ela abre e sai sozinha quando a contagem começa.
+func _show_intro() -> void:
+	_intro_face.texture = load(TRACK_PATH % Game.KART_TRACKS[cup.track()]["track"] + ".png")
+	_intro_round.text = "Corrida %d de %d" % [cup.rounds.size() + 1, KartCup.RACES]
+	_intro_name.text = _track_name()
+	_write_rows(_intro_rows, _table("Classificação"))
+	_intro.visible = true
 
 
 ## O bônus do pódio, uma vez por campeonato: a semente é a chave dele na conta, e o app que
@@ -770,12 +798,12 @@ func _claim_bonus() -> void:
 		_bonus.visible = _podium.visible
 
 
-## Escreve a tabela do cartão. Cada linha é o assento (-1 no cabeçalho) e os textos dela.
-func _write_rows(rows: Array) -> void:
-	for child in _result_rows.get_children():
-		_result_rows.remove_child(child)
+## Escreve uma tabela. Cada linha é o assento (-1 no cabeçalho) e os textos dela.
+func _write_rows(grid: GridContainer, rows: Array) -> void:
+	for child in grid.get_children():
+		grid.remove_child(child)
 		child.queue_free()
-	_result_rows.columns = rows[0].size() - 1
+	grid.columns = rows[0].size() - 1
 	for row: Array in rows:
 		for column in range(1, row.size()):
 			var cell := Label.new()
@@ -786,7 +814,7 @@ func _write_rows(rows: Array) -> void:
 				cell.theme_type_variation = &"Caption"
 			if cup != null and column > 2:
 				cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-			_result_rows.add_child(cell)
+			grid.add_child(cell)
 
 
 ## O fim do jogador: a posição dele, o prêmio e a tabela. No campeonato contra bots os
@@ -810,6 +838,16 @@ func _show_result() -> void:
 	_result_header.place = mine
 	_result_header.celebrate(mood, [time_stat])
 	Game.record_result(mood, [["%dº" % mine, "lugar"], time_stat])
+
+
+## O toque no botão do cartão. Abrir a pista trava a tela por um instante: a tela de entre
+## corridas aparece antes disso.
+func _press_again() -> void:
+	if cup != null and not cup.over():
+		_show_intro()
+		await get_tree().process_frame
+		await get_tree().process_frame
+	_again()
 
 
 ## O botão do cartão: outra corrida ou, no campeonato, a próxima, o pódio depois da última
@@ -1053,12 +1091,46 @@ func _build_ui() -> void:
 	report.offset_bottom = 56.0
 	root.add_child(report)
 	_build_result(root)
+	_build_intro(root)
 	_banner = Banner.new()
 	_banner.set_anchors_preset(Control.PRESET_TOP_WIDE)
 	_banner.offset_left = 130.0
 	_banner.offset_right = -130.0
 	_banner.offset_top = 8.0
 	root.add_child(_banner)
+
+
+func _build_intro(root: Control) -> void:
+	_intro = ColorRect.new()
+	_intro.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_intro.color = AppTheme.BACKGROUND
+	_intro.visible = false
+	root.add_child(_intro)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_intro.add_child(center)
+	var halves := HBoxContainer.new()
+	halves.add_theme_constant_override("separation", AppTheme.SPACE_XL * 2)
+	center.add_child(halves)
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_CENTER
+	column.add_theme_constant_override("separation", 0)
+	halves.add_child(column)
+	_intro_face = TextureRect.new()
+	_intro_face.custom_minimum_size = Vector2(270, 180)
+	_intro_face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	column.add_child(_intro_face)
+	_intro_round = Label.new()
+	_intro_round.theme_type_variation = &"Caption"
+	column.add_child(_intro_round)
+	_intro_name = Label.new()
+	_intro_name.theme_type_variation = &"Display"
+	column.add_child(_intro_name)
+	_intro_rows = GridContainer.new()
+	_intro_rows.add_theme_constant_override("h_separation", AppTheme.SPACE_L)
+	_intro_rows.add_theme_constant_override("v_separation", AppTheme.SPACE_XS)
+	_intro_rows.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	halves.add_child(_intro_rows)
 
 
 ## O gesto de voltar pergunta, como o botão de sair. Com o resultado na tela,
@@ -1134,7 +1206,7 @@ func _build_result(root: Control) -> void:
 	var again := Button.new()
 	again.text = "Correr de novo"
 	again.theme_type_variation = &"PrimaryButton"
-	again.pressed.connect(_again)
+	again.pressed.connect(_press_again)
 	GameLock.guard(again, Game.KART)
 	_again_button = again
 	buttons.add_child(again)
