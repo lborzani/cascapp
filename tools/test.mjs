@@ -33,6 +33,7 @@ const UDP_SECRET = 'segredo-de-teste-sem-valor-nenhum-fora-daqui';
 // esperar o relógio: a física roda inteira em segundos. As demoradas vêm antes,
 // para não sobrarem sozinhas no fim.
 const TELAS = [
+  { name: 'kart_tune_probe', fps: true },
   { name: 'kart_cup_probe', fps: true },
   ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao'].map((track) => (
     { name: 'kart_race_probe', as: `kart_race_${track}`, fps: true, args: ['--', track] })),

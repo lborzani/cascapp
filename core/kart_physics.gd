@@ -75,6 +75,12 @@ var boost_time := 0.0
 ## A velocidade máxima e a do turbo multiplicadas por isto: o nível do bot e a
 ## ajuda a quem está atrás (`KartRace.assist`). Quem corre manda a cada tick.
 var top_scale := 1.0
+## As peças do kart. Não mudam durante a corrida.
+var tune: KartTune
+
+
+func _init(parts := KartTune.new()) -> void:
+	tune = parts
 
 
 ## Um tick. `steer` de -1 (direita) a 1 (esquerda).
@@ -88,12 +94,13 @@ func step(steer: float, gas: bool, brake: bool, drift: bool) -> void:
 
 
 func _throttle(gas: bool, brake: bool) -> void:
-	var top := (BOOST_SPEED if boost_time > 0.0 else MAX_SPEED) * top_scale
+	var scale := tune.top * top_scale
+	var top := (BOOST_SPEED if boost_time > 0.0 else MAX_SPEED) * scale
 	if boost_time > 0.0:
 		boost_time = maxf(0.0, boost_time - DT)
 		speed = minf(top, speed + BOOST_ACCEL * DT)
-	elif speed > MAX_SPEED * top_scale:
-		speed = maxf(MAX_SPEED * top_scale, speed - OVERSPEED_DECAY * DT)
+	elif speed > MAX_SPEED * scale:
+		speed = maxf(MAX_SPEED * scale, speed - OVERSPEED_DECAY * DT)
 	if brake and not gas:
 		# Freia até parar e, parado, dá ré.
 		speed = maxf(-REVERSE_SPEED, speed - (BRAKE if speed > 0.0 else ACCEL * 0.5) * DT)
@@ -102,7 +109,7 @@ func _throttle(gas: bool, brake: bool) -> void:
 			speed = minf(0.0, speed + BRAKE * DT)
 		elif speed < top:
 			# A força cai perto do máximo: arranca forte e chega devagar.
-			speed = minf(top, speed + ACCEL * (1.0 - 0.7 * speed / top) * DT)
+			speed = minf(top, speed + ACCEL * tune.accel * (1.0 - 0.7 * speed / top) * DT)
 	else:
 		speed = move_toward(speed, 0.0, COAST * DT)
 
@@ -118,15 +125,15 @@ func _drift(steer: float, held: bool) -> void:
 		drift_dir = 0
 		drift_time = 0.0
 		if level > 0:
-			boost_time = maxf(boost_time, BOOST_TIME[level])
+			boost_time = maxf(boost_time, BOOST_TIME[level] * tune.boost)
 		return
-	drift_time += DT * (1.0 + CHARGE_INTO * maxf(0.0, steer * drift_dir))
+	drift_time += DT * tune.charge * (1.0 + CHARGE_INTO * maxf(0.0, steer * drift_dir))
 
 
 func _turn(steer: float) -> void:
 	var grip := clampf(absf(speed) / TURN_RAMP, 0.0, 1.0)
 	grip *= 1.0 - TURN_HIGH_SPEED_LOSS * clampf(absf(speed) / MAX_SPEED, 0.0, 1.0)
-	var rate := TURN_RATE * steer
+	var rate := TURN_RATE * tune.turn * steer
 	if drift_dir != 0:
 		# Preso na curva: o volante para dentro fecha, para fora abre.
 		rate = drift_dir * (DRIFT_TURN + DRIFT_TURN_RANGE * steer * drift_dir)
@@ -158,7 +165,7 @@ func velocity() -> Vector3:
 ## só perde um pouco. Batida desfaz o drift, sem turbo.
 func bump(normal: Vector3) -> void:
 	var head_on := absf(forward().dot(Vector3(normal.x, 0.0, normal.z).normalized()))
-	speed *= 1.0 - 0.75 * head_on
+	speed *= 1.0 - minf(1.0, 0.75 * tune.crash) * head_on
 	if head_on > 0.5:
 		drift_dir = 0
 		drift_time = 0.0

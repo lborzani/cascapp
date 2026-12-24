@@ -6,7 +6,12 @@ extends SceneTree
 ##
 ## O que se cobra: o mesmo estado com as mesmas entradas dá o mesmo resultado bit
 ## a bit (o online vai precisar), as velocidades batem com as constantes, o
-## volante vira para o lado certo, e o drift carrega e dispara o turbo.
+## volante vira para o lado certo, o drift carrega e dispara o turbo, cada peça muda o que
+## promete, e com as peças Padrão a conta é a de antes delas.
+
+## O rastro dos 600 ticks e de dois drifts compridos, tirado antes de existirem as peças
+## (2026-12-24). Mudou a física de propósito? O valor novo é o que a prova mostra.
+const TRACE := "b540203e5c8de89f53ab9ad8e39003457c1ca62b6e4f1e6105f193c29c97a95e"
 
 var _failures := 0
 
@@ -16,6 +21,7 @@ func _initialize() -> void:
 	_test_speeds()
 	_test_turn()
 	_test_drift()
+	_test_parts()
 	if _failures == 0:
 		print("OK — física do kart consistente.")
 	else:
@@ -40,6 +46,13 @@ func _test_determinism() -> void:
 		runs.append(trace)
 	_check(runs[0] == runs[1], "os 600 estados são iguais nas duas rodadas")
 	_check(var_to_bytes(runs[0][-1]) == var_to_bytes(runs[1][-1]), "e o último, byte a byte")
+	var trace: Array = runs[0]
+	var kart := KartPhysics.new(KartTune.of([0, 0, 0]))
+	for i in 900:
+		kart.step(0.6 if (i / 150) % 2 == 0 else -1.0, i % 400 < 380, i % 400 >= 390, i % 150 > 20 and i % 150 < (90 if i < 450 else 149))
+		trace.append(kart.snapshot())
+	var found := var_to_bytes(trace).hex_encode().sha256_text()
+	_check(found == TRACE, "com as peças Padrão, a conta é a de sempre (%s)" % found.left(8))
 
 
 func _test_speeds() -> void:
@@ -99,6 +112,46 @@ func _test_drift() -> void:
 	_run(kart, 1.0, 1.0, true, false, true)
 	kart.bump(-kart.forward())
 	_check(kart.drift_dir == 0 and kart.speed < 5.0, "batida de frente na mureta para e desfaz o drift (%.2f)" % kart.speed)
+
+
+func _test_parts() -> void:
+	print("peças")
+	for slot in 3:
+		for pick in [1, 2]:
+			var picks := [0, 0, 0]
+			picks[slot] = pick
+			var tune := KartTune.of(picks)
+			var label: String = KartTune.SLOTS[slot]["parts"][pick]["label"]
+			var plain := _measures(KartTune.new())
+			var found := _measures(tune)
+			var ok := true
+			for key: String in plain:
+				# Cada medida sobe, desce ou fica com o número da peça. A folga é o que a máxima
+				# mexe nas outras: o giro e a força do motor dependem um fio da velocidade.
+				ok = ok and signf(snappedf(found[key] - plain[key], 0.02)) == signf(tune.get(key) - 1.0)
+			_check(ok, "%s muda só o que promete" % label)
+			var part: Dictionary = KartTune.SLOTS[slot]["parts"][pick]
+			_check(part.size() == 3, "%s dá num atributo e tira de outro" % label)
+
+
+## O que cada atributo de `KartTune` muda, medido em separado.
+func _measures(tune: KartTune) -> Dictionary:
+	var found := {}
+	var kart := _run(KartPhysics.new(tune), 10.0, 0.0, true, false, false)
+	found["top"] = kart.speed
+	var yaw := kart.yaw
+	_run(kart, 0.5, 1.0, true, false, false)
+	found["turn"] = kart.yaw - yaw
+	_run(kart, 1.0, 0.6, true, false, true)
+	found["charge"] = kart.drift_time
+	_run(kart, KartPhysics.DT, 0.6, true, false, false)
+	found["boost"] = kart.boost_time
+	kart.speed = 10.0
+	kart.bump(-kart.forward())
+	found["crash"] = 10.0 - kart.speed
+	kart = _run(KartPhysics.new(tune), 0.1, 0.0, true, false, false)
+	found["accel"] = kart.speed
+	return found
 
 
 func _run(kart: KartPhysics, seconds: float, steer: float, gas: bool, brake: bool, drift: bool) -> KartPhysics:

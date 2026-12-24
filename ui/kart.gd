@@ -166,7 +166,7 @@ func pilot_shadow(on: bool) -> void:
 
 ## Põe o kart parado em `at`, olhando para `facing` (no chão).
 func place(at: Vector3, facing: Vector3) -> void:
-	physics = KartPhysics.new()
+	physics = KartPhysics.new(physics.tune)
 	physics.yaw = atan2(-facing.x, -facing.z)
 	global_position = at
 	rotation = Vector3(0.0, physics.yaw, 0.0)
