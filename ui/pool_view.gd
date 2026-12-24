@@ -70,6 +70,9 @@ const FRAME := 0.105
 ## ficarem estreitas demais para os controles.
 const TABLE_GAP := 16.0
 const LANES_MIN := 244.0
+## Quanto dessa mesa máxima a câmera mostra. Menos que 1 afasta a câmera e deixa
+## respiro em volta da madeira, em qualquer formato de tela.
+const ZOOM := 0.92
 ## Ângulo de visão vertical. Estreito: perspectiva o bastante para as tabelas
 ## terem altura, pouco o bastante para as bolas da borda não parecerem maiores.
 const FOV := 28.0
@@ -764,7 +767,7 @@ func _shooter_ball() -> int:
 # --- geometria ----------------------------------------------------------------
 
 
-## Onde fica cada coisa: a mesa no meio, na altura toda, e uma faixa de controles
+## Onde fica cada coisa: a mesa no meio, com respiro em volta, e uma faixa de controles
 ## de cada lado. A câmera olha reto para baixo e é posta na altura que dá esta
 ## mesma escala, então a conta tela↔mesa é um tamanho e um deslocamento.
 func _layout() -> void:
@@ -774,7 +777,7 @@ func _layout() -> void:
 		(STAGE - TABLE_GAP) / (Rules.TABLE_HEIGHT + FRAME * 2.0),
 		(wide - LANES_MIN) / (Rules.TABLE_WIDTH + FRAME * 2.0)
 	)
-	_scale = maxf(1.0, unit * _k)
+	_scale = maxf(1.0, unit * ZOOM * _k)
 	_origin = size * 0.5 - Vector2(Rules.TABLE_WIDTH, Rules.TABLE_HEIGHT) * 0.5 * _scale
 	_lane = maxf(0.0, _origin.x - FRAME * _scale)
 	# Os controles acompanham a largura da faixa, sem passar da altura que têm.

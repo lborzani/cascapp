@@ -141,7 +141,7 @@ func _probe_layout() -> void:
 		_equals(view.size, shape, "a vista ocupa a tela")
 		# Em pixels de um celular de 720 de altura.
 		var ball := PoolRules.BALL_RADIUS * 2.0 * view._scale * 720.0 / shape.y
-		_check(ball > (35.0 if shape.x > 900.0 else 28.0), "bola de %.0f px" % ball)
+		_check(ball > (32.0 if shape.x > 900.0 else 26.0), "bola de %.0f px" % ball)
 		var frame := PoolView.FRAME * view._scale
 		var table := Rect2(view._origin, Vector2(2.0, 1.0) * view._scale).grow(frame)
 		_check(Rect2(Vector2.ZERO, shape).encloses(table), "a mesa cabe inteira")
