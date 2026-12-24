@@ -4,7 +4,7 @@ extends Control
 ## O minimapa da corrida: a pista vista de cima e um ponto por corredor, na cor do kart
 ## dele. O do jogador é maior, com aro branco, e fica por cima dos outros.
 ##
-## O traçado é desenhado uma vez só; a cada quadro só os pontos mudam.
+## O traçado é desenhado uma vez por pista; a cada quadro só os pontos mudam.
 
 ## O lado da caixa em que a pista cabe, e a folga para os pontos da borda.
 const SIDE := 144.0
@@ -24,6 +24,17 @@ var _dots: Control = null
 
 func _init(curve: Curve3D) -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dots = Control.new()
+	_dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_dots.draw.connect(_draw_dots)
+	add_child(_dots)
+	trace(curve)
+
+
+## Troca a pista do mapa.
+func trace(curve: Curve3D) -> void:
+	_line.clear()
+	_spots.clear()
 	var area := Rect2()
 	for i in int(curve.get_baked_length() / STEP):
 		var at := curve.sample_baked(i * STEP)
@@ -36,10 +47,7 @@ func _init(curve: Curve3D) -> void:
 	for i in _line.size():
 		_line[i] = (_line[i] - _origin) * _scale + Vector2.ONE * PAD
 	_line.append(_line[0])
-	_dots = Control.new()
-	_dots.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_dots.draw.connect(_draw_dots)
-	add_child(_dots)
+	queue_redraw()
 
 
 ## Onde o ponto `at` do mundo cai no mapa.

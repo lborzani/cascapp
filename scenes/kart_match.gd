@@ -19,6 +19,10 @@ extends Node3D
 ## corrida inteira de quem ficou ([method _send_go]) e só então pega o kart de volta; até a
 ## primeira pose dele chegar, quem o dirigia continua. Ver [member _holders].
 ##
+## No campeonato ([member cup]) são quatro corridas nesta cena, cada uma na sua pista
+## ([method _open_track]), com os mesmos bots. Cada chegada vai para o disco, e a corrida
+## interrompida recomeça do início.
+##
 ## A pista vem do Blender (`art/kart/build_tracks.py`): o `.glb` com o asfalto, a
 ## mureta e o cenário, e o `.json` com a linha central, a largura, as voltas e as cores
 ## do céu.
@@ -70,6 +74,8 @@ var level := -1
 var race_seed := 0
 ## A pista (`track` de `Game.KART_TRACKS`); vazia é a escolhida na página do jogo.
 var track := ""
+## O campeonato, ou nulo na corrida avulsa. Fora das provas, o escolhido na página.
+var cup: KartCup = null
 
 ## A sala, ou nulo fora de rede. A prova põe a de cada aparelho.
 var link: Node = null
@@ -88,6 +94,8 @@ var pad: KartPad = null
 var hud: KartHud = null
 var map: KartMap = null
 var camera: Camera3D = null
+## O que muda com a pista: o céu, o sol, o modelo e a colisão.
+var _stage: Node3D = null
 var _camera_yaw := 0.0
 ## A contagem que falta (s), e o tempo que o "Vai!" ainda fica na tela.
 var _count := 0.0
@@ -97,6 +105,7 @@ var _result_title: Label = null
 var _result_header: ResultHeader = null
 var _held := false
 var _result_rows: GridContainer = null
+var _podium: HBoxContainer = null
 var _leave: LeaveButton = null
 var _net: KartNet = null
 ## O número da corrida nesta sala, e os ticks da cena. Em rede eles partem do relógio do
@@ -131,6 +140,10 @@ var _banner: Banner = null
 func _ready() -> void:
 	if Game.mode == Game.Mode.ONLINE:
 		_enter_room()
+	elif cup == null:
+		cup = Game.kart_cup
+	if cup != null:
+		_take_cup()
 	Orientation.to_landscape(get_tree())
 	# Só aqui a tela principal desenha 3D; ao sair, volta como estava.
 	get_viewport().msaa_3d = Viewport.MSAA_2X
@@ -139,11 +152,7 @@ func _ready() -> void:
 		race_seed = randi_range(1, 1 << 20)
 	if track.is_empty():
 		track = Game.KART_TRACKS[Game.kart_track]["track"]
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TRACK_PATH % track + ".json"))
-	road_width = data["width"]
-	laps = int(data["laps"])
-	_build_world(data)
-	_build_track(data)
+	_open_track()
 	for i in racers:
 		var each := Kart.new()
 		add_child(each)
@@ -187,8 +196,29 @@ func _enter_room() -> void:
 	link.open_live()
 
 
-## Põe todos na grade e começa a contagem. Cada corrida sorteia outros visuais
-## e outras faixas para os bots.
+## A corrida de agora do campeonato.
+func _take_cup() -> void:
+	level = cup.level
+	race_seed = cup.race_seed()
+	track = Game.KART_TRACKS[cup.track()]["track"]
+
+
+## Monta a pista [member track] no lugar da que estiver aberta.
+func _open_track() -> void:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TRACK_PATH % track + ".json"))
+	road_width = data["width"]
+	laps = int(data["laps"])
+	if _stage != null:
+		_stage.free()
+	_stage = Node3D.new()
+	add_child(_stage)
+	curve = Curve3D.new()
+	_build_world(data)
+	_build_track(data)
+
+
+## Põe todos na grade e começa a contagem. Cada corrida sorteia outras faixas para os
+## bots e, fora do campeonato, outros visuais.
 func start_race() -> void:
 	var chosen := level if level >= 0 else Game.bot_level
 	var length := curve.get_baked_length()
@@ -209,20 +239,30 @@ func start_race() -> void:
 		var spot := _grid(grid.find(i))
 		karts[i].place(spot[0], spot[1])
 		_drive(karts[i], 0.0, false, false, false)
-		_dressed[i] = _look_of(i, seed_value)
+		_dressed[i] = _look_of(i, seed_value if cup == null else cup.seed_value * 31 + i)
 		karts[i].dress(_dressed[i], COLORS[i + RACERS - racers])
 		if i != player:
 			karts[i].pilot_shadow(false)
 	_count = COUNTDOWN
 	_go = 0.0
 	_result.visible = false
+	_podium.visible = false
+	if cup != null:
+		_banner.show_message("Corrida %d de %d: %s" % [cup.rounds.size() + 1, KartCup.RACES, _track_name()], Banner.Kind.INFO)
 	_camera_yaw = kart.physics.yaw
 	_place_camera(1.0)
 
 
-## Quem larga em cada lugar da grade. Sozinho, o jogador é o último. Em rede, a semente
-## embaralha, e os bots vão na frente das pessoas.
+## A pista da corrida de agora do campeonato, por extenso.
+func _track_name() -> String:
+	return Game.KART_TRACKS[cup.track()]["label"]
+
+
+## Quem larga em cada lugar da grade. Sozinho, o jogador é o último; no campeonato, vale
+## a tabela. Em rede, a semente embaralha, e os bots vão na frente das pessoas.
 func _grid_order() -> Array:
+	if cup != null:
+		return cup.grid()
 	var order := range(racers)
 	if link == null:
 		return order
@@ -608,32 +648,64 @@ func _arrived() -> int:
 	return range(racers).filter(race.finished).size()
 
 
-## A tabela dos 6, e a posição do jogador nela. Quem ainda corre entra com o tempo
-## estimado (`KartRace.finish_time`), marcado com "~"; em rede ela é refeita a cada um
-## que chega.
+## Os karts do primeiro ao último. Quem ainda corre entra com o tempo estimado
+## (`KartRace.finish_time`).
+func _finish_order() -> Array:
+	var order := range(racers)
+	order.sort_custom(func(a: int, b: int) -> bool: return race.finish_time(a) < race.finish_time(b))
+	return order
+
+
+## A tabela dos 6, e a posição do jogador nela. O tempo estimado leva "~"; em rede ela é
+## refeita a cada um que chega.
 func _fill_rows() -> int:
 	_ranked = _arrived()
-	var order: Array[int] = []
-	for i in racers:
-		order.append(i)
-	order.sort_custom(func(a: int, b: int) -> bool: return race.finish_time(a) < race.finish_time(b))
-	for child in _result_rows.get_children():
-		child.queue_free()
+	var order := _finish_order()
+	var rows := []
 	for place in order.size():
-		var i := order[place]
+		var i: int = order[place]
 		var time := KartHud.clock(race.finish_time(i))
-		for text: String in ["%dº" % (place + 1), _name_of(i), time if race.finished(i) else "~" + time]:
-			var cell := Label.new()
-			cell.text = text
-			if i == player:
-				cell.add_theme_color_override("font_color", AppTheme.ACCENT)
-			_result_rows.add_child(cell)
+		rows.append([i, "%dº" % (place + 1), _name_of(i), time if race.finished(i) else "~" + time])
+	_write_rows(rows)
 	return order.find(player) + 1
 
 
-## O fim do jogador: a posição dele, o prêmio e a tabela.
+## A tabela do campeonato: os pontos desta corrida e o total de cada um.
+func _fill_cup() -> void:
+	var rows := [[-1, "", "Corrida %d de %d" % [cup.rounds.size(), KartCup.RACES], "pontos", "total"]]
+	for seat: int in cup.standings():
+		rows.append([seat, "%dº" % rows.size(), _name_of(seat), "+%d" % cup.gained(seat), str(cup.points_of(seat))])
+	_write_rows(rows)
+
+
+## Escreve a tabela do cartão. Cada linha é o assento (-1 no cabeçalho) e os textos dela.
+func _write_rows(rows: Array) -> void:
+	for child in _result_rows.get_children():
+		_result_rows.remove_child(child)
+		child.queue_free()
+	_result_rows.columns = rows[0].size() - 1
+	for row: Array in rows:
+		for column in range(1, row.size()):
+			var cell := Label.new()
+			cell.text = row[column]
+			if row[0] == player:
+				cell.add_theme_color_override("font_color", AppTheme.ACCENT)
+			elif row[0] < 0:
+				cell.theme_type_variation = &"Caption"
+			if cup != null and column > 2:
+				cell.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			_result_rows.add_child(cell)
+
+
+## O fim do jogador: a posição dele, o prêmio e a tabela. No campeonato os pontos valem
+## já, com o tempo estimado de quem ainda corre.
 func _show_result() -> void:
 	var mine := _fill_rows()
+	if cup != null:
+		cup.finish(_finish_order())
+		Prefs.set_kart_cup({} if cup.over() else cup.save())
+		_fill_cup()
+		_again_button.text = "Ver o pódio" if cup.over() else "Próxima corrida: %s" % _track_name()
 	_result_title.text = "Você venceu!" if mine == 1 else "%dº lugar" % mine
 	_result.visible = true
 	# O prêmio é o dos outros jogos: 1º paga como vitória, 2º e 3º como empate e o
@@ -646,6 +718,9 @@ func _show_result() -> void:
 
 
 func _again() -> void:
+	if cup != null:
+		_next_in_cup()
+		return
 	race_seed += 1
 	if link == null:
 		Game.restart_match()
@@ -654,6 +729,74 @@ func _again() -> void:
 	_number += 1
 	start_race()
 	_start(0)
+
+
+## O botão do cartão no campeonato: a próxima corrida, o pódio depois da última e, do
+## pódio, um campeonato novo.
+func _next_in_cup() -> void:
+	if cup.over() and not _podium.visible:
+		_show_podium()
+		return
+	if cup.over():
+		cup = KartCup.new(randi_range(1, 1 << 20), cup.level)
+		Game.kart_cup = cup
+		Prefs.set_kart_cup(cup.save())
+	_take_cup()
+	_open_track()
+	map.trace(curve)
+	Game.restart_match()
+	start_race()
+
+
+## O fim do campeonato: os três primeiros no lugar do selo. A tabela continua ao lado.
+func _show_podium() -> void:
+	var table := cup.standings()
+	var mine := table.find(player) + 1
+	_result_title.text = "A taça é sua!" if mine == 1 else "%dº no campeonato" % mine
+	_result_header.visible = false
+	_result_header.stats_row().visible = false
+	for child in _podium.get_children():
+		_podium.remove_child(child)
+		child.queue_free()
+	for place: int in [2, 1, 3]:
+		_podium.add_child(_step(place, table[place - 1]))
+	_podium.visible = true
+	_again_button.text = "Novo campeonato"
+	if mine == 1:
+		_result_header.confetti.burst()
+
+
+## Um degrau do pódio, com o piloto em cima.
+func _step(place: int, seat: int) -> Control:
+	var column := VBoxContainer.new()
+	column.alignment = BoxContainer.ALIGNMENT_END
+	column.custom_minimum_size.x = 80
+	column.add_theme_constant_override("separation", 0)
+	var face := TextureRect.new()
+	face.texture = AvatarBust.texture(_dressed[seat])
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(72, 72)
+	column.add_child(face)
+	var block := PanelContainer.new()
+	block.custom_minimum_size.y = [96, 72, 56][place - 1]
+	var paint := AppTheme.box(AppTheme.ACCENT if place == 1 else AppTheme.SURFACE_TOP, AppTheme.RADIUS)
+	paint.content_margin_left = 2
+	paint.content_margin_right = 2
+	block.add_theme_stylebox_override("panel", paint)
+	column.add_child(block)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", -4)
+	block.add_child(words)
+	for text: String in ["%dº" % place, _name_of(seat)]:
+		var label := Label.new()
+		label.text = text
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		label.theme_type_variation = &"Display" if words.get_child_count() == 0 else &"Caption"
+		label.add_theme_color_override("font_color", AppTheme.ACCENT_INK if place == 1 else AppTheme.TEXT)
+		words.add_child(label)
+	return column
 
 
 ## Em rede, a próxima corrida é de quem abriu a sala; sem ele, da próxima pessoa (é a
@@ -693,7 +836,7 @@ func _build_world(data: Dictionary) -> void:
 	environment.ambient_light_energy = 0.4
 	var world := WorldEnvironment.new()
 	world.environment = environment
-	add_child(world)
+	_stage.add_child(world)
 	var sun := DirectionalLight3D.new()
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(35.0), 0.0)
 	# No modo do celular a luz com sombra é somada já em sRGB, e 0,85 estourava os claros.
@@ -705,7 +848,7 @@ func _build_world(data: Dictionary) -> void:
 	# sombra custava o dobro da imagem no celular.
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	sun.directional_shadow_max_distance = 30.0
-	add_child(sun)
+	_stage.add_child(sun)
 
 
 func _build_track(data: Dictionary) -> void:
@@ -720,7 +863,7 @@ func _build_track(data: Dictionary) -> void:
 	curve.bake_interval = 0.5
 
 	var model: Node3D = (load(TRACK_PATH % track + ".glb") as PackedScene).instantiate()
-	add_child(model)
+	_stage.add_child(model)
 	# A cor vem nos vértices, em sRGB: linear, o modo do celular a escurece.
 	var paint := StandardMaterial3D.new()
 	paint.vertex_color_use_as_albedo = true
@@ -753,7 +896,7 @@ func _build_track(data: Dictionary) -> void:
 	trimesh.set_faces(faces)
 	shape.shape = trimesh
 	body.add_child(shape)
-	add_child(body)
+	_stage.add_child(body)
 
 
 ## O ponto da linha central em `offset`, o lado (para a direita de quem corre, no
@@ -791,6 +934,8 @@ func _build_ui() -> void:
 	_leave.offset_top = 12.0
 	_leave.offset_bottom = 56.0
 	_leave.confirmed.connect(_quit)
+	if cup != null:
+		_leave.note_text = "O campeonato fica guardado, e esta corrida recomeça do início."
 	root.add_child(_leave)
 	var report := ReportButton.new()
 	report.set_anchors_preset(Control.PRESET_TOP_RIGHT)
@@ -854,8 +999,11 @@ func _build_result(root: Control) -> void:
 	_result_title.theme_type_variation = &"Display"
 	_result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(_result_title)
+	_podium = HBoxContainer.new()
+	_podium.add_theme_constant_override("separation", AppTheme.SPACE_XS)
+	_podium.visible = false
+	column.add_child(_podium)
 	_result_rows = GridContainer.new()
-	_result_rows.columns = 3
 	_result_rows.add_theme_constant_override("h_separation", AppTheme.SPACE_M)
 	_result_rows.add_theme_constant_override("v_separation", 0)
 	_result_rows.size_flags_vertical = Control.SIZE_SHRINK_CENTER

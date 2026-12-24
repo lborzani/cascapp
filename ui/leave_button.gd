@@ -127,6 +127,8 @@ func ask() -> void:
 	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	note.text = "Empatando ou desistindo, você continua na mesa para a revanche. Sair volta ao menu." \
 		if not more.is_empty() else "Você volta ao menu e deixa esta partida."
+	if not note_text.is_empty():
+		note.text = note_text
 	column.add_child(note)
 
 	# **Ficar** é a ação preenchida, e sair é a discreta.
@@ -205,6 +207,8 @@ func _accept() -> void:
 
 
 var _layer: Control = null
+## O que a saída custa, no lugar do texto de sempre.
+var note_text := ""
 ## O que mais dá para fazer além de sair, perguntado na hora em que o diálogo
 ## abre: `[[rótulo, Callable], …]`. A partida usa para desistir e propor empate.
 var extras := Callable()

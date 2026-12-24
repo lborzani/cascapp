@@ -108,6 +108,10 @@ const SHOTS := [
 	["res://scenes/shop.tscn", "36f_loja_kart"],
 	["res://scenes/shop.tscn", "36g_loja_kart_item"],
 	["res://scenes/kart_match.tscn", "36h_kart_da_loja"],
+	["res://scenes/game_page.tscn", "36i_pagina_campeonato"],
+	["res://scenes/game_page.tscn", "36j_pagina_continuar"],
+	["res://scenes/kart_match.tscn", "36k_campeonato_tabela"],
+	["res://scenes/kart_match.tscn", "36l_campeonato_podio"],
 	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
 
@@ -164,7 +168,7 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_bola8",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
-	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -550,6 +554,15 @@ func _next() -> void:
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_track = 1
+		"36i_pagina_campeonato", "36j_pagina_continuar", "36k_campeonato_tabela", "36l_campeonato_podio":
+			Game.start_solo(Game.KART)
+			Game.bot_level = 1
+			Game.kart_cup = KartCup.new(7, 1)
+			if shot != "36i_pagina_campeonato":
+				Game.kart_cup.rounds = [[2, 5, 0, 1, 3, 4], [5, 0, 2, 4, 1, 3]]
+			if shot == "36l_campeonato_podio":
+				Game.kart_cup.rounds.append([5, 2, 1, 0, 4, 3])
+			Prefs.set_kart_cup(Game.kart_cup.save() if shot == "36j_pagina_continuar" else {})
 		"14_bot":
 			Game.bot_level = 1
 			Game.bot_side = Board.Side.BLACK
@@ -832,6 +845,12 @@ func _next() -> void:
 		_scene.autopilot = true
 	elif shot in ["36d_kart_resultado", "36e_kart_podio"]:
 		_stage_kart_finish(_scene, 0 if shot == "36d_kart_resultado" else 2)
+	elif shot in ["36k_campeonato_tabela", "36l_campeonato_podio"]:
+		_stage_kart_finish(_scene, 1)
+		if shot == "36l_campeonato_podio":
+			_scene._again()
+		Prefs.set_kart_cup({})
+		Game.kart_cup = null
 	elif shot.begins_with("22c"):
 		_stage_pool(_scene)
 		# A mira da folha é do assento da vez; o taco que se julga é o do dono.

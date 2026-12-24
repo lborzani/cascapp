@@ -393,6 +393,8 @@ var uno_sevens := Prefs.sevens_on()
 var pool_format := PoolRules.Format.KNOCKOUT
 ## A pista escolhida do kart, índice em [constant KART_TRACKS].
 var kart_track := 0
+## O campeonato de kart escolhido na página, ou nulo na corrida avulsa. Só contra bots.
+var kart_cup: KartCup = null
 ## O limite de pontos do vôlei, um de [constant VOLLEY_POINTS].
 var volley_points := 5
 ## Na sala de vôlei, os dois primeiros jogam um contra o outro, e não juntos.

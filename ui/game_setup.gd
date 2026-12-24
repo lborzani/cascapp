@@ -42,6 +42,13 @@ var _elo_label: Label = null
 var _sides: HBoxContainer = null
 var _opponent: HBoxContainer = null
 var _visibility: HBoxContainer = null
+## O campeonato de kart: a escolha entre ele e a corrida avulsa, e as pistas sorteadas.
+var _kinds: HBoxContainer = null
+var _races: VBoxContainer = null
+var _cup: KartCup = null
+var _cup_on := false
+## O campeonato mostrado veio do disco: ficou no meio e continua de onde parou.
+var _cup_saved := false
 var _unavailable: Label = null
 
 
@@ -91,6 +98,10 @@ func _init() -> void:
 	_clock.add_theme_constant_override("separation", AppTheme.SPACE_S)
 	add_child(_wrap("clock", "Ritmo", _clock))
 
+	_kinds = HBoxContainer.new()
+	_kinds.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	add_child(_wrap("kind", "O que correr", _kinds))
+
 	_formats = GridContainer.new()
 	_formats.columns = 2
 	_formats.add_theme_constant_override("h_separation", AppTheme.SPACE_S)
@@ -108,6 +119,10 @@ func _init() -> void:
 	_levels = HBoxContainer.new()
 	_levels.add_theme_constant_override("separation", AppTheme.SPACE_S)
 	add_child(_wrap("level", "Nível do bot", _levels))
+
+	_races = VBoxContainer.new()
+	_races.add_theme_constant_override("separation", AppTheme.SPACE_S)
+	add_child(_wrap("races", "As quatro corridas", _races))
 
 	_sides = HBoxContainer.new()
 	_sides.add_theme_constant_override("separation", AppTheme.SPACE_S)
@@ -129,6 +144,7 @@ func _init() -> void:
 	start.add_theme_font_size_override("font_size", AppTheme.SIZE_DISPLAY_M + 2)
 	start.pressed.connect(func() -> void:
 		Prefs.remember_mode(game_id, mode)
+		_choose_cup()
 		confirmed.emit(mode)
 	)
 
@@ -178,6 +194,7 @@ func setup(id: StringName, preferred_mode := -1) -> void:
 	_build_players()
 	_build_clock()
 	_build_formats()
+	_build_cup()
 	_build_teams()
 	_build_levels()
 	_build_sides()
@@ -210,10 +227,14 @@ func select_mode(chosen: int) -> void:
 	# Treino não tem relógio: é para pensar e voltar atrás.
 	_section("clock").visible = Game.supports_clock(game_id) and not training
 	_section("opponent").visible = training
-	_section("format").visible = not Game.formats_of(game_id).is_empty()
+	var cup := _cup_chosen()
+	_section("kind").visible = solo and game_id == Game.KART
+	_section("races").visible = cup
+	_section("format").visible = not Game.formats_of(game_id).is_empty() and not cup
 	_section("teams").visible = online and game_id == Game.VOLLEY
 	# Na sala de um jogo com bots de nível (kart, vôlei), quem abre escolhe o das cadeiras vazias.
-	_section("level").visible = tunable or (online and Game.bot_levels(game_id) and Game.players_of(game_id) > 2)
+	# O campeonato que ficou no meio já tem o seu.
+	_section("level").visible = (tunable and not (cup and _cup_saved)) or (online and Game.bot_levels(game_id) and Game.players_of(game_id) > 2)
 	# Brancas e pretas só nos jogos em que a moeda as decide: o kart tem nível e não
 	# tem lado.
 	_section("side").visible = tunable and Game.entry_of(game_id).get("coin_toss", false)
@@ -223,6 +244,9 @@ func select_mode(chosen: int) -> void:
 	if not start.visible:
 		for section: Control in _sections.values():
 			section.visible = false
+	if cup:
+		start.text = "Continuar campeonato" if _cup_saved else "Começar campeonato"
+		return
 	start.text = "Criar sala" if online else ("Jogar contra o bot" if solo else ("Treinar" if training else "Jogar aqui"))
 
 
@@ -350,14 +374,100 @@ func _build_formats() -> void:
 	for index in formats.size():
 		var chip := _chip(str(formats[index]["label"]), _select_format.bind(index))
 		if tracks:
-			chip.icon = load("res://assets/kart/tracks/%s.png" % formats[index]["track"])
-			chip.expand_icon = true
-			chip.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-			chip.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-			chip.custom_minimum_size.y = 112
+			_picture(chip, formats[index]["track"])
 		_formats.add_child(chip)
 	if not formats.is_empty():
 		_select_format(_format_index())
+
+
+## A miniatura de uma pista de kart em cima do nome dela.
+func _picture(chip: Button, track: String) -> void:
+	chip.icon = load("res://assets/kart/tracks/%s.png" % track)
+	chip.expand_icon = true
+	chip.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	chip.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	chip.custom_minimum_size.y = 112
+
+
+## Corrida ou campeonato. A página abre no campeonato que ficou no meio, ou no último
+## escolhido; o sorteio vale enquanto ela estiver aberta.
+func _build_cup() -> void:
+	_clear(_kinds)
+	if game_id != Game.KART:
+		return
+	# As pistas enchem a página: o nível vem antes, para não ficar escondido embaixo delas.
+	move_child(_section("level"), _section("kind").get_index() + 1)
+	_kinds.add_child(_chip("Corrida", _select_cup.bind(false)))
+	_kinds.add_child(_chip("Campeonato", _select_cup.bind(true)))
+	if _cup == null:
+		_cup = KartCup.restore(Prefs.kart_cup())
+		_cup_saved = _cup != null
+		_cup_on = _cup_saved or Game.kart_cup != null
+		if not _cup_saved:
+			_draw_cup()
+	_fill_races()
+	_mark(_kinds, int(_cup_on))
+
+
+func _draw_cup() -> void:
+	_cup = KartCup.new(randi_range(1, 1 << 20), Game.bot_level)
+	_cup_saved = false
+
+
+func _cup_chosen() -> bool:
+	return _cup_on and mode == Game.Mode.SOLO and game_id == Game.KART
+
+
+func _select_cup(on: bool) -> void:
+	_cup_on = on
+	_mark(_kinds, int(on))
+	select_mode(mode)
+
+
+## As pistas do campeonato, na ordem. No que ficou no meio, as que já foram ficam
+## apagadas, e uma linha diz como está a tabela.
+func _fill_races() -> void:
+	_clear(_races)
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", AppTheme.SPACE_S)
+	grid.add_theme_constant_override("v_separation", AppTheme.SPACE_S)
+	for index in KartCup.RACES:
+		var entry: Dictionary = Game.KART_TRACKS[_cup.tracks[index]]
+		var card := _chip("%d. %s" % [index + 1, entry["label"]], func() -> void: pass)
+		_picture(card, entry["track"])
+		card.theme_type_variation = &"ChipButton"
+		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		if index < _cup.rounds.size():
+			card.modulate.a = 0.4
+		grid.add_child(card)
+	if _cup_saved:
+		var note := Label.new()
+		note.theme_type_variation = &"Hint"
+		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		var me := KartCup.POINTS.size() - 1
+		note.text = "Próxima: corrida %d de %d, no nível %s." % [_cup.rounds.size() + 1, KartCup.RACES, Bot.level_label(Game.KART, _cup.level)]
+		if not _cup.rounds.is_empty():
+			note.text += " Você está em %dº, com %d pontos." % [_cup.standings().find(me) + 1, _cup.points_of(me)]
+		_races.add_child(note)
+		var other := _chip("Sortear outro campeonato", func() -> void:
+			_draw_cup()
+			_fill_races()
+			select_mode(mode))
+		other.theme_type_variation = &"GhostButton"
+		_races.add_child(other)
+	_races.add_child(grid)
+
+
+## Leva a escolha para a corrida. O campeonato novo toma o lugar do guardado só aqui.
+func _choose_cup() -> void:
+	Game.kart_cup = _cup if _cup_chosen() else null
+	if Game.kart_cup == null:
+		return
+	if _cup_saved:
+		Game.bot_level = _cup.level
+	_cup.level = Game.bot_level
+	Prefs.set_kart_cup(_cup.save())
 
 
 ## O que fica guardado é o **valor** — o número de rodadas, a regra da sinuca —, e

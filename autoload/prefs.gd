@@ -563,6 +563,22 @@ static func forget_training() -> void:
 		_save()
 
 
+# --- campeonato de kart ---------------------------------------------------------
+
+const KART_SECTION := "kart"
+const KART_CUP_KEY := "cup"
+
+
+## O campeonato contra bots que ficou no meio (`KartCup.save`), ou vazio.
+static func kart_cup() -> Dictionary:
+	return _file().get_value(KART_SECTION, KART_CUP_KEY, {})
+
+
+static func set_kart_cup(cup: Dictionary) -> void:
+	_file().set_value(KART_SECTION, KART_CUP_KEY, cup)
+	_save()
+
+
 ## Arquivo carregado uma vez por execução. Ausente é o caso normal na primeira
 ## abertura — um `ConfigFile` vazio responde a tudo com o padrão, então não há
 ## nada a tratar.
