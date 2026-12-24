@@ -42,6 +42,12 @@ extends Control
 ## Cada dedo tem o próprio papel, e dois ao mesmo tempo valem: um ajusta a mira
 ## enquanto o outro já puxa o taco.
 ##
+## ## A vez do outro
+##
+## Com [member watching], a mesa mostra o taco de quem joga: a mira que chega de
+## outro aparelho ([method show_aim]) e, no fim, a puxada e a batida
+## ([method strike]). As bolas só andam depois do contato.
+##
 ## ## A régua do desenho
 ##
 ## Os controles são medidos em 1/720 da altura da tela, a régua do mockup que o
@@ -53,6 +59,8 @@ extends Control
 ## `spot` é onde a branca que estava na mão foi posta, ou [constant Vector2.INF]:
 ## pôr e tacar são dois lances, e a cena manda os dois.
 signal shot_aimed(ball: int, direction: Vector2, power: float, spin: Vector2, pocket: int, spot: Vector2)
+## O taco do outro encostou na bola, ou a vez dele acabou no caminho.
+signal _struck
 
 const Rules := preload("res://core/pool_rules.gd")
 const TABLE_SCENE := preload("res://assets/pool/table.glb")
@@ -110,6 +118,27 @@ const CUE_HEIGHT := 0.085
 ## prometer o que a régua não mede.
 const OBJECT_HINT := 0.12
 const CUE_HINT := 0.10
+## A mira do outro é mais apagada que a de quem segura o aparelho.
+const GUEST_FADE := 0.55
+
+## A tacada do outro: segundos por radiano que o taco gira (entre um mínimo e um
+## máximo), e quanto duram a puxada, a parada lá atrás e o empurrão.
+const STRIKE_TURN := 0.4
+const STRIKE_TURN_MIN := 0.18
+const STRIKE_TURN_MAX := 0.8
+const STRIKE_PULL := 0.34
+const STRIKE_HOLD := 0.14
+const STRIKE_PUSH := 0.07
+
+## O tamanho de [method aim_state].
+const AIM_SIZE := 9
+## Uma pausa na mira de fora, em segundos, depois da qual ela começa de novo.
+const AIM_PAUSE := 0.5
+
+## O som de cada `EVENT_*` da fita, e a batida fraca demais para se ouvir, em
+## unidades de mesa por segundo.
+const EVENT_CUES := [Sound.Cue.CLACK, Sound.Cue.RAIL, Sound.Cue.POCKET]
+const HUSH := 0.06
 
 var state: MatchState = null:
 	set(value):
@@ -135,21 +164,29 @@ var cue_look := {}:
 ## A mesa aceita mira. Falso na vez do outro e enquanto a tacada corre.
 var enabled := false:
 	set(value):
-		var starting := value and not enabled
+		var before := enabled
 		enabled = value
-		if not value:
-			_fingers.clear()
-			_stroke = null
-			_spin = Vector2.ZERO
-			_aim = Vector2.ZERO
-			_called = -1
-		elif starting or _aim == Vector2.ZERO:
-			# A vez começa com o taco já mirando num alvo que faz sentido: o jogador
-			# corrige a partir dali em vez de começar do nada. Um `enabled = true`
-			# repetido no meio da vez (a cena atualiza nomes, por exemplo) não mexe
-			# na mira que ele já ajustou.
-			_hand_spot = _first_hand_spot()
-			_aim = _default_aim()
+		# Um `enabled` repetido no meio da vez (a cena atualiza nomes, por exemplo)
+		# não mexe na mira que o jogador já ajustou, nem na que veio de fora.
+		if value and (not before or _aim == Vector2.ZERO):
+			_begin_turn()
+		elif before and not value:
+			_end_turn()
+		_sync_cue()
+		_render()
+		queue_redraw()
+
+## A vez é de outro, a máquina ou outro aparelho, e o taco dele está na mesa.
+var watching := false:
+	set(value):
+		if value == watching:
+			return
+		watching = value
+		if value:
+			_begin_turn()
+		elif not enabled:
+			_end_turn()
+		_sync_balls(false)
 		_sync_cue()
 		_render()
 		queue_redraw()
@@ -171,6 +208,12 @@ var _frames: Array[PackedFloat64Array] = []
 var _frame_live: Array[PackedByteArray] = []
 var _frame := 0.0
 var _playing := false
+## O que acontece nessa fita (`PoolRules.trace_events`), e até onde já soou.
+var _events := PackedFloat64Array()
+var _event_at := 0
+## Quando a fita, ou a batida do outro, começou. A conta da tacada trava um quadro,
+## e o tempo dela não pode sair da animação: no celular as bolas pulariam o começo.
+var _since := 0.0
 
 ## Para onde o taco aponta, unitário, em coordenadas de mesa. Zero fora da vez.
 var _aim := Vector2.ZERO
@@ -184,6 +227,12 @@ var _hand_spot := Vector2.ZERO
 var _fingers := {}
 ## O gesto do taco em curso, ou nulo.
 var _stroke: CueStroke = null
+## A puxada do taco do outro, de 0 a 1, e a batida dele em curso.
+var _guest_pull := 0.0
+var _strike: Tween = null
+## A mira que chega de outro aparelho e o tempo (de lá) da última. Nula sem ela.
+var _remote: LiveBuffer = null
+var _remote_at := 0.0
 ## A força da última tacada, para a legenda da faixa, ou -1 antes da primeira.
 var _last_power := -1.0
 ## O quanto a roda já girou, para os dentes dela andarem com o dedo.
@@ -489,8 +538,7 @@ func _sync_cue() -> void:
 	if not _cue.visible:
 		return
 	var away := -_aim
-	var pulled := _stroke.pull / CueStroke.REACH if _stroke != null else 0.0
-	var gap := Rules.BALL_RADIUS + lerpf(CUE_PULL_MIN, CUE_PULL_MAX, pulled)
+	var gap := Rules.BALL_RADIUS + lerpf(CUE_PULL_MIN, CUE_PULL_MAX, _pulled())
 	# O efeito leva a ponta para o lado escolhido na bola (à direita de quem taca,
 	# com o y da mesa crescendo para baixo).
 	var right := Vector2(-_aim.y, _aim.x)
@@ -508,15 +556,39 @@ func _sync_cue() -> void:
 # --- reprodução ---------------------------------------------------------------
 
 
-## Reproduz a tacada que a regra acabou de simular.
-func play(spots: Array[PackedFloat64Array], live: Array[PackedByteArray]) -> void:
+## Reproduz a tacada que a regra acabou de simular, com o som do que acontece nela.
+func play(
+	spots: Array[PackedFloat64Array], live: Array[PackedByteArray], events := PackedFloat64Array()
+) -> void:
+	watching = false
 	_frames = spots
 	_frame_live = live
+	_events = events
+	_event_at = 0
 	_frame = 0.0
+	_since = _now()
 	_playing = not spots.is_empty()
+	if _playing:
+		_sync_balls(false)
 	set_process(_playing)
 	_render()
 	queue_redraw()
+
+
+## Toca o que já aconteceu na tela: de cada espécie, só a batida mais forte do
+## quadro. O evento do passo `n` aparece no primeiro retrato tirado depois dele.
+func _sound_events() -> void:
+	var until := float(int(_frame) * Rules.TRACE_EVERY) if _playing else INF
+	var loudest := [0.0, 0.0, 0.0]
+	while _event_at < _events.size() and _events[_event_at] < until:
+		var kind := int(_events[_event_at + 1])
+		loudest[kind] = maxf(loudest[kind], _events[_event_at + 3])
+		_event_at += Rules.EVENT_SIZE
+	for kind in loudest.size():
+		if loudest[kind] > HUSH:
+			# A raiz aproxima as fracas das fortes: em proporção direta, um toque de
+			# leve sumiria no alto-falante do celular.
+			Sound.play(EVENT_CUES[kind], sqrt(minf(1.0, loudest[kind] / Rules.MAX_SPEED)))
 
 
 ## Segundos que faltam da tacada em curso. A cena espera por isto antes de
@@ -536,15 +608,150 @@ func _playback_fps() -> float:
 
 
 func _process(delta: float) -> void:
+	delta = minf(delta, (_now() - _since) * Engine.time_scale)
 	if _playing:
 		_frame += delta * _playback_fps()
 		if _frame >= float(_frames.size()) - 1.0:
 			_frame = float(_frames.size()) - 1.0
 			_playing = false
 		_sync_balls(true)
+		_sound_events()
 	_advance_sinks(delta)
-	if not _playing and _sinks.is_empty():
+	var following := _follow_aim()
+	if _strike != null:
+		_strike.custom_step(delta)
+	if not _playing and _sinks.is_empty() and not following and _strike == null:
 		set_process(false)
+	_render()
+	queue_redraw()
+
+
+# --- a vez --------------------------------------------------------------------
+
+
+## A vez começa com o taco já mirando num alvo que faz sentido: quem joga corrige a
+## partir dali em vez de começar do nada. A conta é a mesma em todo aparelho, e quem
+## assiste parte da mesma mira.
+func _begin_turn() -> void:
+	_end_turn()
+	_hand_spot = _first_hand_spot()
+	_aim = _default_aim()
+
+
+func _end_turn() -> void:
+	_fingers.clear()
+	_stroke = null
+	_spin = Vector2.ZERO
+	_aim = Vector2.ZERO
+	_called = -1
+	_guest_pull = 0.0
+	_remote = null
+	if _strike != null:
+		_strike.kill()
+		_strike = null
+		_struck.emit()
+
+
+## Quanto o taco está recuado, de 0 a 1.
+func _pulled() -> float:
+	return _stroke.pull / CueStroke.REACH if _stroke != null else _guest_pull
+
+
+## A mira deste aparelho, para os outros a mostrarem ([method show_aim]): a bola
+## que taca, a caçapa cantada, a direção, o efeito, a puxada e onde está a branca
+## na mão.
+func aim_state() -> PackedFloat32Array:
+	return PackedFloat32Array([
+		_shooter_ball(), _called, _aim.x, _aim.y, _spin.x, _spin.y, _pulled(), _hand_spot.x, _hand_spot.y,
+	])
+
+
+## A mira de quem joga em outro aparelho, no segundo `at` do relógio dele. A mesa
+## a mostra entre duas amostras ([LiveBuffer]).
+func show_aim(at: float, aim: PackedFloat32Array) -> void:
+	if not watching or aim.size() != AIM_SIZE:
+		return
+	# Veio da rede: um número que não é número entortaria a câmera e o taco.
+	for value in aim:
+		if not is_finite(value):
+			return
+	if _remote == null or at - _remote_at > AIM_PAUSE:
+		_remote = LiveBuffer.new()
+	_remote_at = at
+	_remote.push(at, aim, _now())
+	set_process(true)
+
+
+## Leva o taco ao ponto da mira de fora que a tela mostra agora. Falso quando não há
+## mais o que seguir: parada a mira, a mesa também para de ser redesenhada.
+func _follow_aim() -> bool:
+	if _remote == null:
+		return false
+	var around := _remote.at(_now())
+	var from: PackedFloat32Array = around[0]
+	var to: PackedFloat32Array = around[1]
+	var weight: float = around[2]
+	_shooter = int(to[0])
+	_called = clampi(int(to[1]), -1, Rules.POCKETS.size() - 1)
+	_aim = Vector2(from[2], from[3]).lerp(Vector2(to[2], to[3]), weight).normalized()
+	_spin = Vector2(from[4], from[5]).lerp(Vector2(to[4], to[5]), weight).limit_length(SPIN_EDGE)
+	_guest_pull = clampf(lerpf(from[6], to[6], weight), 0.0, 1.0)
+	if _placing():
+		_hand_spot = Vector2(from[7], from[8]).lerp(Vector2(to[7], to[8]), weight).clamp(
+			Vector2.ZERO, Vector2(Rules.TABLE_WIDTH, Rules.TABLE_HEIGHT)
+		)
+		_sync_balls(false)
+	_sync_cue()
+	return _remote.shown() < _remote_at
+
+
+static func _now() -> float:
+	return Time.get_ticks_usec() / 1000000.0
+
+
+## O taco do outro, de onde ele está até o contato: aponta, puxa e empurra. Com a
+## mira dele chegando ao vivo, quase tudo já foi visto, e só falta o empurrão. A
+## mesa ainda é a de antes da tacada.
+func strike(ball: int, direction: Vector2, power: float, spin: Vector2, pocket: int) -> void:
+	watching = true
+	_remote = null
+	if ball != _shooter_ball() or _aim == Vector2.ZERO:
+		_shooter = ball
+		_aim = _default_aim()
+	_called = pocket
+	var aim := _aim
+	var spun := _spin
+	var turn := aim.angle_to(direction)
+	# Parada: quem a anda é o `_process`, com o tempo descontado.
+	_strike = create_tween()
+	_strike.pause()
+	if absf(turn) > 0.002:
+		_strike.tween_method(
+			func(t: float) -> void:
+				_aim = aim.rotated(turn * t)
+				_spin = spun.lerp(spin, t)
+				_show_cue(),
+			0.0, 1.0, clampf(absf(turn) * STRIKE_TURN, STRIKE_TURN_MIN, STRIKE_TURN_MAX)
+		).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	var top := _guest_pull
+	if top < 0.1:
+		top = lerpf(0.3, 1.0, power)
+		_strike.tween_method(_set_guest_pull, _guest_pull, top, STRIKE_PULL).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_strike.tween_interval(STRIKE_HOLD)
+	_strike.tween_method(_set_guest_pull, top, 0.0, STRIKE_PUSH).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+	_strike.finished.connect(_struck.emit)
+	_since = _now()
+	set_process(true)
+	await _struck
+
+
+func _set_guest_pull(value: float) -> void:
+	_guest_pull = value
+	_show_cue()
+
+
+func _show_cue() -> void:
+	_sync_cue()
 	_render()
 	queue_redraw()
 
@@ -688,9 +895,9 @@ func _set_spin(at: Vector2) -> void:
 		_spin = Vector2.ZERO
 
 
-## A branca está na mão e é daqui que ela vai ser posta.
+## A branca está na mão e é nesta vez que ela vai ser posta.
 func _placing() -> bool:
-	return enabled and not _playing and state != null and Rules.ball_in_hand(state)
+	return (enabled or watching) and not _playing and state != null and Rules.ball_in_hand(state)
 
 
 ## Leva a branca atrás do dedo, presa ao pedaço da mesa em que ela pode ficar. Em
@@ -756,11 +963,10 @@ func _default_aim() -> Vector2:
 	return best
 
 
-## O taco aparece na vez de quem joga, parado atrás da bola, e não durante a
-## tacada.
+## O taco aparece na vez de quem joga, atrás da bola, e não durante a tacada.
 func _cue_showing() -> bool:
 	return (
-		enabled and not _playing and state != null and _aim != Vector2.ZERO
+		(enabled or watching) and not _playing and state != null and _aim != Vector2.ZERO
 		and _shooter_ball() >= 0
 	)
 
@@ -931,9 +1137,9 @@ func _draw_kitchen() -> void:
 
 
 ## Na 8, as caçapas viram alvos de toque: um anel em cada uma, e a 8 desenhada na
-## cantada.
+## cantada. Na vez do outro, só a que ele cantou.
 func _draw_calls() -> void:
-	if not enabled or _playing or not Rules.needs_call(state):
+	if not (enabled or watching) or _playing or not Rules.needs_call(state):
 		return
 	var radius := Rules.POCKET_RADIUS * _scale
 	for index in Rules.POCKETS.size():
@@ -941,17 +1147,18 @@ func _draw_calls() -> void:
 		if index == _called:
 			draw_arc(at, radius + 3.0 * _k, 0.0, TAU, 40, AppTheme.ACCENT, 9.0 * _k, true)
 			PoolBall.draw_number(self, at, radius * 0.52, Rules.EIGHT)
-		else:
+		elif enabled:
 			draw_arc(at, radius + 5.0 * _k, 0.0, TAU, 40, Color(AppTheme.ACCENT, 0.5), 5.0 * _k, true)
 
 
 ## Quem pode ser tocado: as bolas com que se pode tacar no mata-mata, com a
-## escolhida mais forte, e a branca que está na mão.
+## escolhida mais forte, e a branca que está na mão. Na vez do outro, só a bola com
+## que ele vai tacar.
 func _draw_rings() -> void:
-	if not enabled or _playing:
+	if not (enabled or watching) or _playing:
 		return
 	var radius := Rules.BALL_RADIUS * _scale
-	if _placing():
+	if enabled and _placing():
 		var at := _to_screen(_hand_spot)
 		for step in 12:
 			var from := TAU * step / 12.0
@@ -961,9 +1168,11 @@ func _draw_rings() -> void:
 	var shooter := _shooter_ball()
 	for ball in Rules.shootable(state):
 		var chosen := ball == shooter
+		if not (chosen or enabled):
+			continue
 		draw_arc(
 			_to_screen(_ball_spot(ball)), radius * 1.45, 0.0, TAU, 32,
-			Color(AppTheme.ACCENT, 1.0 if chosen else 0.4), (5.0 if chosen else 3.0) * _k, true
+			Color(AppTheme.ACCENT, _fade() if chosen else 0.4), (5.0 if chosen else 3.0) * _k, true
 		)
 
 
@@ -1108,7 +1317,7 @@ func _draw_aim() -> void:
 		return
 	var at := _to_screen(ghost)
 	var radius := Rules.BALL_RADIUS * _scale
-	draw_arc(at, radius, 0.0, TAU, 32, Color(1, 1, 1, 0.9), 2.5 * _k, true)
+	draw_arc(at, radius, 0.0, TAU, 32, Color(1, 1, 1, 0.9 * _fade()), 2.5 * _k, true)
 
 	# A bola parada sai pela **linha dos centros** no instante do contato, e a que
 	# bateu, pelo que sobrou: a tangente e um resto da batida. É só o que dá para
@@ -1131,16 +1340,20 @@ func _draw_aim() -> void:
 	if not legal:
 		var arm := radius * 0.44
 		for way: Vector2 in [Vector2(arm, arm), Vector2(arm, -arm)]:
-			draw_line(at - way, at + way, AppTheme.DANGER, 5.0 * _k, true)
+			draw_line(at - way, at + way, Color(AppTheme.DANGER, _fade()), 5.0 * _k, true)
 	var after := (_aim - normal * cosine * Rules.BALL_KEEP).normalized()
 	var trail := minf(CUE_HINT * sqrt(maxf(0.0, 1.0 - cosine * cosine)), _cushion_reach_from(ghost, after))
 	if trail > 0.025:
 		_line(ghost + after * Rules.BALL_RADIUS, ghost + after * (Rules.BALL_RADIUS + trail), Color(1, 1, 1, 0.9), 4.0)
 
 
-## Uma linha entre dois pontos da mesa, com a grossura na régua dos controles.
+## Uma linha da mira entre dois pontos da mesa, com a grossura na régua dos controles.
 func _line(from: Vector2, to: Vector2, tint: Color, thick: float) -> void:
-	draw_line(_to_screen(from), _to_screen(to), tint, maxf(1.5, thick * _k), true)
+	draw_line(_to_screen(from), _to_screen(to), Color(tint, tint.a * _fade()), maxf(1.5, thick * _k), true)
+
+
+func _fade() -> float:
+	return 1.0 if enabled else GUEST_FADE
 
 
 ## Distância da branca até a tabela, na direção mirada. Em unidades de mesa.

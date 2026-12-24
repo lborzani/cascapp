@@ -64,6 +64,11 @@ enum Cue {
 	SMASH,
 	SAND,
 	WHISTLE,
+	## A sinuca: o taco na bola, bola com bola, a tabela e a caçapa.
+	STROKE,
+	CLACK,
+	RAIL,
+	POCKET,
 }
 
 ## Os sons que ficam tocando em laço, gerados numa thread na abertura (ver
@@ -120,6 +125,10 @@ const LEVELS := {
 	Cue.SMASH: -6.0,
 	Cue.SAND: -9.0,
 	Cue.WHISTLE: -16.0,
+	Cue.STROKE: -5.0,
+	Cue.CLACK: -5.0,
+	Cue.RAIL: -6.0,
+	Cue.POCKET: -5.0,
 }
 
 ## Duração da vibração, em milissegundos, nos sinais que a têm. Curtíssimas de
@@ -131,6 +140,8 @@ const BUZZ := {
 	Cue.CAPTURE: 34,
 	Cue.DICE: 24,
 	Cue.SMASH: 30,
+	Cue.STROKE: 16,
+	Cue.POCKET: 28,
 }
 
 var _streams := {}
@@ -204,7 +215,10 @@ func music_allowed() -> bool:
 ## O mesmo sinal duas vezes no mesmo quadro toca uma vez: todo botão já faz o
 ## clique sozinho (`Nav`), e as telas que chamavam `play(TAP)` no próprio botão
 ## não precisam saber disso.
-func play(cue: int) -> void:
+##
+## `strength`, de 0 a 1, é a força da batida, para quem a tem: mais fraca, ela soa
+## mais baixa e um pouco mais grave.
+func play(cue: int, strength := 1.0) -> void:
 	if not Prefs.sound_on():
 		return
 	var frame := Engine.get_process_frames()
@@ -216,8 +230,14 @@ func play(cue: int) -> void:
 		return
 	var voice := _voices[_next]
 	_next = (_next + 1) % _voices.size()
+	# Um calado, se houver: a rajada de batidas da quebra não corta a bola que cai.
+	for other in _voices:
+		if not other.playing:
+			voice = other
+			break
 	voice.stream = stream
-	voice.volume_db = float(LEVELS.get(cue, -12.0))
+	voice.volume_db = float(LEVELS.get(cue, -12.0)) + linear_to_db(clampf(strength, 0.01, 1.0))
+	voice.pitch_scale = lerpf(0.9, 1.0, clampf(strength, 0.0, 1.0))
 	voice.play()
 	_buzz(cue)
 
@@ -385,6 +405,52 @@ func _bake(cue: int) -> AudioStreamWAV:
 				var trill := 0.65 + 0.35 * sin(TAU * 34.0 * t)
 				var hold := minf(1.0, minf(t / 0.015, (0.32 - t) / 0.06))
 				return (sin(TAU * 2350.0 * t) + sin(TAU * 2480.0 * t)) * 0.35 * trill * hold
+			)
+		Cue.STROKE:
+			# Sola de couro na resina: um "toc" de madeira com um estalo seco na frente.
+			return _wave(0.08, func(t: float, _n: float) -> float:
+				return (
+					sin(TAU * 590.0 * t) * 0.6 * _fall(t, 0.08, 15.0)
+					+ sin(TAU * 1370.0 * t) * 0.3 * _fall(t, 0.08, 28.0)
+					+ _noise(t) * 0.4 * _fall(t, 0.08, 70.0)
+				)
+			)
+		Cue.CLACK:
+			# Resina com resina: três notas altas que não combinam, e quase sem cauda.
+			# Notas em harmonia virariam sino.
+			return _wave(0.05, func(t: float, _n: float) -> float:
+				return (
+					sin(TAU * 2310.0 * t) * 0.5 * _fall(t, 0.05, 10.0)
+					+ sin(TAU * 3670.0 * t) * 0.3 * _fall(t, 0.05, 15.0)
+					+ sin(TAU * 5230.0 * t) * 0.15 * _fall(t, 0.05, 22.0)
+					+ _noise(t) * 0.3 * _fall(t, 0.05, 80.0)
+				)
+			)
+		Cue.RAIL:
+			# Borracha forrada: um baque abafado, sem estalo nenhum.
+			var felt := [0.0]
+			return _wave(0.12, func(t: float, _n: float) -> float:
+				felt[0] += 0.16 * (_noise(t) - felt[0])
+				return (
+					sin(TAU * (270.0 * t - 520.0 * t * t)) * 0.7 * _fall(t, 0.12, 13.0)
+					+ felt[0] * 1.6 * _fall(t, 0.12, 18.0)
+				)
+			)
+		Cue.POCKET:
+			# A bola bate no fundo da caçapa, quica duas vezes e se acomoda.
+			var leather := [0.0]
+			return _wave(0.36, func(t: float, _n: float) -> float:
+				leather[0] += 0.2 * (_noise(t) - leather[0])
+				var sum: float = leather[0] * 0.5 * _fall(t, 0.36, 9.0)
+				# Quando cada batida acontece, em segundos, a altura e a nota dela.
+				for knock: Vector3 in [Vector3(0.0, 0.8, 330.0), Vector3(0.10, 0.45, 390.0), Vector3(0.17, 0.25, 430.0)]:
+					var since := t - knock.x
+					if since >= 0.0:
+						sum += knock.y * (
+							sin(TAU * knock.z * since) * 0.8 * exp(-since * 55.0)
+							+ leather[0] * 1.5 * exp(-since * 120.0)
+						)
+				return sum
 			)
 	return _wave(0.02, func(_t: float, _n: float) -> float: return 0.0)
 

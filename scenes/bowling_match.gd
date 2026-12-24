@@ -71,11 +71,6 @@ var _result_header: ResultHeader = null
 ## Só em build de depuração, em rede: por onde chegam os quadros, quanto a pista
 ## espera e quantos se perderam na jogada que ela mostra.
 var _net_debug: Label = null
-## A mira mandada por último neste lance, e os passos de física desde o começo
-## dele (o carimbo da mira; ver `_send_aim`).
-var _aim_sent := PackedFloat32Array()
-var _aim_ply := -1
-var _aim_tick := 0
 
 
 func _ready() -> void:
@@ -93,8 +88,7 @@ func _ready() -> void:
 	_take_seats(BowlingRules.seats_of(_state))
 	if online:
 		Net.frame_received.connect(_on_remote_frame)
-		Net.live_received.connect(_on_live)
-		Net.open_live()
+		_open_aim()
 		if OS.is_debug_build():
 			_net_debug = Label.new()
 			_net_debug.add_theme_font_size_override("font_size", 12)
@@ -267,7 +261,8 @@ func _start_streaming() -> void:
 
 
 func _physics_process(_delta: float) -> void:
-	_send_aim()
+	if _view.enabled:
+		_send_aim(_view.aim_state())
 	if _step < 0 or not _view.lane.rolling:
 		return
 	_step += 1
@@ -275,33 +270,8 @@ func _physics_process(_delta: float) -> void:
 		Net.send_frame(_state.ply, _step, _view.lane.snapshot())
 
 
-
-## Na nossa vez, em rede, a mira vai aos outros enquanto ela muda: no ritmo dos
-## quadros, e nada com ela parada.
-func _send_aim() -> void:
-	if Game.mode != Game.Mode.ONLINE or not _view.enabled or _busy:
-		return
-	if _aim_ply != _state.ply:
-		_aim_ply = _state.ply
-		_aim_tick = 0
-		_aim_sent = PackedFloat32Array()
-	_aim_tick += 1
-	if _aim_tick % FRAME_EVERY != 0 or _aim_tick > 0xFFFF:
-		return
-	var aim := _view.aim_state()
-	if aim == _aim_sent:
-		return
-	_aim_sent = aim
-	Net.send_live(Net.AIM_KIND, (_state.ply << 16) | _aim_tick, aim.to_byte_array())
-
-
-## A mira de quem tem a vez em outro aparelho, no lance de agora.
-func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
-	if kind != Net.AIM_KIND or _abandoned or _busy or stamp >> 16 != _state.ply:
-		return
-	if seat != _sender_for(BowlingRules.turn_of(_state)):
-		return
-	_view.show_aim(float(stamp & 0xFFFF) / Engine.physics_ticks_per_second, body.to_float32_array())
+func _show_aim(at: float, aim: PackedFloat32Array) -> void:
+	_view.show_aim(at, aim)
 
 
 ## A física parou. Quem arremessou transforma o que caiu em lance — e o lance

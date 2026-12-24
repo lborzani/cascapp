@@ -25,7 +25,10 @@ extends Node
 ##   canto não vira lance;
 ## - **os avatares** reagem ao que a tacada causou, e parados quase não gastam
 ##   quadro;
-## - **a volta da rede** devolve as bolas caídas para a faixa certa.
+## - **a volta da rede** devolve as bolas caídas para a faixa certa;
+## - **o som** de cada batida sai no quadro em que ela aparece, e calado fica calado;
+## - **a tacada do outro**: a máquina e o outro aparelho apontam, puxam e empurram
+##   antes de as bolas andarem, e a mesa termina igual nos dois lados.
 
 const MATCH_SCENE := preload("res://scenes/pool_match.tscn")
 
@@ -61,6 +64,9 @@ func _ready() -> void:
 	await _probe_call()
 	await _probe_moods()
 	await _probe_sync()
+	await _probe_sound()
+	await _probe_strike()
+	await _probe_online()
 	await _probe_whole_game()
 
 	_done = true
@@ -573,9 +579,6 @@ func _probe_call() -> void:
 	scene.free()
 
 
-## Uma partida inteira de cada formato, pela cena, com as máquinas nos dois
-## lugares e o relógio acelerado: a vez que não passa é uma partida travada, e
-## nenhum teste de lance avulso a pega.
 ## Quem vibra e quem lamenta, por acontecimento.
 func _probe_moods() -> void:
 	print("os avatares reagem")
@@ -668,6 +671,217 @@ func _probe_sync() -> void:
 	scene.free()
 
 
+## O som na hora da batida: o taco, a bola que cai na caçapa do meio, e a que tacou
+## indo de raspão até a tabela.
+func _probe_sound() -> void:
+	print("o som da mesa")
+	const NEEDED := [Sound.Cue.STROKE, Sound.Cue.CLACK, Sound.Cue.POCKET, Sound.Cue.RAIL]
+	var was := Prefs.sound_on()
+	for on: bool in [true, false]:
+		Prefs.set_sound(on)
+		Sound.refresh()
+		var scene := await _open(PoolRules.Format.KNOCKOUT)
+		var view: PoolView = scene._view
+		var from := Vector2(1.4, 0.8)
+		var target := Vector2(1.0, 0.25)
+		_place(scene, from, target)
+		Sound._played.clear()
+		scene._on_shot_aimed(0, (target + Vector2(0.0, PoolRules.BALL_RADIUS * 2.0) - from).normalized(), 0.5)
+		var events: PackedFloat64Array = scene._rules.trace_events
+		var due := {}
+		for at in range(0, events.size(), PoolRules.EVENT_SIZE):
+			var cue: int = PoolView.EVENT_CUES[int(events[at + 1])]
+			if not due.has(cue) and events[at + 3] > PoolView.HUSH:
+				due[cue] = int(events[at])
+		var heard := {}
+		var late := ""
+		var shown := 0
+		while view._playing:
+			for cue: int in NEEDED:
+				if not heard.has(cue) and Sound._played.has(cue):
+					heard[cue] = true
+					# A batida cabe entre o retrato do quadro anterior e o deste.
+					var step := int(view._frame) * PoolRules.TRACE_EVERY
+					if due.has(cue) and (due[cue] >= step or due[cue] < shown):
+						late += " %d no passo %d, tela em %d" % [cue, due[cue], step]
+			shown = int(view._frame) * PoolRules.TRACE_EVERY
+			await get_tree().process_frame
+		if on:
+			_equals(due.size(), 3, "a tacada tem bola, tabela e caçapa")
+			_equals(heard.size(), NEEDED.size(), "e as quatro batidas soam")
+			_check(late.is_empty(), "cada uma no quadro em que aparece%s" % late)
+		else:
+			_check(Sound._played.is_empty(), "com o som desligado, nada toca")
+		scene.free()
+	Prefs.set_sound(true)
+	var volumes := []
+	for strength: float in [0.2, 1.0]:
+		await get_tree().process_frame
+		Sound.play(Sound.Cue.CLACK, strength)
+		var loud := -INF
+		for voice in Sound._voices:
+			if voice.stream == Sound._streams[Sound.Cue.CLACK] and voice.playing:
+				loud = maxf(loud, voice.volume_db)
+		volumes.append(loud)
+	_check(volumes[1] - volumes[0] > 10.0, "batida forte soa mais alto que a fraca (%s dB)" % [volumes])
+	Prefs.set_sound(was)
+	Sound.refresh()
+
+
+## A máquina taca à vista: o taco aponta, recua e empurra com a mesa de antes, e só
+## então as bolas andam.
+func _probe_strike() -> void:
+	print("a tacada da máquina")
+	var scene := await _open(PoolRules.Format.KNOCKOUT)
+	var view: PoolView = scene._view
+	scene._bot_seats = PackedInt32Array([1])
+	scene._state.meta[PoolRules.TURN] = 1
+	scene._refresh()
+	_check(view.watching and not view.enabled and view._cue.visible, "na vez dela o taco está na mesa, e o dedo não manda")
+	view._press(0, view._to_screen(Vector2(1.0, 0.5)), 0.0)
+	_check(view._fingers.is_empty(), "nem mira nem taca")
+	while scene._state.ply == 0:
+		await get_tree().process_frame
+	var move: Move = scene._rules.validate(
+		_knockout_opening(1), PackedInt32Array(scene._state.history[0].get("p", []))
+	)
+	var opening := _knockout_opening(1)
+	var ball := PoolRules.ball_of(move)
+	var deepest := 0.0
+	var last_aim := Vector2.ZERO
+	var still := true
+	var frames := 0
+	while not view._playing and frames < 600:
+		deepest = maxf(deepest, view._pulled())
+		last_aim = view._aim
+		still = still and view._ball_spot(ball).is_equal_approx(PoolRules.position_of(opening, ball))
+		# Um aviso no meio (alguém trocou de nome) não estraga a cena.
+		scene._refresh()
+		frames += 1
+		await get_tree().process_frame
+	_check(view._playing, "a tacada sai")
+	_check(deepest > 0.25, "depois de o taco recuar (%.2f)" % deepest)
+	_check(last_aim.distance_to(PoolRules.velocity_of(move).normalized()) < 0.01, "apontado para onde a bola vai")
+	_check(still, "com as bolas paradas até o contato")
+	_check(not view.watching and not view._cue.visible, "e o taco sai da frente")
+
+	# A partida trocada no meio da batida não herda o taco da outra.
+	scene._restart()
+	scene._state.meta[PoolRules.TURN] = 1
+	scene._refresh()
+	while scene._state.ply == 0:
+		await get_tree().process_frame
+	_check(view._strike != null, "outra batida em curso")
+	scene._bot_seats = PackedInt32Array()
+	scene._restart()
+	var aim := view._aim
+	await get_tree().create_timer(0.5).timeout
+	_check(view._strike == null and view.enabled and view._aim == aim, "a revanche no meio dela começa limpa")
+	_check(not scene._busy and scene._state.ply == 0, "e sem a tacada velha")
+	scene.free()
+
+
+## A mesa de abertura do mata-mata, com a vez de `seat`.
+static func _knockout_opening(seat: int) -> MatchState:
+	var rules := PoolRules.new()
+	rules.format = PoolRules.Format.KNOCKOUT
+	var opening := rules.initial_state()
+	opening.meta[PoolRules.TURN] = seat
+	return opening
+
+
+## Dois aparelhos: a Ana mira e taca no dela, e aqui (a Bia) se vê a mira andar e a
+## mesma mesa no fim.
+func _probe_online() -> void:
+	print("em rede")
+	var far := await _open(PoolRules.Format.EIGHT_BALL)
+	Game.mode = Game.Mode.ONLINE
+	Net.connected = true
+	Net.local_seat = 1
+	Net.seats = 2
+	Net.bot_seats = PackedInt32Array()
+	Net.player_names = {0: "Ana", 1: "Bia"}
+	var option := Net.option
+	Net.option = PoolRules.Format.EIGHT_BALL
+	var scene := await _open(PoolRules.Format.EIGHT_BALL)
+	var view: PoolView = scene._view
+	var ana: PoolView = far._view
+	_check(view.watching and view._cue.visible and not view.enabled, "na vez da Ana, o taco dela está na mesa")
+	_check(view._aim.is_equal_approx(ana._aim), "na mesma mira de partida dos dois lados")
+	var send := func(seat: int, tick: int, aim: PackedFloat32Array) -> void:
+		Net.live_received.emit(seat, Net.AIM_KIND, tick, aim.to_byte_array())
+	send.call(1, 4, ana.aim_state())
+	_equals(view._remote, null, "mira de quem não tem a vez é ignorada")
+	var broken := ana.aim_state()
+	broken[2] = NAN
+	send.call(0, 4, broken)
+	_equals(view._remote, null, "e mira que não é número também")
+
+	# A Ana põe a branca noutro lugar, gira, escolhe efeito e puxa.
+	for tick in range(1, 13):
+		var t := tick / 12.0
+		ana._hand_spot = Vector2(0.45, 0.5 - 0.2 * t)
+		ana._aim = Vector2.RIGHT.rotated(0.3 * t)
+		ana._spin = Vector2(0.4 * t, -0.3 * t)
+		ana._guest_pull = maxf(0.0, t * 2.0 - 1.0)
+		send.call(0, tick * 4, ana.aim_state())
+		await get_tree().create_timer(4.0 / 60.0).timeout
+	await get_tree().create_timer(0.5).timeout
+	_check(view._aim.is_equal_approx(ana._aim), "a mira anda com a dela")
+	_check(view._hand_spot.distance_to(ana._hand_spot) < 0.001, "a branca na mão também")
+	_near(view._pulled(), 1.0, "e o taco recua junto")
+	_check(not view.is_processing(), "com a mira parada, a mesa para de ser redesenhada")
+
+	var place := PoolRules.placement(ana._hand_spot)
+	var shot := PoolRules.shot(0, ana._aim, 0.8, ana._spin)
+	for move: Move in [place, shot]:
+		var checked: Move = far._rules.validate(far._state, move.path)
+		far._rules.apply_move(far._state, checked)
+		Net.move_received.emit({"p": checked.path, "n": far._state.ply - 1, "seat": 0})
+	while scene._state.ply < 2:
+		await get_tree().process_frame
+	# Nada de `print` até a bola andar: ele trava o quadro, e o empurrão é curto.
+	var pulled := view._pulled()
+	var since := Time.get_ticks_msec()
+	while not view._playing and Time.get_ticks_msec() - since < 3000:
+		await get_tree().process_frame
+	var took := Time.get_ticks_msec() - since
+	_check(pulled > 0.5, "a batida parte do taco já puxado, sem puxar de novo")
+	_check(took > 40 and took < 350, "e o empurrão se vê, sem demora (%d ms)" % took)
+	while scene._busy:
+		await get_tree().process_frame
+	_equals(scene._state.meta[PoolRules.POS], far._state.meta[PoolRules.POS], "a mesa termina igual nos dois lados")
+
+	# Na vez daqui, a mira sai enquanto muda, e parada não vai nada.
+	scene._state.meta[PoolRules.TURN] = 1
+	scene._refresh()
+	_check(view.enabled and not view.watching, "na vez da Bia, a mesa aceita o dedo")
+	await get_tree().create_timer(0.3).timeout
+	var copies: int = Net.live_stats["copies"]
+	view._aim = view._aim.rotated(0.1)
+	await get_tree().create_timer(0.3).timeout
+	_equals(Net.live_stats["copies"], copies + 1, "a mira que mudou sai daqui")
+	await get_tree().create_timer(0.3).timeout
+	_equals(Net.live_stats["copies"], copies + 1, "e parada não sai")
+
+	Net.link_lost.emit()
+	_check(not view.enabled and not view.watching, "sem rede, a mesa espera")
+	Net.link_restored.emit()
+	_check(view.enabled, "e volta com ela")
+	Net.opponent_left.emit()
+	_check(not view.enabled and not view.watching, "o outro saiu: a partida para")
+	Net.connected = false
+	Net.local_seat = 0
+	Net.player_names = {}
+	Net.option = option
+	Game.start_hotseat(Game.POOL)
+	scene.free()
+	far.free()
+
+
+## Uma partida inteira de cada formato, pela cena, com as máquinas nos dois
+## lugares e o relógio acelerado: a vez que não passa é uma partida travada, e
+## nenhum teste de lance avulso a pega.
 func _probe_whole_game() -> void:
 	print("partida inteira")
 	for format: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.EIGHT_BALL]:

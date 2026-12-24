@@ -20,6 +20,10 @@ extends TableMatch
 ## `apply_move` já devolve a mesa parada, mas a tela reproduz os retratos que a
 ## própria simulação gravou antes de contar o que aconteceu. Uma bola que entra
 ## sem ser vista entrando é um ponto que aparece do nada no placar.
+##
+## A da máquina e a de outro aparelho começam antes: o taco delas aponta, puxa e
+## empurra na mesa ([method PoolView.strike]). Em rede, a mira de quem joga também
+## vai aos outros enquanto muda ([method TableMatch._send_aim]).
 
 ## Respiro depois de a mesa parar, antes de a vez seguinte começar.
 const AFTER_SHOT := 0.35
@@ -71,6 +75,7 @@ func _ready() -> void:
 
 	Game.begin_match()
 	_take_seats(2)
+	_open_aim()
 
 	_refresh()
 	Net.claim_sync()
@@ -274,18 +279,30 @@ func _on_shot_aimed(
 ## Todo lance daqui passa por aqui, e passa pela **mesma porta** que um lance de
 ## rede: `validate`. Um lance montado pela tela não é mais confiável que um que
 ## chegou pelo fio — ele só foi montado mais perto.
-func _submit(move: Move) -> bool:
+##
+## `unseen` é a tacada que ninguém viu ser dada aqui: a da máquina.
+func _submit(move: Move, unseen := false) -> bool:
 	var checked := _rules.validate(_state, move.path)
 	if checked == null:
 		return false
 	if Game.mode == Game.Mode.ONLINE:
 		Net.send_move({"p": checked.path, "pr": 0}, _state.ply)
-	_play(checked)
+	_play(checked, unseen)
 	return true
 
 
-## Pôr a branca é na hora. A tacada segura a mesa até a animação acabar.
-func _play(move: Move) -> void:
+func _physics_process(_delta: float) -> void:
+	if _view.enabled:
+		_send_aim(_view.aim_state())
+
+
+func _show_aim(at: float, aim: PackedFloat32Array) -> void:
+	_view.show_aim(at, aim)
+
+
+## Pôr a branca é na hora. A tacada segura a mesa até a animação acabar; com
+## `unseen`, o taco de quem a deu aparece antes.
+func _play(move: Move, unseen := false) -> void:
 	var table := _state
 	if PoolRules.kind_of(move) == PoolRules.PLACE:
 		_rules.apply_move(table, move)
@@ -299,10 +316,25 @@ func _play(move: Move) -> void:
 	var before := PoolRules.seat_group(table, seat)
 	var had := [PoolRules.trophies(table, 0).size(), PoolRules.trophies(table, 1).size()]
 
+	var power := PoolRules.power_of(move)
+	# O lance entra na partida já, e não depois do taco: uma queda de rede no meio
+	# da batida mandaria um histórico sem ele. Até o contato, a tela fica com a mesa
+	# de antes.
+	if unseen:
+		_view.state = table.clone()
 	_rules.apply_move(table, move)
-	Sound.play(Sound.Cue.MOVE)
-	_view.play(_rules.trace_spots, _rules.trace_live)
-	await _wait(_view.remaining_animation())
+	if unseen:
+		await _view.strike(
+			PoolRules.ball_of(move), PoolRules.velocity_of(move).normalized(), power,
+			PoolRules.spin_of(move), PoolRules.called_pocket_of(move)
+		)
+		if not is_inside_tree() or _state != table:
+			return
+		_view.state = table
+	Sound.play(Sound.Cue.STROKE, lerpf(0.35, 1.0, power))
+	_view.play(_rules.trace_spots, _rules.trace_live, _rules.trace_events)
+	while is_inside_tree() and _state == table and _view.remaining_animation() > 0.0:
+		await get_tree().process_frame
 	# A mesa pode ter sido trocada no caminho (revanche, histórico da rede): o fim
 	# desta tacada não fala mais da partida que está na tela.
 	if not is_inside_tree() or _state != table:
@@ -315,11 +347,9 @@ func _play(move: Move) -> void:
 		return
 
 	_busy = false
-	var champion := PoolRules.winner_of(table)
-	if champion != -1:
-		_finish(champion)
-		return
 	_refresh()
+	if _champion() != -1:
+		_finish(_champion())
 
 
 ## Os avatares reagem ao que a tacada de `seat` causou; `had` são as bolas que cada
@@ -380,7 +410,7 @@ func _run_bot() -> void:
 		return
 	var choice := _rules.best_move(_state, _rules.generate_moves(_state))
 	_bot_pending = false
-	if choice != null and _submit(choice) and not _busy:
+	if choice != null and _submit(choice, true) and not _busy:
 		# Só pôs a branca: a vez continua dele.
 		_refresh()
 
@@ -405,7 +435,7 @@ func _on_sync_refused() -> void:
 
 
 func _play_remote(move: Move) -> void:
-	await _play(move)
+	await _play(move, true)
 	if PoolRules.kind_of(move) == PoolRules.PLACE:
 		# Um instante para se ver onde ela foi posta.
 		_refresh()
@@ -422,6 +452,7 @@ func _clear_view() -> void:
 func _on_opponent_left() -> void:
 	_abandoned = true
 	_view.enabled = false
+	_view.watching = false
 	_banner.show_message("O outro jogador saiu.", Banner.Kind.ALERT)
 
 
@@ -429,9 +460,14 @@ func _on_opponent_left() -> void:
 
 
 func _refresh() -> void:
+	# Com a tacada na tela, a partida já é a de depois dela: a mesa, o taco e as
+	# bolas caídas esperam, e o fim da tacada chama de novo.
+	if _busy:
+		return
 	_view.state = _state
 	_view.cue_look = seat_look(PoolRules.turn_of(_state))
 	_view.enabled = _can_act()
+	_view.watching = not _view.enabled and _champion() == -1 and not _link_down and not _abandoned
 	_view.hint = _hint_text()
 	var turn := PoolRules.turn_of(_state)
 	for seat in _seats.size():

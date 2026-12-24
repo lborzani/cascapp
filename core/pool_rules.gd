@@ -615,6 +615,11 @@ static func velocity_of(move: Move) -> Vector2:
 	return Vector2(float(move.path[2]), float(move.path[3])) / SPEED_SCALE
 
 
+## A força da tacada, de 0 a 1: o caminho de volta de [method shot].
+static func power_of(move: Move) -> float:
+	return clampf(inverse_lerp(MIN_SPEED, MAX_SPEED, velocity_of(move).length()), 0.0, 1.0)
+
+
 static func spot_of(move: Move) -> Vector2:
 	return Vector2(float(move.path[2]), float(move.path[3])) / SPEED_SCALE
 

@@ -36,6 +36,14 @@ var _bot_seats := PackedInt32Array()
 ## Uma vez de bot já foi agendada. Sem isto, cada `_refresh` durante a vez dele
 ## marcaria outra jogada, e o bot jogaria várias vezes de uma vez.
 var _bot_pending := false
+## De quantos em quantos passos de física a mira sai para os outros: 15 vezes por
+## segundo.
+const AIM_EVERY := 4
+## A mira mandada por último neste lance, e os passos de física desde o começo
+## dele (o carimbo da mira; ver [method _send_aim]).
+var _aim_sent := PackedFloat32Array()
+var _aim_ply := -1
+var _aim_tick := 0
 ## Lances que chegaram da rede e ainda não foram aplicados. Ver
 ## [method _on_remote_move].
 var _incoming: Array[Dictionary] = []
@@ -259,6 +267,51 @@ func _drain_incoming() -> void:
 			continue
 		await _play_remote(move)
 	_draining = false
+
+
+# --- a mira ao vivo -----------------------------------------------------------
+#
+# Boliche e sinuca: quem joga mira por segundos, e os outros veem essa mira
+# enquanto ela muda. Não é lance: perdida, não faz falta.
+
+
+## Liga a mira ao vivo. Quem a usa chama no `_ready`, depois de
+## [method _take_seats], responde [method _show_aim], e chama [method _send_aim] a
+## cada passo de física em que a mesa aceita mira.
+func _open_aim() -> void:
+	if Game.mode != Game.Mode.ONLINE:
+		return
+	Net.live_received.connect(_on_live)
+	Net.open_live()
+
+
+## Manda a mira daqui, se ela mudou.
+func _send_aim(aim: PackedFloat32Array) -> void:
+	if Game.mode != Game.Mode.ONLINE or _busy:
+		return
+	if _aim_ply != _state.ply:
+		_aim_ply = _state.ply
+		_aim_tick = 0
+		_aim_sent = PackedFloat32Array()
+	_aim_tick += 1
+	if _aim_tick % AIM_EVERY != 0 or _aim_tick > 0xFFFF or aim == _aim_sent:
+		return
+	_aim_sent = aim
+	Net.send_live(Net.AIM_KIND, (_state.ply << 16) | _aim_tick, aim.to_byte_array())
+
+
+## A mira de quem tem a vez em outro aparelho, no lance de agora.
+func _on_live(seat: int, kind: int, stamp: int, body: PackedByteArray) -> void:
+	if kind != Net.AIM_KIND or _abandoned or _busy or stamp >> 16 != _state.ply:
+		return
+	if seat != _sender_for(_actor()):
+		return
+	_show_aim(float(stamp & 0xFFFF) / Engine.physics_ticks_per_second, body.to_float32_array())
+
+
+## Mostra a mira de fora; `at` é o segundo dela no relógio de quem mandou.
+func _show_aim(_at: float, _aim: PackedFloat32Array) -> void:
+	pass
 
 
 # --- a volta da rede ----------------------------------------------------------
