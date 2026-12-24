@@ -4,7 +4,8 @@ extends Control
 ## A loja: o saldo, os itens à venda e os já comprados para usar.
 ##
 ## Mora na aba Loja (`scenes/shop.tscn`), que dá o fundo e a área segura; sai-se
-## pelas abas, e por isso não há "Fechar".
+## pelas abas, e por isso não há "Fechar". Na sala de espera ela abre por cima da tela
+## ([method open_over]), com fundo e "Fechar" próprios e só com o que aparece no jogo.
 ## Tudo passa pela conta (`Account.buy`, `Account.equip`): o preço e o saldo são
 ## do servidor, e sem conta a loja só mostra. Tocar num item abre a folha dele,
 ## com a amostra grande e o que dá para fazer: comprar (já entra em uso), usar ou
@@ -23,6 +24,17 @@ const TABS := [
 	[Cosmetics.AVATAR_SLOTS, "Avatar"],
 	[[Cosmetics.KART], "Kart"],
 ]
+## Os encaixes que aparecem em cada jogo, além do perfil e do avatar, que valem em todos.
+const GAME_SLOTS := {
+	&"chess": [Cosmetics.BOARD, Cosmetics.PIECES, Cosmetics.FINISH],
+	&"checkers": [Cosmetics.BOARD, Cosmetics.FINISH],
+	&"monopoly": [Cosmetics.TOKEN],
+	&"uno": [Cosmetics.DECK],
+	&"truco": [Cosmetics.DECK],
+	&"pool": [Cosmetics.CUE],
+	&"bowling": [Cosmetics.BALL],
+	&"kart": [Cosmetics.KART],
+}
 ## As categorias de uma aba de mais de um encaixe: `[rótulo do chip, o que muda]`.
 ## Uma por vez na tela: com todas empilhadas e só um título entre elas, Formato e
 ## Acabamento pareciam a mesma lista.
@@ -46,6 +58,10 @@ const HEAD_SLOTS := [Cosmetics.HAIR, Cosmetics.HAT, Cosmetics.FACE]
 ## Os encaixes do perfil: a aba deles abre com o meu cartão como os amigos o veem.
 const PROFILE_SLOTS := [Cosmetics.FRAME, Cosmetics.BANNER, Cosmetics.TITLE, Cosmetics.NAME_COLOR]
 
+## O jogo da sala por cima de que a loja abriu; vazio na aba Loja.
+var over_game := &""
+## As abas à mostra: [constant TABS] ou, por cima de uma sala, as do jogo dela.
+var _shown: Array = TABS
 var _balance: Label = null
 var _note: Label = null
 var _rows: VBoxContainer = null
@@ -66,11 +82,44 @@ var _busy := false
 var _picker: Control = null
 ## A folha do item tocado; `null` fechada.
 var _item: BottomSheet = null
+## As cores do avatar, por cima da loja; `null` fechadas.
+var _colors: AvatarPanel = null
+
+
+## Abre a loja por cima de `host`, com o que aparece no jogo `game`.
+static func open_over(host: Node, game: StringName) -> ShopPanel:
+	var shop := ShopPanel.new()
+	shop.over_game = game
+	shop._shown = tabs_for(game)
+	shop.add_to_group(&"back_layer")
+	host.add_child(shop)
+	return shop
+
+
+## As abas do que aparece em `game`, as do próprio jogo na frente.
+static func tabs_for(game: StringName) -> Array:
+	var own := []
+	var common := []
+	for tab: Array in TABS:
+		var slots: Array = tab[0].filter(func(slot: String) -> bool: return slot in GAME_SLOTS.get(game, []))
+		if not slots.is_empty():
+			own.append([slots, tab[1]])
+		elif tab[0] == PROFILE_SLOTS or tab[0] == Cosmetics.AVATAR_SLOTS:
+			common.append(tab)
+	return own + common
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	var safe := MarginContainer.new()
+	var safe: MarginContainer = null
+	if over_game.is_empty():
+		safe = MarginContainer.new()
+	else:
+		var background := ColorRect.new()
+		background.color = AppTheme.BACKGROUND
+		background.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+		add_child(background)
+		safe = SafeAreaMargin.new()
 	for side in ["left", "top", "right", "bottom"]:
 		safe.add_theme_constant_override("margin_" + side, 16)
 	safe.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -88,6 +137,14 @@ func _ready() -> void:
 	title.size_flags_horizontal = SIZE_EXPAND_FILL
 	header.add_child(title)
 	header.add_child(_coin_pill())
+	if not over_game.is_empty():
+		title.text = "Trocar visual"
+		var close_button := IconButton.new()
+		close_button.name = "Close"
+		close_button.kind = IconButton.Kind.CLOSE
+		close_button.size_flags_vertical = SIZE_SHRINK_CENTER
+		close_button.pressed.connect(queue_free)
+		header.add_child(close_button)
 	column.add_child(header)
 
 	_note = Label.new()
@@ -98,7 +155,7 @@ func _ready() -> void:
 	_tabs = SegmentedControl.new()
 	_tabs.tight = true
 	var labels := PackedStringArray()
-	for tab: Array in TABS:
+	for tab: Array in _shown:
 		labels.append(tab[1])
 	_tabs.setup(labels)
 	# Oito abas num celular em pé: com larguras iguais, "Tabuleiro" cortava e
@@ -146,17 +203,29 @@ func _ready() -> void:
 		Account.fetch_prices()
 
 
-## A folha do item ou a lista de amigos está aberta por cima da loja.
+## A folha do item, a lista de amigos ou as cores do avatar estão abertas por cima da loja.
 func picking() -> bool:
-	return is_instance_valid(_picker) or (is_instance_valid(_item) and _item.is_open())
+	return is_instance_valid(_picker) or is_instance_valid(_colors) or (is_instance_valid(_item) and _item.is_open())
 
 
 ## O que o voltar do sistema chama com algo por cima: fecha só isso.
 func close() -> void:
+	if is_instance_valid(_colors):
+		_colors.close()
+		return
 	if is_instance_valid(_item) and _item.is_open():
 		_item.close()
 		return
 	_close_picker()
+
+
+## O voltar do sistema (`nav.gd`) com a loja por cima de uma sala: fecha o que está na
+## frente e, sem nada, a própria loja.
+func dismiss() -> void:
+	if picking():
+		close()
+	else:
+		queue_free()
 
 
 ## A folha de um item: a amostra grande, o nome, a categoria e o que dá para
@@ -241,7 +310,7 @@ func _open_item(slot: String, id: String) -> void:
 
 ## Abre a aba `index` na primeira categoria dela.
 func _open_tab(index: int) -> void:
-	_slots = TABS[index][0]
+	_slots = _shown[index][0]
 	_slot = _slots[0]
 	_confirming = ""
 	var labels := PackedStringArray()
@@ -300,6 +369,15 @@ func _fill() -> void:
 		_rows.add_child(_avatar_header())
 	if _slot == Cosmetics.KART:
 		_rows.add_child(_kart_stage(Account.look))
+		if not over_game.is_empty():
+			var garage := Button.new()
+			garage.name = "Garage"
+			garage.text = "Montar o kart"
+			garage.theme_type_variation = &"GhostButton"
+			garage.custom_minimum_size.y = 48
+			garage.focus_mode = FOCUS_NONE
+			garage.pressed.connect(func() -> void: KartGarage.open(self).closed.connect(_fill))
+			_rows.add_child(garage)
 	# Três por linha: com o estado num selo, o card não precisa mais de botão.
 	var grid := GridContainer.new()
 	grid.columns = 3
@@ -359,7 +437,8 @@ func _avatar_header() -> Control:
 	colors.focus_mode = FOCUS_NONE
 	colors.pressed.connect(func() -> void:
 		Sound.play(Sound.Cue.TAP)
-		add_child(AvatarPanel.new())
+		_colors = AvatarPanel.new()
+		add_child(_colors)
 	)
 	column.add_child(colors)
 	box.add_child(column)

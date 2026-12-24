@@ -871,12 +871,57 @@ func _probe_host() -> void:
 	_check(waiting._hint.text.begins_with("Mesa cheia"), "o convidado lê que a mesa encheu")
 	waiting.show_room(Game.CHESS, code, PackedInt32Array([1]), 2, 1)
 	_check(waiting._hint.text.contains("saiu"), "e fica sabendo quando quem abriu saiu")
+	await _probe_dress(screen, waiting)
 	waiting.free()
-
 
 	screen.queue_free()
 	await get_tree().process_frame
 	Game.reset_to_menu()
+
+
+## "Trocar visual" na linha de quem está na sala, dos dois lados: a loja abre por cima com
+## o que aparece naquele jogo, e o voltar fecha a loja sem largar a sala.
+func _probe_dress(screen: Node, waiting: WaitingPanel) -> void:
+	for game: Dictionary in Game.GAMES:
+		var tabs := ShopPanel.tabs_for(game["id"])
+		_check(tabs.any(func(tab: Array) -> bool: return tab[1] == "Perfil") and tabs.any(func(tab: Array) -> bool: return tab[1] == "Avatar"),
+			"%s: perfil e avatar" % game["title"])
+	_equals(ShopPanel.tabs_for(Game.CHESS).map(func(tab: Array) -> String: return tab[1]), ["Tabuleiro", "Peças", "Perfil", "Avatar"], "xadrez: tabuleiro e peças na frente")
+	_check(not Cosmetics.TOKEN in ShopPanel.tabs_for(Game.CHESS)[1][0], "sem a peça do Metrópole")
+
+	Game.game_id = Game.KART
+	screen._refresh_seats()
+	var dress: Button = screen.get_node("%Seats").find_child("Dress", true, false)
+	_check(dress != null, "quem abriu tem o botão Trocar visual")
+	_equals(screen.get_node("%Seats").find_children("Dress", "Button", true, false).size(), 1, "só na própria linha")
+	dress.pressed.emit()
+	await get_tree().process_frame
+	var shop: ShopPanel = get_tree().get_first_node_in_group(&"back_layer")
+	_check(shop != null and shop._slot == Cosmetics.KART, "que abre a loja no kart")
+	(shop._rows.find_child("Garage", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	_equals(get_tree().get_nodes_in_group(&"back_layer").size(), 2, "e dela, a garagem")
+	Nav.go_back()
+	await get_tree().process_frame
+	_check(is_instance_valid(shop) and get_tree().get_nodes_in_group(&"back_layer") == [shop], "voltar fecha a garagem primeiro")
+	shop._open_item(Cosmetics.KART, "")
+	await get_tree().process_frame
+	Nav.go_back()
+	await get_tree().process_frame
+	_check(is_instance_valid(shop) and not shop.picking(), "depois a folha do item")
+	Nav.go_back()
+	await _frames(2)
+	_check(get_tree().get_nodes_in_group(&"back_layer").is_empty(), "e só então a loja")
+	_check(not Net._expected_code.is_empty() and screen.is_inside_tree(), "com a sala ainda aberta")
+	Game.game_id = Game.CHESS
+
+	waiting.show_room(Game.UNO, "ABC234", PackedInt32Array([0, 1]), 4, 1)
+	(waiting._seats.find_child("Dress", true, false) as Button).pressed.emit()
+	await get_tree().process_frame
+	_equals(waiting._shop._shown[0][1], "Cartas", "quem entrou abre a loja do jogo da sala")
+	waiting.hide_room()
+	await _frames(2)
+	_check(get_tree().get_nodes_in_group(&"back_layer").is_empty(), "e ela fecha se a espera acabar")
 
 
 ## Põe `seats` na sala, como se o relay tivesse avisado.

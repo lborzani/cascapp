@@ -12,6 +12,9 @@ extends VBoxContainer
 ## `present`, `refresh`): quem monta a espera troca uma pela outra sem mudar o que
 ## pergunta ao relay.
 
+## Quem está na sala tocou em "Trocar visual". O botão só aparece com alguém ouvindo.
+signal dress_requested
+
 ## A cor de cada lugar. É só para distinguir as linhas entre si: dentro da
 ## partida cada jogo pinta o assento do jeito dele.
 const SEAT_COLORS: Array[Color] = [
@@ -167,6 +170,16 @@ func _taken_row(seat: int) -> Control:
 	detail.add_theme_color_override("font_color", AppTheme.ACCENT if seat == local_seat else AppTheme.TEXT_DIM)
 	words.add_child(detail)
 	line.add_child(words)
+	if seat == local_seat and not dress_requested.get_connections().is_empty():
+		var dress := Button.new()
+		dress.name = "Dress"
+		dress.text = "Trocar visual"
+		dress.theme_type_variation = &"GhostButton"
+		dress.focus_mode = Control.FOCUS_NONE
+		dress.custom_minimum_size.y = 44
+		dress.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		dress.pressed.connect(dress_requested.emit)
+		line.add_child(dress)
 	return card
 
 

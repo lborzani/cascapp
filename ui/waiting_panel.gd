@@ -28,6 +28,8 @@ var _code: Label = null
 var _seats: SeatList = null
 var _hint: Label = null
 var _start: Button = null
+## A loja aberta por cima da espera.
+var _shop: ShopPanel = null
 
 
 ## As âncoras são escritas por quem monta, antes do `add_child` — mesma armadilha
@@ -74,7 +76,15 @@ func _ready() -> void:
 	# Um lugar por linha, no lugar do número: "2 de 4" responde "falta muito?" e
 	# não responde "quem já está aqui?".
 	_seats = SeatList.new()
-	body.add_child(_seats)
+	_seats.dress_requested.connect(func() -> void: _shop = ShopPanel.open_over(self, _seats.game_id))
+	_seats.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	# Numa tela baixa, a mesa de seis rola em vez de empurrar o "Desistir" para fora.
+	var scroll := ScrollContainer.new()
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.add_child(_seats)
+	body.add_child(scroll)
+	# O visual e o nome de quem está na sala chegam depois da cadeira.
+	Net.names_changed.connect(_on_names_changed)
 
 	var footer := MarginContainer.new()
 	for side in ["left", "right", "bottom"]:
@@ -143,5 +153,14 @@ func show_room(
 	visible = true
 
 
+func _on_names_changed() -> void:
+	if visible:
+		_seats.refresh()
+
+
 func hide_room() -> void:
 	visible = false
+	# Escondida com a sala, a loja ainda ficaria com o gesto de voltar.
+	if is_instance_valid(_shop):
+		_shop.queue_free()
+	_shop = null

@@ -665,6 +665,9 @@ func _handle_message(message: Dictionary, from_seat: int) -> void:
 			_remember_name(from_seat, message.get("name"))
 			_remember_look(from_seat, message.get("look"))
 			_on_ready(int(message.get("seat", 1)))
+		"look":
+			_remember_look(from_seat, message.get("look"))
+			names_changed.emit()
 		"resume":
 			# A lista inteira vem de volta: quem reabriu o app perdeu os nomes que
 			# aprendeu, e o `resume` é o único aperto de mão que ele vê.
@@ -1046,6 +1049,24 @@ func name_of(seat: int) -> String:
 	return str(player_names.get(seat, ""))
 
 
+## Este aparelho passou a usar o visual `look`. Numa sala, os outros ficam sabendo na
+## hora; fora dela, o próximo aperto de mão o leva.
+func wear(look: Dictionary) -> void:
+	if look == player_look:
+		return
+	player_look = look
+	# Sem cadeira ainda (o próprio visual entra em `looks` com ela), não há a quem contar.
+	if is_spectator or not looks.has(local_seat):
+		return
+	_remember_look(local_seat, look)
+	_send_look()
+	names_changed.emit()
+
+
+func _send_look() -> void:
+	_send_direct({"t": "look", "look": player_look})
+
+
 ## O visual deste assento, ou vazio (o padrão) se ninguém disse.
 func look_of(seat: int) -> Dictionary:
 	return looks.get(seat, {})
@@ -1066,7 +1087,9 @@ func _remember_look(seat: int, raw: Variant) -> void:
 
 func _remember_looks(raw: Variant) -> void:
 	for entry in _list(raw):
-		if entry is Array and (entry as Array).size() == 2:
+		# O próprio visual quem sabe é este aparelho: a lista pode ter saído antes de a
+		# última troca chegar a quem a mandou.
+		if entry is Array and (entry as Array).size() == 2 and int(entry[0]) != local_seat:
 			_remember_look(int(entry[0]), entry[1])
 
 
@@ -1463,6 +1486,8 @@ func _on_relay_seated(seat: int, capacity: int) -> void:
 	# `welcome` sem se apresentar.
 	_remember_name(seat, player_name)
 	_remember_look(seat, player_look)
+	if not _session_started:
+		_send_look()
 	# Só antes de a partida começar. Depois a cor é a da partida (moeda, revanche),
 	# que este aparelho já tem; refazer pelo assento a apagava a cada reconexão.
 	# Para quem entra é um palpite: o `welcome` ou o `resume` trazem a certa.
@@ -1476,6 +1501,10 @@ func _on_relay_seated(seat: int, capacity: int) -> void:
 func _on_relay_peer_present(seat: int) -> void:
 	# Voltou dentro da carência: a contagem de ausência em curso perde a validade.
 	_absence_token += 1
+	# O relay conta a quem chega o visual de quando cada conta entrou na sala, e ele
+	# pode ter mudado desde então.
+	if not _session_started:
+		_send_look()
 	# Depois de a partida começar, quem chega é recebido em
 	# [method _on_relay_peer_arrived] — e por quem ficou, não por quem abriu.
 	if not is_host or _session_started:
@@ -1580,7 +1609,14 @@ func _greeter(arriving: int) -> int:
 ## preservar, e um bot jogando no lugar de quem caiu decidiria o resultado de um
 ## contra um.
 func _on_relay_peer_gone(seat: int) -> void:
-	if _opponent_gone or not _session_started or bot_seats.has(seat):
+	if not _session_started:
+		# Na espera a cadeira fica livre: quem sentar nela não herda o nome nem o visual.
+		player_names.erase(seat)
+		looks.erase(seat)
+		verified_seats.erase(seat)
+		names_changed.emit()
+		return
+	if _opponent_gone or bot_seats.has(seat):
 		return
 	if seats > 2:
 		_drop_seat(seat)

@@ -66,6 +66,7 @@ func _ready() -> void:
 	%Seats.capacity = Game.players_of()
 	%Seats.game_id = Game.game_id
 	%Seats.local_seat = 0
+	%Seats.dress_requested.connect(func() -> void: ShopPanel.open_over(self, Game.game_id))
 	_setup_host()
 	_refresh_seats()
 

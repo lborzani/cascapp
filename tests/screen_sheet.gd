@@ -29,7 +29,10 @@ const SHOTS := [
 	["res://scenes/match.tscn", "03_damas"],
 	["res://scenes/pairing.tscn", "04_criar"],
 	["res://scenes/pairing.tscn", "04b_sala_visual"],
+	["res://scenes/pairing.tscn", "04c_sala_trocar_visual"],
+	["res://scenes/pairing.tscn", "04d_sala_trocar_kart"],
 	["res://scenes/join.tscn", "05_entrar"],
+	["res://scenes/join.tscn", "05b_espera"],
 	["res://scenes/match.tscn", "06_capturas"],
 	["res://scenes/match.tscn", "07_material"],
 	["res://scenes/game_page.tscn", "08_pagina_ritmo"],
@@ -485,6 +488,14 @@ func _next() -> void:
 			Game.pool_format = PoolRules.Format.EIGHT_BALL
 		"03_damas":
 			Game.start_hotseat(Game.CHECKERS)
+		"04c_sala_trocar_visual", "04d_sala_trocar_kart":
+			Game.mode = Game.Mode.ONLINE
+			Game.role = Game.Role.HOST
+			Game.game_id = Game.CHESS if shot == "04c_sala_trocar_visual" else Game.KART
+			Account.look = {"board": "board_wood", "kart": "kart_tubarao"}
+			Account.owned = ["board_wood", "kart_tubarao"]
+			Account.prices = {"board_wood": 300, "board_neon": 500, "board_ocean": 300, "kart_tubarao": 900, "kart_formula": 900}
+			Account.coins = 420
 		"04b_sala_visual":
 			# Sala de boliche com três contas, cada uma com o seu visual da loja.
 			Game.mode = Game.Mode.ONLINE
@@ -701,6 +712,10 @@ func _next() -> void:
 		get_tree().create_timer(0.1).timeout.connect(func() -> void: scroll.scroll_vertical = int(scroll.get_v_scroll_bar().max_value))
 	elif shot == "18l_presentes":
 		_scene._open_gifts()
+	elif shot in ["04c_sala_trocar_visual", "04d_sala_trocar_kart"]:
+		ShopPanel.open_over(_scene, Game.game_id)
+	elif shot == "05b_espera":
+		_scene._on_waiting(Game.KART, "DK4P2Q", PackedInt32Array([0, 1]), 6, 1)
 	elif shot == "18t_avatar":
 		_scene._open_avatar()
 	elif shot == "18m_presentes_aberto":

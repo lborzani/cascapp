@@ -793,8 +793,7 @@ func _wear(next: Dictionary) -> void:
 		next[Cosmetics.KART_PARTS] = look.get(Cosmetics.KART_PARTS, "")
 	look = next
 	Prefs.set_look(look)
-	# O próximo aperto de mão já leva o visual novo (ver `Net.player_look`).
-	Net.player_look = look
+	Net.wear(look)
 
 
 ## Troca as peças do kart ([KartTune]). São grátis, então valem na hora, com ou sem
