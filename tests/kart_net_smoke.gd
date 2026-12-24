@@ -33,7 +33,7 @@ func _init() -> void:
 	var state := preload("res://autoload/game_state.gd")
 	limit = 150.0 if "campeonato" in OS.get_cmdline_user_args() else 90.0
 	option = state.kart_option(state.KART_CUP if "campeonato" in OS.get_cmdline_user_args() else 3, 2, 12345)
-	looks = [{"kart": "kart_wood"}, {}, {"top": "x"}]
+	looks = [{"kart": "kart_wood", "kart_parts": "120"}, {}, {"top": "x", "kart_parts": "212"}]
 
 
 func _probe(url: String) -> void:
@@ -67,6 +67,8 @@ func _probe_race() -> void:
 	_check(range(SEATS).all(func(i: int) -> bool: return _games[i].player == i), "cada um no kart da sua cadeira")
 	var starts := _games.map(func(r: Node3D) -> int: return r._start_at)
 	_check(starts.max() - starts.min() < 150, "largada com %d ms de diferença" % (starts.max() - starts.min()))
+
+	_check_parts()
 
 	print("na pista")
 	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._count <= 0.0))
@@ -133,6 +135,8 @@ func _probe_return(url: String) -> void:
 	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._start_at != KartMatch.WAITING and r._count <= 0.0))
 	await _wait(3.0)
 
+	_check_parts()
+
 	print("o convidado cai")
 	_watch()
 	var before: float = _games[0].race.racers[2].distance
@@ -143,6 +147,7 @@ func _probe_return(url: String) -> void:
 	_check(_apart(2, [0, 1]) < 3.0, "e os dois que ficaram veem o mesmo (%.2f m)" % _apart(2, [0, 1]))
 	_check(_steps[2] < 3.0, "sem pulo na troca: %.2f m no maior passo" % _steps[2])
 	_check(_games[1]._banner._message.begins_with("Caio saiu"), "com o aviso: %s" % _games[1]._banner._message)
+	_check([0, 1].all(func(i: int) -> bool: return _tune(i, 2) == _tune_of("212")), "e com as peças dele")
 
 	print("e volta")
 	await _come_back(2, url)
@@ -152,6 +157,7 @@ func _probe_return(url: String) -> void:
 	_check(_games.all(func(r: Node3D) -> bool: return r._holders[2] == 2), "dirigindo o próprio kart, para todos")
 	_check(_games[2].race.racers[2].distance > before + 15.0, "do lugar aonde o bot o levou (%d m)" % _games[2].race.racers[2].distance)
 	_check(_steps[2] < 3.0, "sem voltar para a grade: %.2f m no maior passo" % _steps[2])
+	_check_parts()
 	_check(_apart(2, [0, 1, 2]) < 3.0, "e no mesmo lugar em todas as telas (%.2f m)" % _apart(2, [0, 1, 2]))
 
 	print("quem abriu a sala, que dirige os bots, cai")
@@ -302,6 +308,7 @@ func _probe_cup(url: String) -> void:
 	_check(_games[0].track == _games[1].track and _games[0].track == Game.KART_TRACKS[cup.tracks[1]]["track"], "a sala muda de pista: %s" % _games[1].track)
 	_check(_games[0]._grid_order() == _games[1]._grid_order() and _games[0]._grid_order()[5] == 1, "e quem lidera larga em último: %s" % [_games[1]._grid_order()])
 	_check(absi(_games[0]._start_at - _games[1]._start_at) < 150, "todos juntos (%d ms)" % absi(_games[0]._start_at - _games[1]._start_at))
+	_check([0, 1].all(func(i: int) -> bool: return _tune(i, 2) == _tune_of("212")), "e o bot na cadeira de quem caiu larga com as peças dele")
 	await _wait(1.0)
 	await _come_back(2, url)
 	await _wait(1.5)
@@ -367,6 +374,26 @@ func _probe_cup(url: String) -> void:
 			PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([200, 1]), PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([0])]:
 		_games[1]._take_go(bad)
 	_check(_games[1]._number == 5 and _games[1]._start_at == start, "não muda a corrida")
+
+
+## A conta das peças do kart `i` no aparelho `device`, e a de uma montagem escrita.
+func _tune(device: int, i: int) -> Array:
+	return _numbers(_games[device].karts[i].physics.tune)
+
+
+func _tune_of(text: String) -> Array:
+	return _numbers(KartTune.of(KartTune.picks(text)))
+
+
+func _numbers(tune: KartTune) -> Array:
+	return KartTune.NAMES.keys().map(func(key: String) -> float: return tune.get(key))
+
+
+## Cada pessoa corre com as peças dela, os bots com as sorteadas, e todos os aparelhos sabem.
+func _check_parts() -> void:
+	_check(range(SEATS).all(func(d: int) -> bool: return _tune(d, 0) == _tune_of("120") and _tune(d, 1) == _tune_of("") and _tune(d, 2) == _tune_of("212")), "cada pessoa com as suas peças, em todas as telas")
+	var bots: Array = [3, 4, 5].map(func(i: int) -> Array: return _tune(0, i))
+	_check(range(SEATS).all(func(d: int) -> bool: return [3, 4, 5].map(func(i: int) -> Array: return _tune(d, i)) == bots), "e os bots com as mesmas")
 
 
 ## Todos na corrida `number`, depois da contagem.

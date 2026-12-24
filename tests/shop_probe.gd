@@ -227,14 +227,46 @@ func _avatar_shop() -> void:
 		full[slot] = "hat_crown" if slot == Cosmetics.HAT else str(Cosmetics.AVATAR_DEFAULTS.get(slot, "face_livre"))
 	for slot: String in [Cosmetics.SKIN, Cosmetics.HAIR_COLOR, Cosmetics.TOP_COLOR, Cosmetics.BOTTOM_COLOR]:
 		full[slot] = slot + "_1"
-	_equals(full.size(), 21, "o visual inteiro tem 21 encaixes")
+	full[Cosmetics.KART] = "kart_formula"
+	full[Cosmetics.KART_PARTS] = "212"
+	_equals(full.size(), 23, "o visual inteiro tem 23 encaixes")
 	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"look": full}))["code"], 200, "e o servidor aceita")
 	full["extra_a"] = "x"
 	full["extra_b"] = "x"
-	full["extra_c"] = "x"
-	full["extra_d"] = "x"
 	_equals((await Account._call(HTTPClient.METHOD_PATCH, USERS + Account.user_id, {"look": full}))["code"], 400, "com 25 encaixes, recusa")
 	_check(await Account.equip(Cosmetics.HAT, ""), "o chapéu volta ao nenhum")
+
+	print("peças do kart")
+	Account.set_kart_parts("120")
+	_equals(Net.player_look.get(Cosmetics.KART_PARTS), "120", "a peça vale na hora")
+	_equals(Prefs.look().get(Cosmetics.KART_PARTS), "120", "e fica no aparelho")
+	_check(Prefs.kart_parts_pending(), "à espera de subir")
+	Account._take_wallet({"updated": "9999", "coins": Account.coins, "owned": Account.owned, "look": {"kart": "kart_formula", "kart_parts": "212"}})
+	_equals(Account.look, {"kart": "kart_formula", "kart_parts": "120"}, "a resposta da conta não a desfaz")
+	Account._wallet_at = ""
+	var token := Account.token
+	Account.token = ""
+	await Account.push_kart_parts()
+	_check(Prefs.kart_parts_pending(), "sem conta, continua à espera")
+	Account.token = token
+	await Account.push_kart_parts()
+	_check(not Prefs.kart_parts_pending(), "com a conta, sobe")
+	var kept: Variant = (await Account._call(HTTPClient.METHOD_GET, USERS + Account.user_id, {}))["data"]
+	_equals(kept["look"].get("kart_parts") if kept is Dictionary else null, "120", "e o servidor a guarda")
+	Account._take_wallet({"updated": "9999", "coins": Account.coins, "owned": Account.owned, "look": {"kart_parts": "011"}})
+	_equals(Account.look, {"kart_parts": "011"}, "depois disso vale a da conta")
+	Account._wallet_at = ""
+	var garage := KartGarage.open(self)
+	_equals(garage._picks, [0, 1, 1] as Array[int], "a garagem abre com as peças em uso")
+	garage._pick(2, KartGarage.WING)
+	_equals([Account.look.get("kart_parts"), garage._bars[KartGarage.WING]["boost"][1].text, garage._bars[KartGarage.WING]["crash"][1].text], ["012", "−28%", "+18%"], "o toque troca a peça e as barras")
+	garage.dismiss()
+	for i in 300:
+		if not Prefs.kart_parts_pending():
+			break
+		await get_tree().process_frame
+	kept = (await Account._call(HTTPClient.METHOD_GET, USERS + Account.user_id, {}))["data"]
+	_equals(kept["look"].get("kart_parts") if kept is Dictionary else null, "012", "e fechar guarda na conta")
 
 
 func _prices() -> Dictionary:

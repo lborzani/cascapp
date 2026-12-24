@@ -6,6 +6,9 @@
 Saídas:
 - assets/kart/skins/<id>.glb e .json   cada kart, no formato do `kart.glb`;
 - assets/kart/skins/<id>.png           o ícone na loja (e o do padrão, `kart_default`);
+- assets/kart/tires.glb                os pneus das peças (`grip` e `slick`), que a Godot
+  estica até as rodas de cada kart;
+- art/kart/renders/karts_pecas.png     a folha dos pneus e aerofólios nos 8 karts;
 - art/kart/renders/karts_loja.png      a folha de aprovação: o kart padrão, os 6 da
   coleção e o Pioneiro, cada um de 3/4 e na câmera do jogo.
 
@@ -117,7 +120,7 @@ def formula():
     for s in SIDES:
         av.slab(bm, [[(s * 0.33 + d, -0.3, 0.274), (s * 0.31 + d, 0.2, 0.224)] for d in (-0.025, 0.025)],
                 (0, 0, 0.02), ACCENT, 0)
-        av.slab(bm, [[(s * 0.3 + d, -0.858, 0.604), (s * 0.3 + d, -1.042, 0.584)] for d in (-0.05, 0.05)],
+        av.slab(k["stock"], [[(s * 0.3 + d, -0.858, 0.604), (s * 0.3 + d, -1.042, 0.584)] for d in (-0.05, 0.05)],
                 (0, 0, 0.038), ACCENT, 0)
     return bm, k
 
@@ -130,6 +133,7 @@ def rolima():
 
 def banheira():
     bm, k = chassis(paint="7fd3f0", accent="fbfaf6", metal="e0b24a", seat="fbfaf6", light="ffcf33", wood="f28a2e")
+    k["wings"] = {"stay": (0.2, -0.7, 0.28), "low": (-0.95, 0.62), "high": (-1.0, 1.0)}
     rim = lambda y: 0.14 * max(0.0, (-y - 0.25) / 0.5) ** 1.5  # noqa: E731  as costas altas
     shell(bm, [(0.1, 0.02, 0.66, 0.29), (0.26, 0.02, 0.73, 0.35), (0.44, 0.02, 0.78, 0.365)], PAINT, rim=rim)
     # A borda branca, que acompanha a subida atrás.
@@ -160,6 +164,7 @@ def banheira():
 def calhambeque():
     bm, k = chassis(paint="8c2f39", accent="f3e6c8", metal="d9a441", seat="6b4226", dark="2b2430", light="ffe9a8")
     k["axles"] = ((-0.45, 0.25, 0.1), (0.52, 0.23, 0.09))
+    k["wings"] = {"stay": (0.26, -0.66, 0.3), "low": (-0.95, 0.62), "high": (-0.96, 0.98)}
     # A carroceria: paredes baixas dos lados e o traseiro arredondado.
     for s in SIDES:
         block(bm, (s * 0.31 - 0.025, -0.5, 0.13), (s * 0.31 + 0.025, 0.4, 0.4), PAINT)
@@ -196,6 +201,7 @@ def calhambeque():
 
 def tubarao():
     bm, k = chassis(paint="5b7c99", accent="f4f6f7", seat="2f3f52", light="f4f6f7", dark="22303f", wood="d6455a")
+    k["wings"] = {"stay": (0.12, -0.62, 0.32), "low": (-0.86, 0.6), "high": (-0.88, 0.98)}
     # O dorso azulado e a barriga branca, abertos em cima para o piloto.
     shell(bm, [(0.12, 0.0, 0.52, 0.27), (0.23, 0.02, 0.62, 0.35)], ACCENT)
     shell(bm, [(0.23, 0.02, 0.62, 0.35), (0.38, 0.0, 0.6, 0.33)], PAINT)
@@ -229,6 +235,7 @@ def batebate():
     bm, k = chassis(paint="7a3fd0", accent="ffd23f", seat="ffd23f", light="fff3b0", wood="ff4f86", metal="d5d9e2")
     k["axles"] = ((-0.45, 0.15, 0.12), (0.5, 0.15, 0.12))
     k["track"] = 0.34
+    k["wings"] = {"stay": (0.17, -0.71, 0.36), "low": (-0.93, 0.62), "high": (-0.96, 0.92)}
     # A borracha em volta de tudo e a carroceria redonda em cima dela.
     ring(bm, 0.2, 0.0, 0.8, 0.58, 0.075, TIRE, p=2.6)
     shell(bm, [(0.2, 0.0, 0.76, 0.54), (0.36, 0.0, 0.76, 0.54), (0.47, 0.0, 0.66, 0.44)], PAINT, p=2.6,
@@ -256,6 +263,7 @@ def pioneiro():
     """O dos testadores: foguete na paleta Pioneiro (menta, violeta, ouro, noite)."""
     bm, k = chassis(paint="232a63", accent="a66bff", metal="ffd25a", seat="070a1f", dark="11163a", light="3dffd0")
     k["glow"] = "light"
+    k["wings"] = {"stay": (0.1, -0.63, 0.32), "low": (-0.97, 0.48), "high": (-1.1, 1.0)}
     for s in SIDES:  # os foguetes dos lados: ponta violeta, bocal de ouro e o jato menta
         x = s * 0.31
         hull(bm, [(-0.5, 0.27, 0.085, 0.085, 0.085, x), (-0.4, 0.27, 0.1, 0.1, 0.1, x), (0.16, 0.27, 0.1, 0.1, 0.1, x)],
@@ -308,9 +316,106 @@ def assemble(name, maker):
     k["paint"] = k["colors"]["paint"]
     mats = materials(name, k)
     k = bk.build_kart(name, lambda: (bm, k), mats)
-    for obj in k["parts"]:
+    for obj in k["parts"] + k["wing_objs"]:
         obj.data.materials[0] = mats[0]
     return k
+
+
+def make_tires():
+    """Os dois pneus, soltos: `{peça: objeto}`, com as cores das faixas."""
+    out = {}
+    for kind, color in (("grip", "3fc46b"), ("slick", "ffc933")):
+        mats = [kit.material(n, kit.hex_rgb(c), roughness=r, metallic=m)
+                for n, (c, r, m) in (("tire", bk.PALETTE["tire"]), ("metal", bk.PALETTE["metal"]),
+                                     (kind, (color, 0.6, 0.0)))]
+        out[kind], edges = bk.to_object(kind, bk.tire_bm(kind), mats)
+        out[kind].hide_render = True
+        print("pneu %s: %d triângulos, %d arestas abertas" % (kind, len(out[kind].data.polygons), edges))
+    return out
+
+
+def fit(k, tires, tire, wing):
+    """Põe as peças no kart, como a Godot faz: o pneu esticado até a roda, e um aerofólio
+    só. `None` é a peça Padrão."""
+    for obj in k["parts"]:
+        name = obj.name.split("_", 2)[2]
+        if name == "wing":
+            obj.hide_render = wing is not None
+        if not name.startswith("wheel_"):
+            continue
+        k.setdefault("stock_wheels", {}).setdefault(obj.name, obj.data)
+        stock = k["stock_wheels"][obj.name]
+        obj.data = tires[tire].data if tire else stock
+        obj.scale = (max(v.co.x for v in stock.vertices), obj.location.z, obj.location.z) if tire else (1, 1, 1)
+    for obj in k["wing_objs"]:
+        obj.hide_render = wing is None or not obj.name.endswith(wing)
+    bpy.context.view_layer.update()
+
+
+def crossings(objs, others):
+    """Os pares de peças cujas malhas se cortam, triângulo com triângulo."""
+    bpy.context.view_layer.update()
+    graph = bpy.context.evaluated_depsgraph_get()
+    trees = lambda group: {o.name: av.islands(*av.evaluated(o, graph)) for o in group}  # noqa: E731
+    a, b = trees(objs), trees(others)
+    return {(x, y, i) for x in a for y in b for i, s in enumerate(a[x]) for t in b[y] if s.overlap(t)}
+
+
+def check_parts(name, k, arm, tires):
+    """Nada das peças corta o kart nem o piloto, com o volante para os três lados. O pneu
+    pode tocar o que o de fábrica já toca (o eixo entra no cubo), e a haste do aerofólio
+    nasce dentro da carroceria: dela conta só o que passa do pé."""
+    bad = set()
+    wheels = [o for o in k["parts"] if "_wheel_" in o.name]
+    body = [o for o in k["parts"] if o not in wheels and not o.name.endswith("_wing")]
+    pilot = [o for o in arm.children if not o.get("hidden")]
+    for steer in (1.0, -1.0, 0.0):
+        fit(k, tires, None, None)
+        bk.set_steer(k, steer)
+        bk.seat(arm, k, steer)
+        stock = {pair[:2] for pair in crossings(wheels, body + pilot)}
+        for tire in tires:
+            fit(k, tires, tire, None)
+            new = {(tire,) + pair[:2] for pair in crossings(wheels, body + pilot)} - {(tire,) + pair for pair in stock}
+            bad |= {pair + (steer,) for pair in new}
+        graph = bpy.context.evaluated_depsgraph_get()
+        solid = [av.islands(*av.evaluated(o, graph)) for o in body]
+        for wing in k["wing_objs"]:
+            # As duas primeiras ilhas são as hastes (`bk.wing_bm`).
+            bad |= {pair[:2] for pair in crossings([wing], pilot + wheels)}
+            bad |= {pair[:2] for pair in crossings([wing], body) if pair[2] > 1}
+            (x, y, z), (ty, tz) = k["wings"]["stay"], k["wings"][wing.name.rsplit("_", 1)[1]]
+            for i in range(12, 40):
+                p = V((x, y + (ty - y) * i / 40, z + (tz - 0.04 - z) * i / 40))
+                bad |= {(wing.name, "haste a %d%%" % (i * 100 // 40)) for trees in solid if av.inside(trees, p)}
+    fit(k, tires, None, None)
+    print("peças no %s: %s" % (name, sorted(bad) or "nada cortado"))
+    return bad
+
+
+def parts_sheet(scene, built, tires, ink, font, w=560, h=440):
+    """Cada kart com Aderente e Baixo e com Liso e Alto, de lado por trás e na câmera do jogo."""
+    cells = []
+    for name, title, k, arm in built:
+        tiles = []
+        for tire, wing, text in (("grip", "low", "Aderente + Baixo"), ("slick", "high", "Liso + Alto")):
+            for other in built:
+                bk.show(bk.everything(other[2], other[3]) + other[2]["wing_objs"], False)
+            bk.show(bk.everything(k, arm), True)
+            fit(k, tires, tire, wing)
+            for i, (eye, back) in enumerate((((2.6, -2.5, 1.5), -0.3), ((-2.3, 2.7, 1.3), -0.05))):
+                cam = kit.camera(scene, "parts%d" % i, eye, V((0, back, 0.55)), 48)
+                obj = None
+                if i == 0:
+                    obj = av.label(scene, "%s: %s" % (title.split(" (")[0], text), (0, 0, 0), 0.05, ink, font)
+                    bpy.context.view_layer.update()
+                    obj.matrix_world = cam.matrix_world @ bk.mathutils.Matrix.Translation((0.0, 0.46, -2.0))
+                tiles.append(bk.shot(scene, cam, "p_%s_%s_%d" % (name, tire, i), w, h))
+                if obj:
+                    bpy.data.objects.remove(obj)
+            fit(k, tires, None, None)
+        cells.append(np.concatenate(tiles, axis=1))
+    av.save(np.concatenate(cells[::-1], axis=0), os.path.join(bk.RENDERS, "karts_pecas.png"))
 
 
 def views(scene):
@@ -356,6 +461,13 @@ def main():
                 found["braço"] = round(miss, 3)
         print("kart %s: %d triângulos; arestas abertas: %s; avatar dentro do kart: %s"
               % (name, k["tris"], bad or "nenhuma", found or "nada"))
+
+    tires = make_tires()
+    bad = [name for name, _, k, arm in built if check_parts(name, k, arm, tires)]
+    parts_sheet(scene, built, tires, ink, font)
+    if bad:
+        raise SystemExit("peças cortam: %s" % ", ".join(bad))
+    kit.export(tires.values(), os.path.join(bk.ASSETS, "tires.glb"))
 
     w, h = 660, 520
     cells = []

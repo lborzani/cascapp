@@ -113,6 +113,9 @@ const SHOTS := [
 	["res://scenes/kart_match.tscn", "36k_campeonato_tabela"],
 	["res://scenes/kart_match.tscn", "36l_campeonato_podio"],
 	["res://scenes/game_page.tscn", "36m_pagina_campeonato_sala"],
+	["res://scenes/game_page.tscn", "36n_garagem"],
+	["res://scenes/game_page.tscn", "36o_garagem_aerofolio"],
+	["res://scenes/kart_match.tscn", "36p_kart_com_pecas"],
 	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
 
@@ -169,7 +172,7 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_bola8",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
-	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -558,10 +561,15 @@ func _next() -> void:
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_track = 1
+		"36n_garagem", "36o_garagem_aerofolio", "36p_kart_com_pecas":
+			Account.look = {"kart": "kart_formula", "kart_parts": "110" if shot == "36n_garagem" else "222"}
+			Game.start_solo(Game.KART)
+			Game.kart_track = 1
 		"36i_pagina_campeonato", "36j_pagina_continuar", "36m_pagina_campeonato_sala", "36k_campeonato_tabela", "36l_campeonato_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_cup = KartCup.new(7, 1)
+			Account.look = {"kart_parts": "210"}
 			if shot == "36m_pagina_campeonato_sala":
 				Prefs.remember_mode(Game.KART, Game.Mode.ONLINE)
 			if shot in ["36j_pagina_continuar", "36k_campeonato_tabela", "36l_campeonato_podio"]:
@@ -695,6 +703,10 @@ func _next() -> void:
 		_scene._open_gifts()
 		_scene._gifts._revealed["g1"] = Account.gifts[0]
 		_scene._gifts._fill()
+	elif shot in ["36n_garagem", "36o_garagem_aerofolio"]:
+		var garage := KartGarage.open(_scene)
+		if shot == "36o_garagem_aerofolio":
+			garage._stage.kart_turn = KartGarage.REAR_TURN
 	elif shot in ["36f_loja_kart", "36g_loja_kart_item"]:
 		var shop: ShopPanel = _scene.get_node("%Shop")
 		var tab := ShopPanel.TABS.size() - 1

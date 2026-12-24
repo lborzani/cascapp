@@ -45,6 +45,8 @@ var _visibility: HBoxContainer = null
 ## O campeonato de kart: a escolha entre ele e a corrida avulsa, e as pistas sorteadas.
 var _kinds: HBoxContainer = null
 var _races: VBoxContainer = null
+## O botão da garagem do kart, que diz as peças em uso.
+var _garage: Button = null
 var _cup: KartCup = null
 ## O que a sala correria: o guardado é só contra bots.
 var _room_cup: KartCup = null
@@ -103,6 +105,10 @@ func _init() -> void:
 	_kinds = HBoxContainer.new()
 	_kinds.add_theme_constant_override("separation", AppTheme.SPACE_S)
 	add_child(_wrap("kind", "O que correr", _kinds))
+
+	_garage = _chip("", _open_garage)
+	_garage.theme_type_variation = &"ChipButton"
+	add_child(_wrap("garage", "Seu kart", _garage))
 
 	_formats = GridContainer.new()
 	_formats.columns = 2
@@ -232,6 +238,7 @@ func select_mode(chosen: int) -> void:
 	var cup := _cup_chosen()
 	_section("kind").visible = (solo or online) and game_id == Game.KART
 	_section("races").visible = cup
+	_section("garage").visible = game_id == Game.KART
 	if cup:
 		_fill_races()
 	_section("format").visible = not Game.formats_of(game_id).is_empty() and not cup
@@ -401,6 +408,7 @@ func _build_cup() -> void:
 		return
 	# As pistas enchem a página: o nível vem antes, para não ficar escondido embaixo delas.
 	move_child(_section("level"), _section("kind").get_index() + 1)
+	_show_parts()
 	_kinds.add_child(_chip("Corrida", _select_cup.bind(false)))
 	_kinds.add_child(_chip("Campeonato", _select_cup.bind(true)))
 	if _cup == null:
@@ -411,6 +419,19 @@ func _build_cup() -> void:
 			_draw_cup()
 		_room_cup = KartCup.new(randi_range(1, 1 << 20), Game.bot_level)
 	_mark(_kinds, int(_cup_on))
+
+
+func _open_garage() -> void:
+	Sound.play(Sound.Cue.TAP)
+	# As peças já valem a cada toque: ao fechar, só o botão muda.
+	KartGarage.open(RulesPage.host_of(self)).closed.connect(_show_parts)
+
+
+func _show_parts() -> void:
+	var picks := KartTune.picks(str(Account.look.get(Cosmetics.KART_PARTS, "")))
+	var words := range(picks.size()).map(func(slot: int) -> String:
+		return "%s %s" % [KartTune.SLOTS[slot]["label"], KartTune.SLOTS[slot]["parts"][picks[slot]]["label"]])
+	_garage.text = " · ".join(words) if picks.any(func(pick: int) -> bool: return pick > 0) else "Montar o kart"
 
 
 func _draw_cup() -> void:

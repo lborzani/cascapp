@@ -188,6 +188,7 @@ func sign_in() -> bool:
 		push_reviews()
 		push_matches()
 		push_rewards()
+		push_kart_parts()
 		claim_daily()
 		fetch_missions()
 		fetch_gifts()
@@ -780,12 +781,38 @@ func equip_all(changes: Dictionary) -> bool:
 	var reply := await _call(HTTPClient.METHOD_PATCH, "/api/collections/users/records/" + user_id, {"look": next})
 	if reply["code"] != 200:
 		return false
+	_wear(next)
+	wallet_changed.emit()
+	return true
+
+
+## Passa a usar o visual `next`. As peças do kart trocadas aqui, enquanto a conta não as
+## recebe, ganham das que vieram dela.
+func _wear(next: Dictionary) -> void:
+	if Prefs.kart_parts_pending():
+		next[Cosmetics.KART_PARTS] = look.get(Cosmetics.KART_PARTS, "")
 	look = next
 	Prefs.set_look(look)
 	# O próximo aperto de mão já leva o visual novo (ver `Net.player_look`).
 	Net.player_look = look
-	wallet_changed.emit()
-	return true
+
+
+## Troca as peças do kart ([KartTune]). São grátis, então valem na hora, com ou sem
+## servidor; quem as sobe é [method push_kart_parts].
+func set_kart_parts(parts: String) -> void:
+	look = look.merged({Cosmetics.KART_PARTS: parts}, true)
+	Prefs.set_kart_parts_pending(true)
+	_wear(look)
+
+
+## Guarda na conta as peças trocadas aqui. Sem servidor agora, a próxima entrada tenta.
+func push_kart_parts() -> void:
+	if not Prefs.kart_parts_pending():
+		return
+	var parts := str(look.get(Cosmetics.KART_PARTS, ""))
+	# Trocadas de novo enquanto subiam, continuam por subir.
+	if await equip(Cosmetics.KART_PARTS, parts) and str(look.get(Cosmetics.KART_PARTS, "")) == parts:
+		Prefs.set_kart_parts_pending(false)
 
 
 ## As respostas podem chegar fora de ordem: o bônus pedido na entrada, lido
@@ -803,10 +830,7 @@ func _take_wallet(record: Dictionary) -> void:
 	var items: Variant = record.get("owned")
 	owned = items if items is Array else []
 	if record.has("look"):
-		look = Cosmetics.clean(record["look"])
-		Prefs.set_look(look)
-		# O próximo aperto de mão já leva o visual novo (ver `Net.player_look`).
-		Net.player_look = look
+		_wear(Cosmetics.clean(record["look"]))
 	wallet_changed.emit()
 
 
@@ -977,6 +1001,7 @@ func email_recover(email: String, code: String) -> Dictionary:
 func _adopt() -> void:
 	Prefs.set_player_name("")
 	Prefs.set_avatar_pending(false)
+	Prefs.set_kart_parts_pending(false)
 	if FileAccess.file_exists(AVATAR_CACHE):
 		DirAccess.remove_absolute(AVATAR_CACHE)
 	_local_texture = null

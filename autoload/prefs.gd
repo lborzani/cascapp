@@ -403,6 +403,17 @@ static func set_avatar_pending(pending: bool) -> void:
 	_save()
 
 
+## Peças do kart escolhidas neste aparelho que a conta ainda não recebeu. As peças em si
+## estão no visual ([method look]).
+static func kart_parts_pending() -> bool:
+	return bool(_file().get_value(ACCOUNT_SECTION, "kart_parts_pending", false))
+
+
+static func set_kart_parts_pending(pending: bool) -> void:
+	_file().set_value(ACCOUNT_SECTION, "kart_parts_pending", pending)
+	_save()
+
+
 # --- histórico de partidas ----------------------------------------------------
 #
 # As partidas que terminaram, de todos os jogos, mais recente primeiro (ver

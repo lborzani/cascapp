@@ -92,7 +92,7 @@ func think(at: Vector3, physics: KartPhysics, curve: Curve3D, offset: float, oth
 	# O quanto a pista vira mais adiante: dá a velocidade da curva.
 	var bend := _bend(curve, offset, 8.0 + absf(speed) * 1.2)
 	var sharp := clampf(bend / 1.4, 0.0, 1.0)
-	var wanted := KartPhysics.MAX_SPEED * physics.top_scale * lerpf(1.0, float(_level["corner"]), sharp)
+	var wanted := KartPhysics.MAX_SPEED * physics.tune.top * physics.top_scale * lerpf(1.0, float(_level["corner"]), sharp)
 	gas = speed < wanted
 	brake = speed > wanted + 3.0
 

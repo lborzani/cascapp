@@ -21,6 +21,9 @@ const DECK := "deck"
 ## O kart (`Kart`): cada item é um modelo de cor fixa em `assets/kart/skins/<id>`,
 ## com a pose do piloto e o ícone (`art/kart/build_karts.py`).
 const KART := "kart"
+## As peças do kart, as três numa chave só ([method KartTune.picks]). São grátis e não
+## estão em `ITEMS` nem na loja: quem as troca é a garagem ([KartGarage]).
+const KART_PARTS := "kart_parts"
 ## O perfil: a moldura da foto (`Coaster`), a capa do perfil (`ProfileCover`), um
 ## título abaixo do nome e a cor do nome (`ProfileStyle`).
 const FRAME := "frame"
@@ -45,8 +48,8 @@ const BOTTOM_COLOR := "bottom_color"
 ## nada). Com chapéu, o cabelo é a versão achatada dele (`<id>__hat` no glb).
 const AVATAR_SLOTS := [HAIR, HAT, FACE, TOP, BOTTOM, SHOES]
 const AVATAR_DEFAULTS := {HAIR: "hair_short", TOP: "top_tee", BOTTOM: "bottom_jeans", SHOES: "shoes_sneakers"}
-## Quantos encaixes um visual pode ter: os onze da loja de antes, os seis de roupa
-## do avatar e as quatro cores, com folga. O mesmo número do `LOOK_SLOTS` de
+## Quantos encaixes um visual pode ter: os doze da loja, as peças do kart, os seis
+## de roupa do avatar e as quatro cores, com folga de um. O mesmo número do `LOOK_SLOTS` de
 ## `pocketbase/pb_hooks/loja.js`, que recusa o visual maior.
 const LOOK_SLOTS := 24
 ## O tipo de cada encaixe, para dizer um item fora da loja ([method label_of]).

@@ -298,9 +298,14 @@ func _grid_order() -> Array:
 
 
 func _look_of(i: int, seed_value: int) -> Dictionary:
-	if link != null and not link.bot_seats.has(i):
+	# No campeonato, como o nome, a cadeira de quem caiu guarda o visual e as peças.
+	if link != null and (not link.bot_seats.has(i) or (cup != null and not link.name_of(i).is_empty())):
 		return link.look_of(i)
-	return Game.seat_look(Game.local_seat) if link == null and i == player else Cosmetics.random_look(seed_value)
+	if link == null and i == player:
+		return Game.seat_look(Game.local_seat)
+	var look := Cosmetics.random_look(seed_value)
+	look[Cosmetics.KART_PARTS] = KartTune.draw(seed_value)
+	return look
 
 
 ## Quem deve calcular o kart `i`: a pessoa da cadeira ou, na de um bot, quem os dirige.

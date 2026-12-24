@@ -18,6 +18,58 @@ func _initialize() -> void:
 	_run()
 
 
+## As peças nos 8 karts: o que cada uma mostra, o que muda na conta e a volta à Padrão.
+func _probe_parts() -> void:
+	print("as peças nos 8 karts")
+	_check(KartTune.picks("210") == [2, 1, 0] and KartTune.text_of([2, 1, 0]) == "210", "a montagem vai e volta em texto")
+	for bad: String in ["", "21", "2101", "39/", "xyz", "9999", "é1ã"]:
+		_check(KartTune.picks(bad).all(func(pick: int) -> bool: return pick in [0, 1, 2]) and (bad.length() == 3 or KartTune.picks(bad) == [0, 0, 0]), "o que não serve vira Padrão (%s)" % bad)
+	var draws := range(200).map(func(i: int) -> String: return KartTune.draw(i))
+	_check(range(200).all(func(i: int) -> bool: return KartTune.draw(i) == draws[i]), "o sorteio das máquinas é o da semente")
+	_check(KartTune.SLOTS.size() * 3 == 9 and range(3).all(func(slot: int) -> bool: return range(3).all(func(pick: int) -> bool: return draws.filter(func(d: String) -> bool: return int(d[slot]) == pick).size() > 40)), "e toda peça sai")
+	var kart := Kart.new()
+	root.add_child(kart)
+	kart.hold(true)
+	var skins: Array = [""] + Cosmetics.of_slot(Cosmetics.KART)
+	_check(skins.size() == 8, "são 8 karts")
+	for skin: String in skins:
+		var fails := PackedStringArray()
+		kart.dress({"kart": skin}, Color.RED)
+		var stock := {}
+		for key: String in kart._wheels:
+			stock[key] = _wheel_box(kart._wheels[key])
+		var paint: Material = kart._materials["paint"]
+		for text: String in ["000", "011", "122", "200", "000"]:
+			kart.dress({"kart": skin, "kart_parts": text}, Color.RED)
+			kart.place(Vector3.ZERO, Vector3.FORWARD)
+			var picks := KartTune.picks(text)
+			var shown: Array = kart._model.find_children("wing*", "MeshInstance3D", true, false).filter(func(wing: Node3D) -> bool: return wing.visible)
+			var wanted: String = Kart.WING_NAMES[picks[2]]
+			if shown.map(func(wing: Node) -> String: return wing.name) != ([] if picks[2] == 0 and skin != "kart_formula" else [wanted]):
+				fails.append("%s: aerofólio %s" % [text, shown])
+			for wing: MeshInstance3D in shown:
+				if range(wing.mesh.get_surface_count()).all(func(s: int) -> bool: return wing.mesh.surface_get_material(s) != paint):
+					fails.append("%s: aerofólio sem a pintura do kart" % text)
+			for key: String in kart._wheels:
+				var wheel: MeshInstance3D = kart._wheels[key]
+				if (wheel.mesh == kart._wheel_mesh[key]) != (picks[1] == 0):
+					fails.append("%s: pneu errado em %s" % [text, key])
+				# A folga é a do cubo, que na roda de fábrica passa do pneu.
+				if not (stock[key] as AABB).grow(0.013).encloses(_wheel_box(wheel)) or _wheel_box(wheel).size.y < (stock[key] as AABB).size.y * 0.95:
+					fails.append("%s: %s com %s, e a de fábrica %s" % [text, key, _wheel_box(wheel), stock[key]])
+			var tune := KartTune.of(picks)
+			if KartTune.NAMES.keys().any(func(k: String) -> bool: return kart.physics.tune.get(k) != tune.get(k)):
+				fails.append("%s: a conta não é a das peças" % text)
+		_check(fails.is_empty(), "%s: pneu, aerofólio e conta (%s)" % ["padrão" if skin.is_empty() else skin, "tudo certo" if fails.is_empty() else "; ".join(fails)])
+	kart.free()
+	await process_frame
+
+
+## A caixa da roda no espaço do kart, com o giro e a escala dela.
+func _wheel_box(wheel: MeshInstance3D) -> AABB:
+	return Transform3D(Basis.from_scale(wheel.scale), Vector3.ZERO) * wheel.mesh.get_aabb()
+
+
 func _run() -> void:
 	var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
 	# Um kart só, sem bots no caminho; espera a contagem da largada.
@@ -73,6 +125,8 @@ func _run() -> void:
 	var mid := a.lerp(b, 0.5)
 	_check(a.lerp(b, 0.0).is_equal_approx(a) and kart.smooth().origin.distance_to(mid) <= a.distance_to(b) * 0.51 + 0.001,
 			"o desenho fica entre a posição do tick anterior e a do atual")
+
+	await _probe_parts()
 
 	print("o polegar escorrega do acelerador para o DRIFT")
 	pad.steer = 0.0
@@ -161,7 +215,7 @@ func _probe_skins() -> void:
 		await process_frame
 		var nodes := kart._model.find_children("*", "MeshInstance3D", true, false).map(func(n: Node) -> String: return n.name)
 		nodes.sort()
-		_equals(nodes, ["body", "column", "steer", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"], "%s: todas as peças" % id)
+		_equals(nodes, ["body", "column", "steer", "wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"] + (["wing"] if id == "kart_formula" else []) + ["wing_high", "wing_low"], "%s: todas as peças" % id)
 		_check(kart._paint == null and kart._poses.size() == 3 and ResourceLoader.exists(Kart.SKINS + id + ".png"), "%s: cor fixa, três poses e ícone" % id)
 	kart.dress({"kart": "kart_do_futuro"}, seat)
 	_check(kart._source == Kart.DEFAULT and kart._paint != null, "kart que o app não conhece vira o padrão")

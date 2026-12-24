@@ -50,8 +50,8 @@ const REWARD_CAP = 300
 // primeira sem resposta, então a repetida é sempre uma das últimas.
 const REWARD_KEYS = 20
 const GAMES = ["chess", "checkers", "battleship", "ludo", "monopoly", "uno", "truco", "pool", "bowling", "kart", "volley"]
-// Os onze encaixes da loja de antes, os seis de roupa do avatar e as quatro
-// cores, com folga. O mesmo número do `LOOK_SLOTS` de `core/cosmetics.gd`.
+// Os doze encaixes da loja, as peças do kart, os seis de roupa do avatar e as
+// quatro cores, com folga de um. O mesmo número do `LOOK_SLOTS` de `core/cosmetics.gd`.
 const LOOK_SLOTS = 24
 
 // O dia de Brasília (UTC-3, sem horário de verão desde 2019), "AAAA-MM-DD".

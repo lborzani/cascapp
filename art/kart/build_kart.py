@@ -101,6 +101,49 @@ def wheel_bm(r, width, n=10):
     return bm
 
 
+def tire_bm(kind, n=16):
+    """O pneu de uma peça, em medida de roda unitária: raio 1 e o eixo em x de -1 a 1,
+    com o cubo virado para +x. A Godot (e a folha) o estica até a roda de cada kart. O
+    Aderente (`grip`) tem cravos desencontrados; o Liso (`slick`) é redondo. A faixa
+    na lateral, da cor da peça, é o que se vê de longe."""
+    bm = bmesh.new()
+    ring = lambda x, rad: [(x, rad(k) * math.cos(2 * math.pi * k / n), rad(k) * math.sin(2 * math.pi * k / n))  # noqa: E731
+                           for k in range(n)]
+    flat = lambda r: lambda k: r  # noqa: E731
+    if kind == "grip":
+        knob = lambda turn: lambda k: 1.0 if (k + turn) % 2 else 0.86  # noqa: E731
+        rows = [(-0.98, flat(0.72)), (-0.72, knob(0)), (-0.06, knob(0)), (0.06, knob(1)), (0.8, knob(1)),
+                (0.98, flat(0.78)), (0.98, flat(0.62))]
+    else:
+        rows = [(-0.98, flat(0.72)), (-0.7, flat(0.98)), (0.78, flat(0.98)), (0.98, flat(0.84)), (0.98, flat(0.62))]
+    faces = av.loft(bm, [ring(x, rad) for x, rad in rows], start=(-0.35, 0, 0), end=(0.86, 0, 0), mat=0)
+    for f in faces[n * (len(rows) - 2):n * (len(rows) - 1)]:
+        f.material_index = 2
+    hub = lambda x, rad: [(x, rad * math.cos(2 * math.pi * (k + 0.5) / 6),  # noqa: E731
+                           rad * math.sin(2 * math.pi * (k + 0.5) / 6)) for k in range(6)]
+    av.loft(bm, [hub(0.7, 0.46), hub(0.95, 0.42), hub(1.0, 0.2)], mat=1)
+    return bm
+
+
+def wing_bm(kind, stay, at):
+    """O aerofólio de uma peça: duas hastes do pé `stay` (x, y, z) até a lâmina, com
+    o meio dela em `at` (y, z). O Baixo (`low`) é uma lâmina fina; o Alto (`high`),
+    duas, com as placas dos lados grandes."""
+    bm = bmesh.new()
+    (x, fy, fz), (y, z) = stay, at
+    wide, chord, rise = (0.4, 0.17, 0.02) if kind == "low" else (0.44, 0.22, 0.04)
+    for s in (-1, 1):
+        tube(bm, [(s * x, fy, fz), (s * x, y, z - 0.02)], 0.014, DARK, n=4)
+    av.slab(bm, [[(sx, y + chord / 2, z), (sx, y - chord / 2, z + rise)] for sx in (-wide, wide)], (0, 0, 0.026), PAINT, 0)
+    if kind == "high":
+        av.slab(bm, [[(sx, y - 0.05, z + 0.09), (sx, y - 0.16, z + 0.13)] for sx in (-wide, wide)], (0, 0, 0.02), ACCENT, 0)
+    front, back, low, top = (0.1, 0.11, 0.05, 0.06) if kind == "low" else (0.11, 0.17, 0.07, 0.15)
+    for s in (-1, 1):
+        block(bm, (s * wide - 0.011, y - back, z - low), (s * wide + 0.011, y + front, z + top),
+              ACCENT if kind == "low" else DARK)
+    return bm
+
+
 def steer_bm(radius):
     """Volante no plano xz, olhando para -y (para o piloto): aro, três raios e
     o cubo. O centro fica na origem."""
@@ -133,7 +176,10 @@ def mirror(rows):
 # centro da roda), `seat_top`, `seat_y` (onde fica o quadril), `seat` (y de trás
 # e da frente do assento), `back` (y da frente do encosto no assento e a altura
 # dele), `floor_top`, `pedal_y`, `wheel` (centro do volante), `column` (para onde
-# a coluna desce) e `recline` (graus do encosto).
+# a coluna desce) e `recline` (graus do encosto). `wings` diz onde vão os
+# aerofólios das peças (`wing_bm`): o pé das hastes e o meio de cada lâmina, longe do
+# que o kart tem atrás. `stock` é o aerofólio com que o kart é vendido, à parte
+# porque some quando outro é escolhido.
 
 def seat_shell(bm, k, mat):
     """Assento em concha: o assento, o encosto inclinado e as abas dos lados."""
@@ -153,7 +199,8 @@ def kart_a():
     """A: compacto, de rodas grandes, motor atrás e para-choque gordo."""
     k = {"axles": ((-0.45, 0.21, 0.18), (0.5, 0.18, 0.14)), "track": 0.48, "floor_top": 0.13,
          "seat_top": 0.25, "seat_y": -0.2, "seat": (-0.36, -0.06), "back": (-0.33, 0.36), "pedal_y": 0.26,
-         "recline": 14, "wheel": V((0, 0.0, 0.6)), "column": V((0, 0.46, 0.24)), "paint": "e8443a"}
+         "recline": 14, "wheel": V((0, 0.0, 0.6)), "column": V((0, 0.46, 0.24)), "paint": "e8443a",
+         "wings": {"stay": (0.26, -0.82, 0.19), "low": (-0.92, 0.58), "high": (-0.95, 0.95)}}
     bm = bmesh.new()
     block(bm, (-0.24, -0.5, 0.08), (0.24, 0.62, 0.13), DARK)  # o assoalho
     for s in (-1, 1):  # os pontões dos lados, por fora das pernas
@@ -181,7 +228,8 @@ def kart_b():
     """B: baixo e comprido, bico em ponta, asa na frente e aerofólio atrás."""
     k = {"axles": ((-0.62, 0.16, 0.17), (0.66, 0.14, 0.12)), "track": 0.5, "floor_top": 0.09,
          "seat_top": 0.17, "seat_y": -0.3, "seat": (-0.46, -0.16), "back": (-0.43, 0.34), "pedal_y": 0.24,
-         "recline": 22, "wheel": V((0, -0.12, 0.5)), "column": V((0, 0.42, 0.18)), "paint": "3f7fe0"}
+         "recline": 22, "wheel": V((0, -0.12, 0.5)), "column": V((0, 0.42, 0.18)), "paint": "3f7fe0",
+         "wings": {"stay": (0.12, -0.76, 0.22), "low": (-0.94, 0.42), "high": (-0.95, 0.9)}}
     bm = bmesh.new()
     block(bm, (-0.24, -0.66, 0.05), (0.24, 0.5, 0.09), DARK)
     for s in (-1, 1):  # pontões em cunha, compridos
@@ -195,11 +243,12 @@ def kart_b():
         block(bm, (s * 0.42 - 0.01, 0.82, 0.04), (s * 0.42 + 0.01, 0.97, 0.13), PAINT)
     # O motor, mais baixo, e o aerofólio em duas hastes.
     hull(bm, [(-0.6, 0.22, 0.13, 0.08, 0.1), (-0.72, 0.23, 0.15, 0.09, 0.1), (-0.84, 0.2, 0.11, 0.06, 0.08)], METAL)
+    k["stock"] = wing = bmesh.new()
     for s in (-1, 1):
-        tube(bm, [(s * 0.18, -0.8, 0.26), (s * 0.2, -0.92, 0.56)], 0.018, DARK, n=4)
-    av.slab(bm, [[(x, -0.86, 0.6), (x, -1.04, 0.58)] for x in (-0.46, 0.46)], (0, 0, 0.03), PAINT, 0)
+        tube(wing, [(s * 0.18, -0.8, 0.26), (s * 0.2, -0.92, 0.56)], 0.018, DARK, n=4)
+    av.slab(wing, [[(x, -0.86, 0.6), (x, -1.04, 0.58)] for x in (-0.46, 0.46)], (0, 0, 0.03), PAINT, 0)
     for s in (-1, 1):
-        block(bm, (s * 0.46 - 0.012, -1.06, 0.48), (s * 0.46 + 0.012, -0.84, 0.66), DARK)
+        block(wing, (s * 0.46 - 0.012, -1.06, 0.48), (s * 0.46 + 0.012, -0.84, 0.66), DARK)
         tube(bm, [(s * 0.05, -0.62, 0.16), (s * 0.44, -0.62, 0.16)], 0.022, METAL, n=4)
         tube(bm, [(s * 0.2, 0.66, 0.14), (s * 0.44, 0.66, 0.14)], 0.02, METAL, n=4)
     block(bm, (-0.08, 0.66, 0.16), (0.08, 0.7, 0.23), ACCENT)
@@ -211,7 +260,8 @@ def kart_c():
     """C: carrinho de rolimã com santantônio: tábua, travessas, caixote de banco."""
     k = {"axles": ((-0.46, 0.13, 0.08), (0.56, 0.13, 0.08)), "track": 0.38, "floor_top": 0.21,
          "seat_top": 0.36, "seat_y": -0.2, "seat": (-0.38, -0.04), "back": (-0.35, 0.3), "pedal_y": 0.46,
-         "recline": 8, "wheel": V((0, 0.04, 0.72)), "column": V((0, 0.5, 0.22)), "paint": "f2b230"}
+         "recline": 8, "wheel": V((0, 0.04, 0.72)), "column": V((0, 0.5, 0.22)), "paint": "f2b230",
+         "wings": {"stay": (0.16, -0.55, 0.2), "low": (-0.74, 0.5), "high": (-0.74, 0.96)}}
     bm = bmesh.new()
     block(bm, (-0.2, -0.58, 0.17), (0.2, 0.68, 0.21), WOOD)  # a tábua
     block(bm, (-0.34, -0.5, 0.11), (0.34, -0.42, 0.17), WOOD)  # as travessas dos eixos
@@ -278,6 +328,16 @@ def build_kart(label, maker, kmats):
     body, edges = to_object("kart_%s_body" % label, bm, mats)
     parts.append(body)
     k["open_edges"] = {body.name: edges}
+    if "stock" in k:
+        obj, k["open_edges"]["kart_%s_wing" % label] = to_object("kart_%s_wing" % label, k["stock"], mats)
+        parts.append(obj)
+    # Os aerofólios das peças vão no arquivo de cada kart, escondidos: a Godot mostra um.
+    k["wing_objs"] = []
+    for kind in ("low", "high"):
+        name = "kart_%s_wing_%s" % (label, kind)
+        obj, k["open_edges"][name] = to_object(name, wing_bm(kind, k["wings"]["stay"], k["wings"][kind]), mats)
+        obj.hide_render = True
+        k["wing_objs"].append(obj)
     for i, (y, r, width) in enumerate(k["axles"]):
         for s, side in ((1, "r"), (-1, "l")):
             obj, edges = to_object("kart_%s_wheel_%s%s" % (label, "rf"[i], side), wheel_bm(r, width), mats)
@@ -570,8 +630,9 @@ def export(k, arm, path=os.path.join(ASSETS, "kart")):
     set_steer(k, 0.0)
     # Os nomes curtos valem só durante a exportação: dois karts na cena não podem
     # ter os dois um `body`.
-    names = [obj.name for obj in k["parts"]]
-    for obj in k["parts"]:
+    objs = k["parts"] + k["wing_objs"]
+    names = [obj.name for obj in objs]
+    for obj in objs:
         obj.name = obj.name.split("_", 2)[2]
         for slot in obj.material_slots:
             if slot.material and slot.material.name.startswith("kart_paint"):
@@ -582,9 +643,9 @@ def export(k, arm, path=os.path.join(ASSETS, "kart")):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".json", "w", encoding="utf-8") as f:
         json.dump(data, f, indent=1)
-    kit.export(k["parts"], path + ".glb")
-    print("exportado: %s.glb e .json (%s)" % (os.path.basename(path), ", ".join(o.name for o in k["parts"])))
-    for obj, name in zip(k["parts"], names):
+    kit.export(objs, path + ".glb")
+    print("exportado: %s.glb e .json (%s)" % (os.path.basename(path), ", ".join(o.name for o in objs)))
+    for obj, name in zip(objs, names):
         obj.name = name
 
 

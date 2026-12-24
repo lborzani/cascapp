@@ -28,6 +28,10 @@ var look := {}:
 		if _model != null:
 			_model.call("dress", look, Color(Cosmetics.COLORS[Cosmetics.TOP_COLOR][0]))
 var framing := Framing.BODY
+## Para onde o kart olha, no meio do balanço. A garagem o vira para mostrar o aerofólio.
+var kart_turn := KART_TURN
+
+var fov := FOV
 
 ## Um [AvatarModel] ou, no enquadramento do kart, um [Kart]: os dois têm `dress`.
 var _model: Node3D = null
@@ -44,7 +48,7 @@ func _ready() -> void:
 	var shot: Array = SHOTS[framing]
 	AvatarModel.light_rig(viewport, shot[1])
 	var camera := Camera3D.new()
-	camera.fov = FOV
+	camera.fov = fov
 	camera.transform = Transform3D(Basis.looking_at(shot[1] - shot[0]), shot[0])
 	viewport.add_child(camera)
 	_model = Kart.new() if framing == Framing.KART else AvatarModel.new()
@@ -58,7 +62,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	var turn := sin(_time * SWAY_SPEED) * SWAY
 	if _model is Kart:
-		_model.place(Vector3.ZERO, Vector3.FORWARD.rotated(Vector3.UP, KART_TURN + turn))
+		_model.place(Vector3.ZERO, Vector3.FORWARD.rotated(Vector3.UP, kart_turn + turn))
 		_model.steer = sin(_time * SWAY_SPEED * 2.0)
 		return
 	_model.rotation.y = turn

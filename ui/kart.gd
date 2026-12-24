@@ -17,6 +17,12 @@ extends CharacterBody3D
 ## O kart padrão e a pasta dos da loja: `.glb` com o modelo, `.json` com a pose.
 const DEFAULT := "res://assets/kart/kart"
 const SKINS := "res://assets/kart/skins/"
+## Os pneus das peças, soltos, e o nome de cada peça de [constant KartTune.SLOTS] no arquivo.
+const TIRES := "res://assets/kart/tires.glb"
+const TIRE_NAMES := ["", "grip", "slick"]
+## O aerofólio de cada peça: nós do próprio kart, de que só um aparece. O da Padrão é o de
+## fábrica, que só o Fórmula tem.
+const WING_NAMES := ["wing", "wing_low", "wing_high"]
 ## Até esta distância da câmera (m) o piloto muda de pose.
 const POSE_RANGE := 30.0
 ## Faíscas do drift por nível de carga: sem carga, nível 1 e nível 2.
@@ -43,6 +49,10 @@ var _poses := {}
 var _visual: Node3D = null
 var _wheels := {}
 var _wheel_base := {}
+## A malha de fábrica de cada roda, e os materiais do kart pelo fim do nome (`tire`,
+## `metal`...): o pneu trocado usa os dele.
+var _wheel_mesh := {}
+var _materials := {}
 var _steer_node: Node3D = null
 var _steer_rest := Quaternion.IDENTITY
 var _paint: StandardMaterial3D = null
@@ -88,6 +98,7 @@ func _ready() -> void:
 	pilot = AvatarModel.new()
 	_visual.add_child(pilot)
 	_load_model(DEFAULT)
+	_fit(KartTune.picks(""))
 	_build_fx()
 
 
@@ -100,6 +111,8 @@ func _load_model(source: String) -> void:
 		_model.free()
 	_wheels = {}
 	_wheel_base = {}
+	_wheel_mesh = {}
+	_materials = {}
 	_paint = null
 	_data = JSON.parse_string(FileAccess.get_file_as_string(source + ".json"))
 	for key: String in _data["poses"]:
@@ -118,6 +131,7 @@ func _load_model(source: String) -> void:
 		if key.begins_with("wheel_"):
 			_wheels[key] = node
 			_wheel_base[key] = node.quaternion
+			_wheel_mesh[key] = (node as MeshInstance3D).mesh
 		elif key == "steer":
 			_steer_node = node
 			_steer_rest = node.quaternion
@@ -129,6 +143,8 @@ func _load_model(source: String) -> void:
 func _take_paint(mesh: MeshInstance3D) -> void:
 	for surface in mesh.mesh.get_surface_count():
 		var source := mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+		if source != null:
+			_materials[_short(source)] = source
 		# O Blender renomeia para `kart_paint.001` quando o nome já existe no arquivo.
 		if source == null or not source.resource_name.begins_with("kart_paint"):
 			continue
@@ -137,11 +153,38 @@ func _take_paint(mesh: MeshInstance3D) -> void:
 		mesh.set_surface_override_material(surface, _paint)
 
 
-## Veste o piloto e troca o kart pelo do visual. Só o padrão pega a cor do assento:
-## os da loja não têm `kart_paint`.
+## O fim do nome de um material: `formula_tire.001` é `tire`.
+static func _short(material: Material) -> String:
+	return material.resource_name.get_slice(".", 0).get_slice("_", material.resource_name.get_slice_count("_") - 1)
+
+
+## Põe as peças: a conta delas, o pneu esticado até a roda deste kart e o aerofólio. O
+## motor não aparece. As três Padrão deixam o kart como ele é vendido.
+func _fit(picks: Array[int]) -> void:
+	physics.tune = KartTune.of(picks)
+	for i in WING_NAMES.size():
+		var wing := _model.find_child(WING_NAMES[i], true, false) as Node3D
+		if wing != null:
+			wing.visible = i == picks[2]
+	var tires: Node = null if picks[1] == 0 else (load(TIRES) as PackedScene).instantiate()
+	for key: String in _wheels:
+		var wheel: MeshInstance3D = _wheels[key]
+		var stock: Mesh = _wheel_mesh[key]
+		var radius := float(_data["wheels"][key])
+		wheel.mesh = stock if tires == null else (tires.find_child(TIRE_NAMES[picks[1]], true, false) as MeshInstance3D).mesh
+		wheel.scale = Vector3.ONE if tires == null else Vector3(stock.get_aabb().end.x, radius, radius)
+		for surface in wheel.mesh.get_surface_count():
+			wheel.set_surface_override_material(surface, null if tires == null else _materials.get(_short(wheel.mesh.surface_get_material(surface))))
+	if tires != null:
+		tires.free()
+
+
+## Veste o piloto, troca o kart pelo do visual e põe as peças dele. Só o padrão pega a cor
+## do assento: os da loja não têm `kart_paint`.
 func dress(look: Dictionary, color: Color) -> void:
 	var skin := Cosmetics.kart_of(look)
 	_load_model(DEFAULT if skin.is_empty() else SKINS + skin)
+	_fit(KartTune.picks(str(look.get(Cosmetics.KART_PARTS, ""))))
 	pilot.dress(look, color)
 	if _paint != null:
 		_paint.albedo_color = color
