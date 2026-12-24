@@ -22,7 +22,10 @@ extends Node
 ## - **a branca na mão recusa lugar ocupado** — a única validação de posição do
 ##   jogo, e só na Bola 8;
 ## - **a 8 pede a caçapa cantada**: tocar numa caçapa canta, e a tacada sem
-##   canto não vira lance.
+##   canto não vira lance;
+## - **os avatares** reagem ao que a tacada causou, e parados quase não gastam
+##   quadro;
+## - **a volta da rede** devolve as bolas caídas para a faixa certa.
 
 const MATCH_SCENE := preload("res://scenes/pool_match.tscn")
 
@@ -56,6 +59,8 @@ func _ready() -> void:
 	await _probe_drag_hand()
 	await _probe_cue_skin()
 	await _probe_call()
+	await _probe_moods()
+	await _probe_sync()
 	await _probe_whole_game()
 
 	_done = true
@@ -571,6 +576,98 @@ func _probe_call() -> void:
 ## Uma partida inteira de cada formato, pela cena, com as máquinas nos dois
 ## lugares e o relógio acelerado: a vez que não passa é uma partida travada, e
 ## nenhum teste de lance avulso a pega.
+## Quem vibra e quem lamenta, por acontecimento.
+func _probe_moods() -> void:
+	print("os avatares reagem")
+	const WAIT := PoolAvatar.Mood.WAIT
+	const STUDY := PoolAvatar.Mood.STUDY
+	const CHEER := PoolAvatar.Mood.CHEER
+	const LAMENT := PoolAvatar.Mood.LAMENT
+	var scene := await _open(PoolRules.Format.KNOCKOUT)
+	var both := func() -> Array:
+		return [scene._seats[0].avatar.mood(), scene._seats[1].avatar.mood()]
+	_equals(both.call(), [STUDY, WAIT], "quem tem a vez estuda a mesa, e o outro espera")
+	_check(scene._seats[0].avatar.look == Account.look, "o do dono veste o visual dele")
+
+	scene._react(0, [0, 0])
+	_equals(both.call(), [STUDY, WAIT], "errar sem falta não muda ninguém")
+	_sink_one(scene, 1)
+	scene._react(0, [0, 0])
+	_equals(both.call(), [CHEER, WAIT], "tirou uma do adversário: vibra")
+	var avatar: PoolAvatar = scene._seats[0].avatar
+	avatar._process(PoolAvatar.REACTION + 0.1)
+	_equals(avatar.mood(), STUDY, "e a reação passa")
+	_sink_one(scene, 0)
+	scene._react(0, [1, 0])
+	_equals(both.call(), [LAMENT, CHEER], "derrubou a própria: lamenta, e o outro vibra")
+	scene._finish(1)
+	scene._seats[0].avatar._process(60.0)
+	_equals(both.call(), [LAMENT, CHEER], "no fim, quem ganhou vibra e quem perdeu lamenta, sem prazo")
+	scene._restart()
+	_equals(both.call(), [STUDY, WAIT], "e a revanche começa do zero")
+
+	# Quanto do tempo os dois gastam: respirando, poucas poses por segundo; e a mesa
+	# parada não é redesenhada.
+	avatar = scene._seats[0].avatar
+	_equals(_steps_in_a_second(avatar) <= 16, true, "respirando, até 16 poses por segundo")
+	avatar.react(CHEER)
+	_check(_steps_in_a_second(avatar) >= 59, "vibrando, uma por quadro")
+	_check(
+		scene._view._viewport.render_target_update_mode != SubViewport.UPDATE_ALWAYS,
+		"e a mesa parada não é redesenhada a cada quadro"
+	)
+	scene.free()
+
+	scene = await _open(PoolRules.Format.EIGHT_BALL)
+	scene._state.meta[PoolRules.HAND] = PoolRules.HAND_ANYWHERE
+	scene._react(1, [0, 0])
+	_equals(scene._seats[1].avatar.mood(), LAMENT, "na Bola 8, quem faz falta lamenta")
+	scene.free()
+
+
+## Tira da mesa a primeira bola viva do grupo.
+static func _sink_one(scene: Node, group: int) -> void:
+	for ball in PoolRules.ball_count(scene._state):
+		if PoolRules.group_of_ball(scene._state, ball) == group and PoolRules.is_live(scene._state, ball):
+			scene._state.meta[PoolRules.LIVE][ball] = 0
+			return
+
+
+static func _steps_in_a_second(avatar: PoolAvatar) -> int:
+	var steps := 0
+	for frame in 60:
+		var before := avatar._time
+		avatar._process(1.0 / 60.0)
+		steps += int(avatar._time != before)
+	return steps
+
+
+## Quem volta de uma queda refaz a mesa pelo histórico: as bolas que já caíram
+## aparecem na faixa de quem as tirou.
+func _probe_sync() -> void:
+	print("a volta da rede")
+	var scene := await _open(PoolRules.Format.KNOCKOUT)
+	var rules := PoolRules.new()
+	rules.format = PoolRules.Format.KNOCKOUT
+	var far := rules.initial_state()
+	var history: Array = []
+	while history.size() < 12 and PoolRules.trophies(far, 0).size() + PoolRules.trophies(far, 1).size() < 2:
+		var move := rules.best_move(far, rules.generate_moves(far))
+		history.append(move.to_dict())
+		rules.apply_move(far, move)
+	scene._seats[0].avatar.react(PoolAvatar.Mood.CHEER, INF)
+	scene._apply_sync(history, [])
+	_equals(scene._state.ply, history.size(), "o histórico refez a partida (%d tacadas)" % history.size())
+	var total := 0
+	for seat in 2:
+		var expected := PoolRules.trophies(far, seat).size()
+		total += expected
+		_equals(scene._seats[seat].taken.size(), expected, "assento %d: %d na canaleta" % [seat, expected])
+	_check(total >= 2, "com bolas de verdade para conferir (%d)" % total)
+	_check(scene._seats[0].avatar.mood() != PoolAvatar.Mood.CHEER, "e a reação da mesa velha não fica")
+	scene.free()
+
+
 func _probe_whole_game() -> void:
 	print("partida inteira")
 	for format: int in [PoolRules.Format.KNOCKOUT, PoolRules.Format.EIGHT_BALL]:

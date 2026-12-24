@@ -8,6 +8,7 @@ Saídas:
 - assets/pool/ball.glb       uma bola (a textura de cada uma troca na Godot);
 - assets/pool/cue.glb        o taco, ponta na origem, cabo para +X;
 - assets/pool/balls/*.png    textura de cada bola;
+- assets/pool/bar.jpg        o boteco em volta da mesa, visto de cima (só com POOL_ONLY=bar, ~80 s);
 - art/pool/renders/*.png     renders de aprovação.
 
 Escala 1:1 com core/pool_rules.gd: 1 unidade da mesa = 1 metro aqui. O pano é
@@ -35,6 +36,7 @@ TABLE_W = 2.0
 TABLE_H = 1.0
 R = 0.031
 POCKET_R = 0.064
+HEAD_STRING = TABLE_W * 0.25
 POCKETS = [
     (0.0, 0.0), (TABLE_W * 0.5, -0.012), (TABLE_W, 0.0),
     (0.0, TABLE_H), (TABLE_W * 0.5, TABLE_H + 0.012), (TABLE_W, TABLE_H),
@@ -58,10 +60,10 @@ HOLE_R = POCKET_R      # boca desenhada do mesmo tamanho da captura
 # captura a bola no ponto de POCKETS, e a Godot a anima até o buraco.
 CORNER_RECESS = 0.045  # na diagonal
 SIDE_RECESS = 0.03
-RIM_W = 0.006          # aro de metal em volta da boca, só do lado da madeira
+RIM_W = 0.009          # aro de latão em volta da boca, só do lado da madeira
 CLOTH = "0b6e17"
 CUSHION_CLOTH = "11831d"
-WOOD = (0.45, 0.25, 0.13)
+WOOD = (0.36, 0.16, 0.085)   # mogno envernizado
 
 
 def hex_rgb(code):
@@ -515,7 +517,7 @@ def build_table(col, mats):
     for obj in (cloth, cushion, rail):
         apply_boolean_cut(obj, cutters)
 
-    # Aro de metal em volta de cada boca, só por cima da madeira.
+    # Aro de latão em volta de cada boca, só por cima da madeira.
     bm = bmesh.new()
     for px, py in hole_centres():
         bmesh.ops.create_cone(
@@ -523,7 +525,7 @@ def build_table(col, mats):
             radius1=HOLE_R + RIM_W, radius2=HOLE_R + RIM_W, depth=0.004,
             matrix=mathutils.Matrix.Translation(to_blender(px, py, RAIL_TOP)),
         )
-    rims = mesh_object("rims", bm, col, [mats["metal"]])
+    rims = mesh_object("rims", bm, col, [mats["brass"]])
     apply_boolean_cut(rims, cutters + [hollow])
     for c in cutters + [hollow]:
         bpy.data.objects.remove(c)
@@ -544,18 +546,24 @@ def build_table(col, mats):
     bmesh.ops.reverse_faces(bm, faces=bm.faces[:])
     mesh_object("pockets", bm, col, [mats["pocket"]], recalc=False)
 
-    # Pinos de metal na madeira, nas posições da mesa de referência.
+    # Losangos de madrepérola na madeira, nas posições da mesa de referência.
     bm = bmesh.new()
     mid = CUSHION_W + RAIL_W * 0.5
     studs = [(x, y) for x in (0.22, 0.70, 1.30, 1.78) for y in (-mid, TABLE_H + mid)]
     studs += [(x, y) for y in (0.25, 0.75) for x in (-mid, TABLE_W + mid)]
     for x, y in studs:
-        at = mathutils.Matrix.Translation(to_blender(x, y, RAIL_TOP))
-        flat = mathutils.Matrix.Diagonal((1.0, 1.0, 0.45, 1.0))
-        bmesh.ops.create_uvsphere(bm, u_segments=12, v_segments=6, radius=0.0085, matrix=at @ flat)
-    studs_obj = mesh_object("studs", bm, col, [mats["metal"]])
-    for poly in studs_obj.data.polygons:
-        poly.use_smooth = True
+        # Compridos no sentido da tabela em que estão.
+        a, b = (0.015, 0.0075) if 0.0 < x < TABLE_W else (0.0075, 0.015)
+        prism(bm, [(x - a, y), (x, y - b), (x + a, y), (x, y + b)], RAIL_TOP - 0.002, RAIL_TOP + 0.0008)
+    mesh_object("studs", bm, col, [mats["pearl"]])
+
+    # As marcas do pano: a linha de cabeceira, com o ponto da branca, e o do triângulo.
+    bm = bmesh.new()
+    box(bm, HEAD_STRING - 0.0012, 0.0, HEAD_STRING + 0.0012, TABLE_H, 0.0002, 0.0006)
+    for x in (HEAD_STRING, TABLE_W * 0.75):
+        prism(bm, [(x + 0.007 * math.cos(a), TABLE_H * 0.5 + 0.007 * math.sin(a))
+                   for a in (math.tau * i / 20 for i in range(20))], 0.0002, 0.0008)
+    mesh_object("marks", bm, col, [mats["chalk"]])
 
 
 def bevel_noses(obj):
@@ -724,9 +732,176 @@ def place_balls(col, ball, ball_mats, cue_obj):
     cue_obj.rotation_euler = (0, math.radians(-4), math.radians(180))
 
 
+# --- o boteco em volta da mesa ------------------------------------------------
+
+BAR_W = 3.7            # o que a imagem cobre, em unidades de mesa, centrado nela
+BAR_H = 2.4
+BAR_PX = 2048
+FLOOR_Z = -0.40
+COUNTER_Z = -0.02      # o balcão, na altura da mesa
+COUNTER_GAP = 0.045    # do fim da madeira da mesa ao balcão
+
+
+def wood_shader(name, dark, light, scale, roughness, coat):
+    """Madeira por ruído esticado no comprimento da tábua (o x do objeto)."""
+    mat = material(name, (0, 0, 0), roughness=roughness, coat=coat)
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    coord = nodes.new("ShaderNodeTexCoord")
+    mapping = nodes.new("ShaderNodeMapping")
+    mapping.inputs["Scale"].default_value = (scale * 0.09, scale, scale)
+    info = nodes.new("ShaderNodeObjectInfo")
+    noise = nodes.new("ShaderNodeTexNoise")
+    noise.noise_dimensions = "4D"
+    noise.inputs["Scale"].default_value = 6.0
+    noise.inputs["Detail"].default_value = 8.0
+    noise.inputs["Distortion"].default_value = 0.6
+    spread = nodes.new("ShaderNodeMath")
+    spread.operation = "MULTIPLY"
+    spread.inputs[1].default_value = 40.0
+    ramp = nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.elements[0].position = 0.35
+    ramp.color_ramp.elements[1].position = 0.68
+    ramp.color_ramp.elements[0].color = (*[srgb_to_linear(c) for c in hex_rgb(dark)], 1)
+    ramp.color_ramp.elements[1].color = (*[srgb_to_linear(c) for c in hex_rgb(light)], 1)
+    links.new(coord.outputs["Object"], mapping.inputs["Vector"])
+    links.new(mapping.outputs["Vector"], noise.inputs["Vector"])
+    links.new(info.outputs["Random"], spread.inputs[0])
+    links.new(spread.outputs[0], noise.inputs["W"])
+    links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    links.new(ramp.outputs["Color"], nodes["Principled BSDF"].inputs["Base Color"])
+    return mat
+
+
+def plank(col, mat, x0, y0, x1, y1, z0, z1):
+    """Uma tábua como objeto próprio, com a origem nela e o x no comprimento."""
+    along_x = x1 - x0 >= y1 - y0
+    long, wide = (x1 - x0, y1 - y0) if along_x else (y1 - y0, x1 - x0)
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0, matrix=mathutils.Matrix.Diagonal((long, wide, z1 - z0, 1.0)))
+    bmesh.ops.bevel(bm, geom=bm.edges[:], offset=min(0.004, (z1 - z0) * 0.3), segments=2, affect="EDGES")
+    obj = mesh_object("plank", bm, col, [mat])
+    obj.location = to_blender((x0 + x1) * 0.5, (y0 + y1) * 0.5, (z0 + z1) * 0.5)
+    obj.rotation_euler.z = 0.0 if along_x else math.radians(90)
+    return obj
+
+
+def disc(col, mat, x, y, z, radius, height, name="disc"):
+    bm = bmesh.new()
+    bmesh.ops.create_cone(bm, cap_ends=True, segments=48, radius1=radius, radius2=radius, depth=height)
+    obj = mesh_object(name, bm, col, [mat])
+    obj.location = to_blender(x, y, z + height * 0.5)
+    return obj
+
+
+def ring(col, mat, x, y, z, radius, thick):
+    bpy.ops.mesh.primitive_torus_add(
+        major_radius=radius, minor_radius=thick, major_segments=64, minor_segments=8,
+        location=to_blender(x, y, z))
+    obj = bpy.context.active_object
+    obj.data.materials.append(mat)
+    link(obj, col)
+    return obj
+
+
+def build_bar(scene):
+    """O chão e os dois balcões vistos de cima, com a luz da luminária e a sombra
+    da mesa, assados numa imagem: na Godot é um desenho 2D atrás da mesa, sem
+    custo de luz no celular."""
+    col = new_collection("bar")
+    rng = np.random.default_rng(21)
+    edge = CUSHION_W + RAIL_W
+
+    floor = [material(f"tile{i}", hex_rgb(c), roughness=0.55) for i, c in enumerate(("6e3324", "a88a66"))]
+    size = 0.17
+    # O rejunte: sem ele, o neon do mundo brilharia entre os ladrilhos.
+    bm = bmesh.new()
+    box(bm, -2.0, -2.0, 4.0, 3.0, FLOOR_Z - 0.05, FLOOR_Z - 0.006)
+    mesh_object("grout", bm, col, [material("grout", hex_rgb("2a1c18"), roughness=0.9)])
+    for i in range(int(BAR_W / size) + 2):
+        for j in range(int(BAR_H / size) + 2):
+            x = TABLE_W * 0.5 - BAR_W * 0.5 + i * size
+            y = TABLE_H * 0.5 - BAR_H * 0.5 + j * size
+            plank(col, floor[(i + j) % 2], x + 0.002, y + 0.002, x + size - 0.002, y + size - 0.002, FLOOR_Z - 0.02, FLOOR_Z)
+
+    top = wood_shader("counter", "2a130b", "6b3a20", 5.0, 0.32, 0.6)
+    lip = wood_shader("lip", "1d0d08", "4a2614", 7.0, 0.3, 0.7)
+    brass = material("bar_brass", hex_rgb("c79a4b"), roughness=0.3, metallic=1.0)
+    for sign in (-1.0, 1.0):
+        near = -edge - COUNTER_GAP if sign < 0 else TABLE_W + edge + COUNTER_GAP
+        def span(a, b):
+            return (near + sign * a, near + sign * b) if sign > 0 else (near + sign * b, near + sign * a)
+        y0, y1 = TABLE_H * 0.5 - BAR_H * 0.5, TABLE_H * 0.5 + BAR_H * 0.5
+        x0, x1 = span(0.0, 0.055)
+        plank(col, lip, x0, y0, x1, y1, COUNTER_Z - 0.06, COUNTER_Z + 0.012)
+        x0, x1 = span(0.055, 0.061)
+        plank(col, brass, x0, y0, x1, y1, COUNTER_Z - 0.06, COUNTER_Z + 0.008)
+        at = 0.061
+        while at < 0.95:
+            wide = 0.13 + rng.random() * 0.03
+            x0, x1 = span(at, at + wide)
+            plank(col, top, x0, y0, x1, y1, COUNTER_Z - 0.04, COUNTER_Z)
+            at += wide + 0.0015
+
+    # Marcas de copo, tampinhas e bolachas: gente bebeu aqui.
+    stain = material("stain", hex_rgb("1a0b06"), roughness=0.15, coat=1.0)
+    caps = [material(f"cap{i}", hex_rgb(c), roughness=0.35, metallic=0.4) for i, c in enumerate(("c8a13a", "b8302a", "2c6a3f"))]
+    left, right = -edge - COUNTER_GAP, TABLE_W + edge + COUNTER_GAP
+    for x, y, r in [(left - 0.16, 0.565, 0.038), (left - 0.125, 0.60, 0.038), (right + 0.13, 0.50, 0.040),
+                    (left - 0.42, 0.15, 0.042), (right + 0.45, 0.80, 0.040), (right + 0.17, -0.09, 0.036)]:
+        ring(col, stain, x, y, COUNTER_Z - 0.0006, r, 0.0016)
+    for i, (x, y) in enumerate([(left - 0.40, 0.485), (left - 0.44, 0.44), (right + 0.40, 0.10),
+                                (right + 0.10, 1.32), (left - 0.12, 1.30), (left - 0.10, -0.27), (right + 0.42, 0.62)]):
+        disc(col, caps[i % 3], x, y, COUNTER_Z, 0.0145, 0.006, "cap")
+
+    # A mesa só faz sombra: quem a desenha é a Godot.
+    bm = bmesh.new()
+    prism(bm, rounded_rect(-edge, -edge, TABLE_W + edge, TABLE_H + edge, RAIL_CORNER), -APRON_DEPTH, RAIL_TOP)
+    table = mesh_object("table_shadow", bm, col, [])
+    table.visible_camera = False
+
+    world = bpy.data.worlds.new("bar_night")
+    world.use_nodes = True
+    world.node_tree.nodes["Background"].inputs["Color"].default_value = (0.05, 0.035, 0.11, 1)
+    world.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.7
+    scene.world = world
+
+    def area(name, x, y, z, sx, sy, energy, colour, target):
+        data = bpy.data.lights.new(name, "AREA")
+        data.shape = "RECTANGLE"
+        data.size, data.size_y, data.energy, data.color = sx, sy, energy, colour
+        obj = bpy.data.objects.new(name, data)
+        obj.location = to_blender(x, y, z)
+        obj.rotation_euler = (mathutils.Vector(to_blender(*target)) - obj.location).to_track_quat("-Z", "Y").to_euler()
+        scene.collection.objects.link(obj)
+
+    # A luminária sobre a mesa e, de longe, o neon da parede: roxo de um lado, azul do outro.
+    area("lamp", 1.0, 0.5, 1.5, 2.2, 1.0, 88, (1.0, 0.78, 0.52), (1.0, 0.5, 0.0))
+    area("neon_l", -1.5, 0.2, 0.7, 0.1, 1.6, 7, (0.85, 0.25, 1.0), (-0.5, 0.5, 0.0))
+    area("neon_r", 3.5, 0.8, 0.7, 0.1, 1.6, 7, (0.25, 0.55, 1.0), (2.5, 0.5, 0.0))
+
+    scene.render.engine = "CYCLES"
+    scene.cycles.samples = int(os.environ.get("POOL_SAMPLES", "96"))
+    scene.cycles.use_denoising = True
+    scene.view_settings.view_transform = "Standard"
+    data = bpy.data.cameras.new("bar_cam")
+    data.type = "ORTHO"
+    data.ortho_scale = BAR_W
+    cam = bpy.data.objects.new("bar_cam", data)
+    cam.location = to_blender(TABLE_W * 0.5, TABLE_H * 0.5, 4.0)
+    scene.collection.objects.link(cam)
+    scene.render.image_settings.file_format = "JPEG"
+    scene.render.image_settings.quality = 90
+    render(scene, cam, os.path.join(OUT, "bar.jpg"), BAR_PX, int(BAR_PX * BAR_H / BAR_W))
+
+
 def main():
     scene = reset()
     os.makedirs(os.path.join(OUT, "balls"), exist_ok=True)
+    # POOL_ONLY=bar faz só a imagem do boteco em volta da mesa.
+    if os.environ.get("POOL_ONLY") == "bar":
+        os.makedirs(RENDERS, exist_ok=True)
+        build_bar(scene)
+        return
     # POOL_ONLY=balls refaz só as texturas das bolas, sem tocar nos .glb.
     if os.environ.get("POOL_ONLY") == "balls":
         os.makedirs(RENDERS, exist_ok=True)
@@ -745,7 +920,10 @@ def main():
         "wood": material("wood", image=wood_img, roughness=0.6, coat=0.15),
         "pocket": material("pocket", hex_rgb("050404"), roughness=1.0),
         "cushion": material("cushion", hex_rgb(CUSHION_CLOTH), roughness=0.9),
-        "metal": material("metal", (0.82, 0.83, 0.86), roughness=0.25, metallic=1.0),
+        # Sem metal de verdade: no celular não há o que refletir, e o aro virava branco puro.
+        "brass": material("brass", hex_rgb("b98a3c"), roughness=0.5),
+        "pearl": material("pearl", hex_rgb("e9dcc0"), roughness=0.45),
+        "chalk": material("chalk", hex_rgb("3f9348"), roughness=1.0),
         "tip": material("tip", hex_rgb("4b7fb5"), roughness=0.8),
         "ferrule": material("ferrule", hex_rgb("efe6d8"), roughness=0.3),
         "shaft": material("shaft", hex_rgb("d9b27c"), roughness=0.35),

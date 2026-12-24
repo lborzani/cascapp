@@ -23,6 +23,8 @@ extends TableMatch
 
 ## Respiro depois de a mesa parar, antes de a vez seguinte começar.
 const AFTER_SHOT := 0.35
+## O mesmo depois da última tacada: quem ganhou vibra antes de o painel cobrir a mesa.
+const AFTER_LAST := 1.6
 ## Quanto o bot "pensa" antes de tacar. Ele não pensa — escolhe entre candidatos
 ## simulados —, mas sem a pausa a vez dele acontece entre dois quadros.
 const BOT_THINK := 0.7
@@ -34,9 +36,15 @@ const BUTTON_TOP := 12.0
 const SEAT_TOP := 84.0
 const SEAT_BOTTOM := SEAT_TOP + PoolSeat.TALL
 
+## O chão e o balcão vistos de cima (`art/pool/build_pool.py`, `build_bar`), e
+## quanto a imagem cobre, em unidades de mesa.
+const BAR := preload("res://assets/pool/bar.jpg")
+const BAR_SPAN := Vector2(3.7, 2.4)
+
 var _rules := PoolRules.new()
 
 var _view: PoolView = null
+var _bar := TextureRect.new()
 ## Os dois jogadores, o assento 0 à esquerda.
 var _seats: Array[PoolSeat] = []
 ## Os botões de cada faixa: sair e relatar à esquerda, conversa e regras à direita.
@@ -94,6 +102,13 @@ func _build() -> void:
 	background.color = AppTheme.BACKGROUND
 	add_child(background)
 
+	# O boteco em volta da mesa, atrás de tudo: vai até a borda do vidro, fora da
+	# área segura.
+	_bar.texture = BAR
+	_bar.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_bar)
+
 	var safe := SafeAreaMargin.new()
 	safe.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(safe)
@@ -109,6 +124,7 @@ func _build() -> void:
 
 	for seat in 2:
 		var player := PoolSeat.new()
+		player.avatar.side = 1.0 if seat == 0 else -1.0
 		_seats.append(player)
 		stage.add_child(player)
 		var corner := HBoxContainer.new()
@@ -147,6 +163,8 @@ func _lay_out() -> void:
 		_place(_seats[side], _view.lane_rect(side, SEAT_TOP, SEAT_BOTTOM))
 		var corner := _view.lane_rect(side, BUTTON_TOP, SEAT_TOP)
 		_place(_corners[side], Rect2(corner.position, Vector2(corner.size.x, BUTTON)))
+	var span := BAR_SPAN * _view.unit()
+	_place(_bar, Rect2(_view.global_position - global_position + (_view.size - span) * 0.5, span))
 	var table := _view.lane_rect(0, 0.0, PoolView.STAGE)
 	var cloth := Rect2(table.size.x, 0.0, _view.size.x - table.size.x * 2.0, 46.0)
 	_place(_banner, Rect2(Vector2(cloth.position.x, _view.size.y * 0.5 - 23.0), cloth.size))
@@ -279,6 +297,7 @@ func _play(move: Move) -> void:
 	_view.hint = ""
 	var seat := PoolRules.turn_of(table)
 	var before := PoolRules.seat_group(table, seat)
+	var had := [PoolRules.trophies(table, 0).size(), PoolRules.trophies(table, 1).size()]
 
 	_rules.apply_move(table, move)
 	Sound.play(Sound.Cue.MOVE)
@@ -289,8 +308,9 @@ func _play(move: Move) -> void:
 	if not is_inside_tree() or _state != table:
 		return
 	_view.state = table
+	_react(seat, had)
 	_announce(seat, before)
-	await _wait(AFTER_SHOT)
+	await _wait(AFTER_SHOT if _champion() == -1 else AFTER_LAST)
 	if not is_inside_tree() or _state != table:
 		return
 
@@ -300,6 +320,29 @@ func _play(move: Move) -> void:
 		_finish(champion)
 		return
 	_refresh()
+
+
+## Os avatares reagem ao que a tacada de `seat` causou; `had` são as bolas que cada
+## um tinha tirado antes dela.
+func _react(seat: int, had: Array) -> void:
+	if _champion() != -1:
+		_celebrate(_champion())
+		return
+	var rival := 1 - seat
+	var gave := PoolRules.trophies(_state, rival).size() > int(had[rival])
+	if int(_state.meta.get(PoolRules.HAND, 0)) == PoolRules.HAND_ANYWHERE or gave:
+		_seats[seat].avatar.react(PoolAvatar.Mood.LAMENT)
+	elif PoolRules.trophies(_state, seat).size() > int(had[seat]):
+		_seats[seat].avatar.react(PoolAvatar.Mood.CHEER)
+	if gave:
+		_seats[rival].avatar.react(PoolAvatar.Mood.CHEER)
+
+
+## O fim: quem ganhou vibra e quem perdeu lamenta, até a revanche.
+func _celebrate(champion: int) -> void:
+	for seat in _seats.size():
+		var won := champion == seat or champion == -2
+		_seats[seat].avatar.react(PoolAvatar.Mood.CHEER if won else PoolAvatar.Mood.LAMENT, INF)
 
 
 ## O que a tacada causou, e só quando ele não está à vista.
@@ -372,6 +415,8 @@ func _play_remote(move: Move) -> void:
 func _clear_view() -> void:
 	_view.enabled = false
 	_view.play([], [])
+	for player in _seats:
+		player.avatar.settle()
 
 
 func _on_opponent_left() -> void:
@@ -394,7 +439,7 @@ func _refresh() -> void:
 		player.title = _seat_name(seat)
 		player.detail = _seat_detail(seat)
 		player.look = {} if _is_bot(seat) else seat_look(seat)
-		player.photo = _portrait(seat)
+		player.avatar.look = _outfit(seat)
 		player.tint = _seat_color(seat)
 		player.active = seat == turn and _champion() == -1
 		player.slots = 7 if PoolRules.has_cue_ball(_state) else PoolRules.KNOCKOUT_PER_GROUP
@@ -415,13 +460,12 @@ func _hint_text() -> String:
 	return "Vez da máquina" if Game.mode == Game.Mode.SOLO else "Vez de %s" % _seat_name(turn)
 
 
-## A foto da conta, para quem joga neste aparelho, ou o busto do avatar. Máquinas
-## e o segundo jogador do mesmo aparelho ganham um sorteado pelo assento, como no
-## boliche.
-func _portrait(seat: int) -> Texture2D:
+## O que o avatar do assento veste. Máquinas e o segundo jogador do mesmo aparelho
+## ganham um visual sorteado pelo assento, como no boliche.
+func _outfit(seat: int) -> Dictionary:
 	if _is_bot(seat) or (Game.mode != Game.Mode.ONLINE and seat != Game.local_seat):
-		return AvatarBust.texture(Cosmetics.random_look(seat))
-	return Account.local_portrait() if seat == Game.local_seat else AvatarBust.texture(seat_look(seat))
+		return Cosmetics.random_look(seat)
+	return seat_look(seat)
 
 
 ## As bolas que o assento já tirou: o número na Bola 8, a cor no mata-mata.
@@ -476,6 +520,8 @@ func _seat_name(seat: int) -> String:
 
 func _finish(champion: int) -> void:
 	Sound.play(Sound.Cue.WIN)
+	# De novo, para quem volta da rede com a partida já acabada.
+	_celebrate(champion)
 	_view.enabled = false
 	_view.hint = ""
 	if champion == -2:

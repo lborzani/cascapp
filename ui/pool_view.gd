@@ -207,6 +207,11 @@ var _spin_center := Vector2.ZERO
 var _spin_radius := 0.0
 var _strip := Rect2()
 
+## A luz da luminária caindo do meio para as pontas, por cima da mesa.
+var _dusk := GradientTexture2D.new()
+
+var _shine: Shine = null
+
 var _viewport: SubViewport = null
 var _camera: Camera3D = null
 var _lamp: DirectionalLight3D = null
@@ -222,10 +227,14 @@ var _materials := {}
 
 func _ready() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	# O taco sai pela borda da mesa, e sem recorte ele atravessaria a coluna dos
-	# jogadores. Recortado, ele some pela borda — que é o que um taco faz quando o
-	# jogador se afasta da mesa.
-	clip_contents = true
+	_dusk.gradient = Gradient.new()
+	_dusk.gradient.offsets = PackedFloat32Array([0.35, 1.0])
+	_dusk.gradient.colors = PackedColorArray([Color(0.03, 0.01, 0.05, 0.0), Color(0.03, 0.01, 0.05, 0.40)])
+	_dusk.fill = GradientTexture2D.FILL_RADIAL
+	_dusk.fill_from = Vector2(0.5, 0.5)
+	_dusk.fill_to = Vector2(1.08, 0.5)
+	_dusk.width = 256
+	_dusk.height = 256
 	_build_world()
 	resized.connect(_on_resized)
 	_on_resized()
@@ -299,6 +308,9 @@ func _build_world() -> void:
 	_viewport.add_child(_cue)
 	_dress_cue()
 
+	_shine = Shine.new()
+	add_child(_shine)
+
 
 ## A câmera enquadra a mesa inteira no tamanho que o controle tiver, e a
 ## [SubViewport] renderiza na densidade de pixels da tela: no tamanho lógico, o
@@ -331,6 +343,7 @@ func _on_resized() -> void:
 func _render() -> void:
 	if _viewport == null:
 		return
+	_shine.visible = enabled and _stroke == null and not bare
 	var live := _playing or not _sinks.is_empty() or not _fingers.is_empty()
 	_viewport.render_target_update_mode = (
 		SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_ONCE
@@ -813,10 +826,17 @@ func _layout() -> void:
 	_spin_center = Vector2(left, 628.0) * _k
 	_spin_radius = 52.0 * u * _k
 	_strip = _box(right - 46.0 * u, 384.0, 92.0 * u, 324.0)
+	_shine.position = Vector2(_strip.get_center().x - 5.5 * _k, _strip.position.y + 85.0 * _k)
+	_shine.size = Vector2(11.0 * _k, _strip.end.y - 4.0 * _k - _shine.position.y)
 
 
 func _box(x: float, y: float, w: float, h: float) -> Rect2:
 	return Rect2(Vector2(x, y) * _k, Vector2(w, h) * _k)
+
+
+## Pixels por unidade de mesa: a cena põe o balcão em volta nesta medida.
+func unit() -> float:
+	return _scale
 
 
 ## A faixa de um lado (0 esquerda, 1 direita), de `top` até `bottom` na régua dos
@@ -867,6 +887,7 @@ func _draw() -> void:
 		draw_texture_rect(_viewport.get_texture(), Rect2(Vector2.ZERO, size), false)
 	if state == null or bare:
 		return
+	draw_texture_rect(_dusk, Rect2(Vector2.ZERO, size), false)
 	# A mira corre por cima das bolas: ela é informação, não objeto. O taco é 3D
 	# e mora na cena.
 	_draw_kitchen()
@@ -876,7 +897,10 @@ func _draw() -> void:
 	_draw_plate()
 	# O taco passa por baixo das faixas: escurecido, não disputa com os controles.
 	for side in 2:
-		draw_rect(lane_rect(side, 0.0, STAGE), Color(AppTheme.BACKGROUND, 0.75))
+		var lane := lane_rect(side, 0.0, STAGE)
+		# Até a borda do vidro: a câmera do celular afasta a mesa, não o balcão.
+		lane = lane.grow_side(SIDE_LEFT if side == 0 else SIDE_RIGHT, 400.0)
+		draw_rect(lane, Color(AppTheme.BACKGROUND, 0.26))
 	_draw_wheel()
 	_draw_spin_ball()
 	_draw_strip()
@@ -1177,3 +1201,38 @@ func _impact(direction: Vector2) -> Dictionary:
 			best = stop
 			hit = ball
 	return {"ball": hit, "stop": best}
+
+
+## O brilho que desce pelo taco da faixa enquanto ela espera o dedo: é o convite
+## para puxar. Um nó à parte, para a mesa não ser redesenhada por causa dele.
+class Shine extends Control:
+	const EVERY := 2.4
+	const TRAVEL := 0.9
+
+	var _time := 0.0
+
+	func _init() -> void:
+		mouse_filter = MOUSE_FILTER_IGNORE
+
+	func _process(delta: float) -> void:
+		var before := _time
+		_time = fmod(_time + delta, EVERY)
+		if is_visible_in_tree() and minf(before, _time) < TRAVEL:
+			queue_redraw()
+
+	func _draw() -> void:
+		if _time >= TRAVEL:
+			return
+		var tall := size.y * 0.22
+		var y := lerpf(-tall, size.y, _time / TRAVEL)
+		for half in 2:
+			var from := clampf(y + tall * 0.5 * half, 0.0, size.y)
+			var to := clampf(y + tall * 0.5 * (half + 1), 0.0, size.y)
+			var clear := Color(1, 1, 1, 0.0)
+			var lit := Color(1, 1, 1, 0.55)
+			var first := clear if half == 0 else lit
+			var last := lit if half == 0 else clear
+			draw_polygon(
+				PackedVector2Array([Vector2(0.0, from), Vector2(size.x, from), Vector2(size.x, to), Vector2(0.0, to)]),
+				PackedColorArray([first, first, last, last])
+			)
