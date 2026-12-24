@@ -6,11 +6,18 @@ extends SceneTree
 ##
 ## O que se cobra: a volta só conta pelos checkpoints em ordem (atalho e ré não
 ## contam), a ajuda vai para quem está atrás e nunca para o líder, e 6 bots
-## correm 3 voltas em cada pista, todos chegam, nenhum fica parado mais de 3 s nem
-## cai da pista, a volta no Médio leva de 40 a 60 s, e o Difícil é mais rápido que
-## o Médio, que é mais rápido que o Fácil.
+## correm a prova inteira em cada pista, todos chegam, nenhum fica parado mais de 3 s
+## nem cai da pista, a volta no Médio leva o tempo de [constant TRACKS], e o Difícil é
+## mais rápido que o Médio, que é mais rápido que o Fácil. A semente é fixa: a mesma
+## corrida toda vez.
 ##
 ## Com o nome de uma pista depois de `--`, corre só nela.
+
+## Cada pista: as voltas e quanto a volta no Médio pode levar (s).
+const TRACKS := {
+	"metropole": [3, 40.0, 60.0], "orla": [3, 40.0, 60.0], "salao": [3, 40.0, 60.0],
+	"serra": [2, 80.0, 105.0], "parque": [2, 80.0, 105.0], "vila": [2, 80.0, 105.0],
+}
 
 ## Uma corrida que passa disto (s de prova) não terminou.
 const RACE_LIMIT := 300.0
@@ -34,6 +41,14 @@ func _rules() -> void:
 		at += 1.0
 	_check(race.finished(0), "3 voltas andando para a frente terminam a prova (aos %.0f m)" % (at - 112.0))
 	_check(absf(at - 112.0 - 3 * 120.0 - 9.0) < 2.0, "e terminam ao cruzar a linha na 3ª volta")
+
+	race = KartRace.new(120.0, 1, 12, 2)
+	at = 112.0
+	while not race.finished(0) and at < 120.0 * 5:
+		race.time += 0.1
+		race.update(0, at)
+		at += 1.0
+	_check(absf(at - 112.0 - 2 * 120.0 - 9.0) < 2.0 and race.lap_of(0) == 2, "numa pista de 2 voltas, terminam na 2ª")
 
 	print("atalho e ré")
 	race = KartRace.new(120.0, 1, 12)
@@ -73,8 +88,7 @@ func _rules() -> void:
 
 func _races() -> void:
 	var only := OS.get_cmdline_user_args()
-	var tracks: Array = ["metropole", "orla", "salao"]
-	for track: String in tracks:
+	for track: String in TRACKS:
 		if only.is_empty() or track in only:
 			await _track_races(track)
 	if _failures == 0:
@@ -92,6 +106,7 @@ func _track_races(track: String) -> void:
 		scene.track = track
 		scene.autopilot = true
 		scene.level = level
+		scene.race_seed = 1
 		root.add_child(scene)
 		await process_frame
 		var started := Time.get_ticks_msec()
@@ -126,14 +141,15 @@ func _track_races(track: String) -> void:
 		means.append(mean)
 		var label: String = Bot.LEVELS[level]["label"]
 		print("%s: %d de %d chegaram, média %.1f s (%.1f s por volta), parado no máximo %.1f s, %d ms" % [
-			label, times.size(), scene.racers, mean, mean / KartRace.LAPS, worst_stop, Time.get_ticks_msec() - started])
+			label, times.size(), scene.racers, mean, mean / race.laps, worst_stop, Time.get_ticks_msec() - started])
 		_check(times.size() == scene.racers, "%s: todos chegam" % label)
 		_check(worst_stop <= 3.0, "%s: ninguém fica parado mais de 3 s" % label)
 		_check(not fell, "%s: ninguém cai da pista" % label)
+		_check(race.laps == TRACKS[track][0], "%s: %d voltas" % [label, race.laps])
 		scene.queue_free()
 		await process_frame
-	var lap := means[1] / KartRace.LAPS
-	_check(lap >= 40.0 and lap <= 60.0, "a volta no Médio leva de 40 a 60 s (%.1f)" % lap)
+	var lap: float = means[1] / TRACKS[track][0]
+	_check(lap >= TRACKS[track][1] and lap <= TRACKS[track][2], "a volta no Médio leva de %d a %d s (%.1f)" % [TRACKS[track][1], TRACKS[track][2], lap])
 	_check(means[2] < means[1] and means[1] < means[0], "Difícil mais rápido que Médio, Médio mais rápido que Fácil")
 
 

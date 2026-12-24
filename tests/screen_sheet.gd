@@ -974,10 +974,10 @@ func _stage_kart_finish(scene: Node, ahead: int) -> void:
 	Game.match_started_at = 0  # não entra no histórico do aparelho
 	scene.race.time = 151.42
 	for i in scene.racers:
-		scene.race.racers[i].distance = scene.race.length * KartRace.LAPS - 12.0 * (i + 1)
+		scene.race.racers[i].distance = scene.race.length * scene.laps - 12.0 * (i + 1)
 	for i in ahead + 1:
 		var racer: KartRace.Racer = scene.race.racers[i if i < ahead else scene.player]
-		racer.lap = KartRace.LAPS + 1
+		racer.lap = scene.laps + 1
 		racer.finish = 147.0 + i * 1.7
 	scene._show_result()
 

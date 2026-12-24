@@ -15,7 +15,8 @@ extends RefCounted
 
 ## Por nível (o índice de `Bot.LEVELS`: Fácil, Médio, Difícil).
 ## `speed`: a máxima, em fração da do jogador. `wander`: até quantos metros a
-## faixa sai do meio. `corner`: a fração da máxima na curva mais fechada.
+## faixa sai do meio, numa pista de 10 m; na mais larga, na mesma proporção.
+## `corner`: a fração da máxima na curva mais fechada.
 const LEVELS := [
 	{"speed": 0.86, "wander": 2.6, "corner": 0.55, "drift": false},
 	{"speed": 0.93, "wander": 1.6, "corner": 0.62, "drift": true},
@@ -110,7 +111,7 @@ func _pick_lane(dt: float) -> void:
 	_lane_timer -= dt
 	if _lane_timer <= 0.0:
 		_lane_timer = _rng.randf_range(2.0, 5.0)
-		var wander: float = _level["wander"]
+		var wander: float = _level["wander"] * _half / 5.0
 		_lane_goal = _rng.randf_range(-wander, wander)
 
 

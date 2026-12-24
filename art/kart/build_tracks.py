@@ -1,10 +1,13 @@
-"""Gera as três pistas do kart do Cascapp: ruas da Metrópole, orla e salão gigante.
+"""Gera as pistas do kart do Cascapp: três curtas (ruas da Metrópole, orla e salão
+gigante) e três grandes (serra, parque à noite e vila nevada, por ora no cinza: só
+asfalto, mureta e uns blocos para sentir a velocidade).
 
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --python art/kart/build_tracks.py
     ... build_tracks.py -- orla            só uma pista
     ... build_tracks.py -- --layout        só confere o traçado e não grava nada
 
-Plano "2026-12-06 - Cascapp kart com os avatares" no vault, Fase 4. Saídas:
+Planos "2026-12-06 - Cascapp kart com os avatares" (Fase 4) e "2026-12-24 - Cascapp
+kart campeonato, peças e itens" (Fases 1 e 2) no vault. Saídas:
 - art/kart/renders/pista_<nome>.png   a folha: o traçado visto de cima e três
   pontos na câmera do jogo;
 - assets/kart/tracks/<nome>.glb       `road*` e `wall*` têm colisão (`road_ghost`
@@ -12,7 +15,8 @@ Plano "2026-12-06 - Cascapp kart com os avatares" no vault, Fase 4. Saídas:
   é o cenário, em blocos de CHUNK m para a câmera descartar o que não vê;
   `detail_*` e `simple_*` são os mesmos prédios, inteiros e só com as faces
   grandes: a Godot troca um pelo outro com a distância;
-- assets/kart/tracks/<nome>.json      a linha central (eixos da Godot), e o céu.
+- assets/kart/tracks/<nome>.json      a linha central (eixos da Godot), a largura, as
+  voltas da corrida e o céu.
 
 O traçado é uma volta de retas ligadas por arcos (vértice e raio), amostrada a
 cada STEP m; a altura vem de pontos-chave ao longo da volta. A cor vai nos
@@ -49,13 +53,23 @@ CITY = os.path.join(ROOT, "assets", "metropole")
 FONT = os.path.join(ROOT, "assets", "fonts", "Fredoka-Variable.ttf")
 V = mathutils.Vector
 
-HALF = 5.0  # meia largura da pista (ROAD_WIDTH em scenes/kart_match.gd)
 WALL_H = 0.9
 WALL_T = 0.5
 STEP = 2.5
 CHUNK = 60.0
 BLOCK = 30.0  # os prédios, que mudam de versão com a distância
-EDGE = HALF + WALL_T
+
+
+def set_width(half):
+    """A largura muda de pista para pista: `HALF` é a metade dela, `EDGE` vai até o lado
+    de fora da mureta e `LANES` são as faixas do asfalto, de lado a lado (zebra, linha,
+    pista, eixo, pista, linha, zebra)."""
+    global HALF, EDGE, LANES
+    HALF, EDGE = half, half + WALL_T
+    LANES = [-HALF, 0.6 - HALF, 0.8 - HALF, -0.1, 0.1, HALF - 0.8, HALF - 0.6, HALF]
+
+
+set_width(5.0)
 
 
 def rgb(code):
@@ -400,10 +414,6 @@ class Track:
 
 # --- a pista ------------------------------------------------------------------
 
-# As faixas do asfalto, de lado a lado: zebra, linha, pista, eixo, pista, linha, zebra.
-LANES = [-HALF, -4.4, -4.2, -0.1, 0.1, 4.2, 4.4, HALF]
-
-
 class World:
     def __init__(self, track, seed):
         self.track = track
@@ -429,7 +439,7 @@ class World:
             j = (i + 1) % tr.n
             if ghost(i):
                 self.ghost.poly([self.edge(i, -HALF), self.edge(i, HALF), self.edge(j, HALF), self.edge(j, -HALF)], "ffffff")
-                for a, b, lane in ((-HALF, -4.4, 0), (4.4, HALF, 6)):
+                for a, b, lane in ((LANES[0], LANES[1], 0), (LANES[6], LANES[7], 6)):
                     up = 0.02
                     self.scenery.poly([self.edge(i, a, up), self.edge(i, b, up), self.edge(j, b, up), self.edge(j, a, up)],
                                       paint(i, lane))
@@ -592,7 +602,7 @@ class World:
         """A linha quadriculada e o pórtico da largada."""
         tr = self.track
         for row in range(2):
-            for k in range(10):
+            for k in range(round(2 * HALF)):
                 x0 = -HALF + k
                 a = V(self.edge(0, x0, 0.03)) + V((*tr.t[0], 0)) * row
                 r, t = V((*tr.r[0], 0)), V((*tr.t[0], 0))
@@ -604,9 +614,11 @@ class World:
             beam(self.scenery, q - up * 2.5, q + up * 6.6, 0.28, post, n=6)
         for d in (-0.25, 0.25):
             f = c + t * d
-            self.scenery.poly([f + side * -6 + up * 4.9, f + side * 6 + up * 4.9, f + side * 6 + up * 6.5, f + side * -6 + up * 6.5], band)
-            for k in range(24):
-                x = -6 + k * 0.5
+            reach = EDGE + 0.5
+            self.scenery.poly([f + side * -reach + up * 4.9, f + side * reach + up * 4.9, f + side * reach + up * 6.5,
+                               f + side * -reach + up * 6.5], band)
+            for k in range(round(4 * reach)):
+                x = -reach + k * 0.5
                 z = 4.9
                 g = f + t * math.copysign(0.02, d)
                 self.scenery.poly([g + side * x + up * z, g + side * (x + 0.5) + up * z, g + side * (x + 0.5) + up * (z + 0.3),
@@ -1231,7 +1243,61 @@ def salao(track):
 # grade precisa de 23 m de reta atrás), `heights(m, L)` os pontos-chave da altura
 # (m[i] é onde fica o meio da curva i), e `shots` os três pontos das fotos.
 
+def plain(track, title):
+    """A pista no cinza, para dirigir antes da arte."""
+    w = World(track, 5)
+
+    def paint(i, lane):
+        if lane in (0, 6):
+            return w.zebra(i) if abs(track.bend[i]) > 1 / 40 else "6a6d74"
+        if lane in (1, 5):
+            return "f4f1ea"
+        return "d8d8d8" if lane == 3 and i % 4 < 2 else "565a63"
+
+    w.surface(paint)
+    w.walls(lambda i, s: (("cfd2d6", "f1f2f4") if i % 2 else ("b9bdc3", "f1f2f4")), lambda i: [(-1.6, "8b8f96")])
+    w.chevrons("23222a", "f2c230")
+    w.start("8b8f96", "3a3d45", "f4f1ea", title)
+    w.terrain(lambda x, y, z: "8f9c8a" if (int(x // 8) + int(y // 8)) % 2 else "98a593")
+    for s in np.arange(0, track.length, 9.0):
+        for side in (-1, 1):
+            size, height = w.rnd.uniform(2, 3.5), w.rnd.uniform(2, 7)
+            at = track.at(s, side * (EDGE + w.rnd.uniform(3, 7)))
+            block = Soup()
+            box(block, (-size / 2, -size / 2, -2), (size / 2, size / 2, height), "a9adb5", "c3c6cc")
+            w.put(block.shape(), at.x, at.y, s, (size, size), margin=0.5)
+    return w
+
+
+# `half` é a meia largura (m) e `laps` as voltas da corrida.
 TRACKS = {
+    "serra": {
+        "title": "Serra", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": lambda t: plain(t, "SERRA"), "half": 6.0, "laps": 2,
+        # Sobe em três rampas ligadas por grampos, cruza o alto (o túnel) e desce em zigue-zague.
+        "corners": [(0, -95, 20), (0, 100, 17), (168, 104, 14.5), (168, 72, 14.5), (42, 66, 14.5), (42, 34, 14.5), (232, 42, 19), (252, -45, 21),
+                    (195, -88, 20), (146, -26, 19), (92, -84, 19), (58, -34, 15), (36, -128, 17)],
+        "start": 36,
+        "heights": lambda m, L: [(m[1] + 10, 0), (m[2], 4.5), (m[4], 9), (m[6] - 90, 14), (m[7], 14), (m[9], 8), (m[11], 3), (m[0] - 5, 0)],
+        "shots": lambda m, L: [L - 13, m[3] - 20, m[8] + 20],
+    },
+    "parque": {
+        "title": "Parque", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": lambda t: plain(t, "PARQUE"), "half": 7.0, "laps": 2,
+        # Larga e rápida: dois U de raio longo em volta das atrações e uma reta de 180 m.
+        "corners": [(0, -120, 23), (0, 108, 23), (50, 112, 23), (62, 18, 21), (122, 34, 21), (112, 128, 23), (166, 140, 23), (184, 2, 22), (252, 12, 23),
+                    (262, -78, 23), (176, -112, 22), (112, -48, 21), (60, -146, 22)],
+        "start": 36,
+        "heights": lambda m, L: [(m[2], 0), (m[3], 0), (m[5] - 20, 6), (m[6] + 25, 6), (m[7] - 5, 0), (m[9], 0), (m[11], 3), (m[12], 0)],
+        "shots": lambda m, L: [L - 13, m[5] - 20, m[8] + 20],
+    },
+    "vila": {
+        "title": "Vila nevada", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": lambda t: plain(t, "VILA"), "half": 6.0, "laps": 2,
+        # As esquinas da vila primeiro; depois a margem do lago, em curvas abertas.
+        "corners": [(0, -92, 16), (0, 76, 14), (62, 76, 14), (62, 138, 14), (134, 138, 15), (134, 52, 15), (196, 46, 16), (212, 122, 20), (284, 132, 23),
+                    (334, 66, 30), (322, -22, 28), (252, -66, 23), (190, -18, 20), (128, -92, 20), (66, -58, 18)],
+        "start": 30,
+        "heights": lambda m, L: [(m[2], 0), (m[4], 6), (m[5], 6), (m[7], 0), (m[11], 0), (m[13], 3), (m[0], 0)],
+        "shots": lambda m, L: [L - 13, m[4] - 20, m[9] + 10],
+    },
     "metropole": {
         "title": "Ruas da Metrópole", "sky": "9fd3f2", "ambient": ("c9d6e8", 0.55), "sun": 3.2, "build": metropole,
         "corners": [(0, -75, 16), (0, 75, 16), (50, 75, 14), (50, 25, 13), (95, 25, 13), (95, 80, 15), (150, 80, 15), (150, -10, 20),
@@ -1432,9 +1498,12 @@ def main():
     os.makedirs(RENDERS, exist_ok=True)
     for name in names:
         spec = TRACKS[name]
+        half, laps = spec.get("half", 5.0), spec.get("laps", 3)
+        set_width(half)
         track = Track(spec["corners"], spec["start"], spec["heights"])
         failed |= bool(track.check(name))
         data = {"title": spec["title"], "sky": spec["sky"], "ambient": spec["ambient"][0],
+                "width": 2 * half, "laps": laps,
                 "points": [[round(float(v), 3) for v in (x, z, -y)] for x, y, z in track.p]}
         if "--layout" in args:
             continue

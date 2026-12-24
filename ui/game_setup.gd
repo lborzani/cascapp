@@ -343,7 +343,7 @@ func _select_clock(index: int) -> void:
 func _build_formats() -> void:
 	_clear(_formats)
 	var formats := Game.formats_of(game_id)
-	# As pistas do kart são três cartões com miniatura; os outros formatos, chips.
+	# As pistas do kart são cartões com miniatura, três por linha; os outros formatos, chips.
 	var tracks: bool = not formats.is_empty() and formats[0].has("track")
 	_formats.columns = 3 if tracks else 2
 	(_section("format").get_child(0) as Label).text = "PISTA" if tracks else ("PONTOS" if game_id == Game.VOLLEY else "FORMATO")

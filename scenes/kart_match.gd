@@ -1,7 +1,7 @@
 extends Node3D
 
-## A corrida de kart: o jogador e 5 bots, 3 voltas (plano "Cascapp kart com
-## os avatares").
+## A corrida de kart: o jogador e 5 bots, nas voltas que a pista pede (planos "Cascapp
+## kart com os avatares" e "Cascapp kart campeonato, peças e itens").
 ##
 ## A cena só liga as peças: a conta da corrida (`KartRace`: voltas, checkpoints,
 ## posições, ajuda a quem está atrás), quem dirige cada kart (o controle na tela
@@ -20,10 +20,12 @@ extends Node3D
 ## primeira pose dele chegar, quem o dirigia continua. Ver [member _holders].
 ##
 ## A pista vem do Blender (`art/kart/build_tracks.py`): o `.glb` com o asfalto, a
-## mureta e o cenário, e o `.json` com a linha central e as cores do céu.
+## mureta e o cenário, e o `.json` com a linha central, a largura, as voltas e as cores
+## do céu.
 
 const TRACK_PATH := "res://assets/kart/tracks/%s"
-const ROAD_WIDTH := 10.0
+## O tamanho aproximado de cada trecho da volta (m), que decide quantos checkpoints ela tem.
+const SECTION := 60.0
 ## A esta distância da câmera (m, até o meio do bloco) os prédios trocam para a
 ## versão simples, com um terço dos triângulos.
 const SIMPLE_FROM := 65.0
@@ -73,6 +75,9 @@ var track := ""
 var link: Node = null
 
 var curve := Curve3D.new()
+## A largura do asfalto (m) e as voltas, da pista escolhida.
+var road_width := 10.0
+var laps := 3
 var karts: Array[Kart] = []
 var bots: Array[KartBot] = []
 var race: KartRace = null
@@ -135,6 +140,8 @@ func _ready() -> void:
 	if track.is_empty():
 		track = Game.KART_TRACKS[Game.kart_track]["track"]
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TRACK_PATH % track + ".json"))
+	road_width = data["width"]
+	laps = int(data["laps"])
 	_build_world(data)
 	_build_track(data)
 	for i in racers:
@@ -184,7 +191,8 @@ func _enter_room() -> void:
 ## e outras faixas para os bots.
 func start_race() -> void:
 	var chosen := level if level >= 0 else Game.bot_level
-	race = KartRace.new(curve.get_baked_length(), racers)
+	var length := curve.get_baked_length()
+	race = KartRace.new(length, racers, maxi(12, roundi(length / SECTION)), laps)
 	bots.clear()
 	_net = KartNet.new(racers)
 	_ranked = 0
@@ -197,7 +205,7 @@ func start_race() -> void:
 	var grid := _grid_order()
 	for i in racers:
 		var seed_value := race_seed * 31 + i
-		bots.append(KartBot.new(chosen, ROAD_WIDTH * 0.5, seed_value))
+		bots.append(KartBot.new(chosen, road_width * 0.5, seed_value))
 		var spot := _grid(grid.find(i))
 		karts[i].place(spot[0], spot[1])
 		_drive(karts[i], 0.0, false, false, false)
@@ -445,7 +453,7 @@ func _follow(i: int) -> void:
 	var frame := _frame(offset)
 	var side: Vector3 = frame[1]
 	var aside := (at - (frame[0] as Vector3)).dot(side)
-	var limit := ROAD_WIDTH * 0.5 - 0.5
+	var limit := road_width * 0.5 - 0.5
 	at += side * (clampf(aside, -limit, limit) - aside)
 	at.y += (frame[0] as Vector3).y - (_frame(offset - pose["ahead"])[0] as Vector3).y
 	pose["at"] = at
@@ -561,7 +569,7 @@ func _process(delta: float) -> void:
 	for each in karts:
 		spots.append(each.smooth().origin)
 	map.show_racers(spots)
-	hud.show_race(race.place_of(player), racers, race.lap_of(player), KartRace.LAPS, time, kart.physics.speed)
+	hud.show_race(race.place_of(player), racers, race.lap_of(player), laps, time, kart.physics.speed)
 
 
 func _drive(each: Kart, steer: float, gas: bool, brake: bool, drift: bool) -> void:
@@ -578,7 +586,8 @@ func _grid(i: int) -> Array:
 	var column := i % 2
 	var frame := _frame(curve.get_baked_length() - 8.0 - row * 6.0 - column * 3.0)
 	var side: Vector3 = frame[1]
-	return [frame[0] + side * (-2.4 if column == 0 else 2.4) + Vector3.UP * 0.3, frame[2]]
+	var aside := road_width * (-0.24 if column == 0 else 0.24)
+	return [frame[0] + side * aside + Vector3.UP * 0.3, frame[2]]
 
 
 func _name_of(i: int) -> String:

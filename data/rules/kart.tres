@@ -42,6 +42,6 @@ text = "Mais para o 1º, depois o 2º e o 3º."
 [resource]
 script = ExtResource("1_doc")
 title = "Kart"
-objective = "Chegue na frente depois de três voltas."
+objective = "Chegue na frente no fim da última volta."
 cards = Array[ExtResource("2_card")]([SubResource("start"), SubResource("drive"), SubResource("drift"), SubResource("turbo"), SubResource("track"), SubResource("podium")])
 notes = PackedStringArray("Antes de largar: escolha a pista e o nível dos cinco bots.", "Placar: a posição e a volta ficam no canto de cima.", "Mureta: bater nela tira velocidade.", "Fora da pista: o kart volta para o meio dela.", "Quem está atrás: corre um pouco mais. Quem lidera nunca recebe essa ajuda.", "Moedas: do 4º ao 6º também ganham.", "Sair no meio: a corrida não dá prêmio.")

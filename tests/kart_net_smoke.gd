@@ -26,7 +26,7 @@ func _init() -> void:
 	game = &"kart"
 	title = "kart em rede"
 	capacity = 6
-	option = preload("res://autoload/game_state.gd").kart_option(1, 2, 12345)
+	option = preload("res://autoload/game_state.gd").kart_option(3, 2, 12345)
 	looks = [{"kart": "kart_wood"}, {}, {"top": "x"}]
 
 
@@ -51,7 +51,7 @@ func _probe_race() -> void:
 	_open(2)
 	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._start_at != KartMatch.WAITING))
 	_check(_same(func(r: Node3D) -> Variant: return [r.track, r.level, r.race_seed]), "pista, nível e semente")
-	_check(_games[0].track == "orla" and _games[0].level == 2, "os que quem abriu escolheu")
+	_check(_games[0].track == "serra" and _games[0].level == 2, "os que quem abriu escolheu")
 	_check(_same(func(r: Node3D) -> Variant: return r._grid_order()), "a mesma grade: %s" % [_games[0]._grid_order()])
 	_check(_games[0]._grid_order().slice(0, 3).all(func(i: int) -> bool: return i >= 3), "com os bots na frente")
 	_check(_same(func(r: Node3D) -> Variant: return range(6).map(r._name_of)), "os mesmos nomes: %s" % [range(6).map(_games[0]._name_of)])
@@ -106,6 +106,17 @@ func _probe_race() -> void:
 		_check(stats.all(func(s: Dictionary) -> bool: return s["udp"] > s["relay"] * 3), "as poses foram pelo canal UDP: %s" % [stats])
 	else:
 		_check(stats.all(func(s: Dictionary) -> bool: return s["udp"] == 0 and s["relay"] > 100), "sem o canal, tudo pelo relay: %s" % [stats])
+
+	# No fim: a recusa fecha a rede do convidado.
+	# A versão antiga lê o número da sala de outro jeito e abriria outra pista.
+	var refusals: Array[String] = []
+	_links[1].join_failed.connect(func(reason: String) -> void: refusals.append(reason))
+	var invite: Dictionary = _links[0]._welcome()
+	var old_code: String = _links[0]._expected_code
+	_check(str(invite["code"]) != old_code, "a versão antiga não aceita o convite novo")
+	invite["code"] = old_code
+	_links[1]._on_welcome(invite)
+	_check(refusals == ["Os dois aparelhos precisam da mesma versão do app."], "e a nova recusa o convite antigo")
 
 
 func _probe_return(url: String) -> void:
@@ -255,7 +266,7 @@ func _probe_return(url: String) -> void:
 func _near_end(i: int) -> void:
 	var race: Node3D = _games[_games[0]._holders[i]]
 	var spot: Array = race._frame(race.curve.get_baked_length() - 6.0)
-	race.race.racers[i].lap = KartRace.LAPS
+	race.race.racers[i].lap = race.laps
 	race.race.racers[i].next = 0
 	# Lado a lado: seis corpos no mesmo ponto não têm para onde se empurrar.
 	race.karts[i].place(spot[0] + spot[1] * (i - 2.5) * 1.5 + Vector3.UP * 0.3, spot[2])

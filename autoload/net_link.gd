@@ -946,14 +946,15 @@ func _mark_connected() -> void:
 
 
 ## O carimbo das regras, colado no código do `welcome`. Muda quando a mesma
-## tacada passa a dar outra mesa: duas versões na mesma partida divergiriam na
-## primeira bola. A versão sem o carimbo lê "Código incorreto" e sai; a nova diz
+## tacada passa a dar outra mesa, ou quando o número da sala muda de formato (as
+## pistas do kart): duas versões na mesma partida divergiriam já no começo. A versão
+## sem o carimbo lê "Código incorreto" e sai; a nova diz
 ## o que houve (ver [method _on_welcome]).
 ##
 ## A atualização obrigatória não basta: o app aberto só pergunta de tempos em
 ## tempos, e a versão do navegador não pergunta.
 ## ponytail: só o convite confere; quem assiste e senta pela fila passa.
-const RULES_STAMP := {&"pool": "/2"}
+const RULES_STAMP := {&"pool": "/2", &"kart": "/2"}
 
 
 ## Tudo o que os outros precisam para jogar a mesma partida: qual jogo, quantos

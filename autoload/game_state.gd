@@ -317,6 +317,10 @@ const KART_TRACKS := [
 	{"label": "Metrópole", "value": 0, "track": "metropole"},
 	{"label": "Orla", "value": 1, "track": "orla"},
 	{"label": "Salão", "value": 2, "track": "salao"},
+	# As grandes: cerca de 1.150 m, com 2 voltas.
+	{"label": "Serra", "value": 3, "track": "serra"},
+	{"label": "Parque", "value": 4, "track": "parque"},
+	{"label": "Vila", "value": 5, "track": "vila"},
 ]
 
 ## Os limites de pontos do vôlei: ganha quem chega primeiro, sem abrir dois.
@@ -514,22 +518,23 @@ func host_option(id: StringName = game_id) -> int:
 	return 0
 
 
-## O kart leva a pista (2 bits), o nível dos bots (2 bits) e a semente da grade e dos
-## bots (20 bits).
+## O kart leva a pista (3 bits), o nível dos bots (2 bits) e a semente da grade e dos
+## bots (20 bits). Mudou aqui, muda o carimbo do kart em `RULES_STAMP` (`net_link.gd`):
+## a versão antiga abriria outra pista.
 static func kart_option(track: int, level: int, seed_value: int) -> int:
-	return track | (level << 2) | ((seed_value & 0xFFFFF) << 4)
+	return track | (level << 3) | ((seed_value & 0xFFFFF) << 5)
 
 
 static func kart_track_of(option: int) -> int:
-	return clampi(option & 3, 0, KART_TRACKS.size() - 1)
+	return clampi(option & 7, 0, KART_TRACKS.size() - 1)
 
 
 static func kart_level_of(option: int) -> int:
-	return clampi((option >> 2) & 3, 0, KartBot.LEVELS.size() - 1)
+	return clampi((option >> 3) & 3, 0, KartBot.LEVELS.size() - 1)
 
 
 static func kart_seed_of(option: int) -> int:
-	return ((option >> 4) & 0xFFFFF) + 1
+	return ((option >> 5) & 0xFFFFF) + 1
 
 
 ## O vôlei leva o limite (2 bits, a posição em [constant VOLLEY_POINTS]), o nível dos bots

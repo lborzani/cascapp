@@ -6,11 +6,12 @@ extends SceneTree
 ##
 ##   godot --path . --resolution 1200x800 --fixed-fps 60 --script res://tools/build_kart_thumbs.gd
 ##
+## Com nomes de pistas depois de `--`, só elas.
 ## Precisa de janela (com `--headless` a imagem sai preta).
 
 const SIZE := Vector2i(300, 200)
 ## O segundo da corrida em que cada pista mostra mais a cara dela.
-const MOMENTS := {"metropole": 27.0, "orla": 1.5, "salao": 1.5}
+const MOMENTS := {"metropole": 27.0, "orla": 1.5, "salao": 1.5, "serra": 28.0, "parque": 32.0, "vila": 1.5}
 
 
 func _initialize() -> void:
@@ -18,7 +19,10 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	var only := OS.get_cmdline_user_args()
 	for track: String in MOMENTS:
+		if not only.is_empty() and track not in only:
+			continue
 		var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
 		scene.track = track
 		scene.autopilot = true

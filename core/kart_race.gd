@@ -15,9 +15,8 @@ extends RefCounted
 ##
 ## A largada fica atrás da linha (no último trecho), com [member Racer.lap] 0:
 ## cruzar a linha pela primeira vez é o começo da volta 1, e cruzá-la com a
-## volta [constant LAPS] completa é a chegada.
+## volta [member laps] completa é a chegada.
 
-const LAPS := 3
 ## A ajuda a quem está atrás: até 8% a mais na velocidade máxima, toda ela a
 ## [constant ASSIST_RANGE] m ou mais do líder. Quem lidera nunca recebe.
 const ASSIST_MAX := 0.08
@@ -25,7 +24,7 @@ const ASSIST_RANGE := 80.0
 
 
 class Racer:
-	## 0 antes da largada; [constant LAPS] + 1 depois da chegada.
+	## 0 antes da largada; [member laps] + 1 depois da chegada.
 	var lap := 0
 	## O próximo trecho a entrar (o checkpoint seguinte).
 	var next := 0
@@ -38,14 +37,17 @@ class Racer:
 
 var length := 0.0
 var sections := 12
+## Quantas voltas tem a corrida: menos nas pistas grandes.
+var laps := 3
 ## O tempo de prova (s), contado desde a largada pelos ticks.
 var time := 0.0
 var racers: Array[Racer] = []
 
 
-func _init(track_length: float, count: int, track_sections := 12) -> void:
+func _init(track_length: float, count: int, track_sections := 12, race_laps := 3) -> void:
 	length = track_length
 	sections = track_sections
+	laps = race_laps
 	for i in count:
 		racers.append(Racer.new())
 
@@ -62,7 +64,7 @@ func update(i: int, offset: float) -> void:
 		racer.next = (racer.next + 1) % sections
 		if here == 0:
 			racer.lap += 1
-			if racer.lap > LAPS:
+			if racer.lap > laps:
 				racer.finish = time
 	# O trecho onde ele deve estar e o quanto andou nele (negativo de ré). No
 	# último trecho a volta ainda não subiu, e a conta emenda na linha.
@@ -71,9 +73,9 @@ func update(i: int, offset: float) -> void:
 	racer.distance = racer.lap * length + base + minf(into, section)
 
 
-## A volta para mostrar: de 1 a [constant LAPS].
+## A volta para mostrar: de 1 a [member laps].
 func lap_of(i: int) -> int:
-	return clampi(racers[i].lap, 1, LAPS)
+	return clampi(racers[i].lap, 1, laps)
 
 
 func finished(i: int) -> bool:
@@ -118,7 +120,7 @@ func finish_time(i: int) -> float:
 	var racer := racers[i]
 	if racer.finish >= 0.0:
 		return racer.finish
-	var total := (LAPS + 1) * length
+	var total := (laps + 1) * length
 	var run := racer.distance - length
 	var pace := run / time if time > 0.0 and run > 0.0 else 1.0
 	return time + (total - racer.distance) / maxf(pace, 1.0)
