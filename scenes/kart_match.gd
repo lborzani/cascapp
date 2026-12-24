@@ -698,6 +698,8 @@ func _build_world(data: Dictionary) -> void:
 	sun.rotation = Vector3(deg_to_rad(-55.0), deg_to_rad(35.0), 0.0)
 	# No modo do celular a luz com sombra é somada já em sRGB, e 0,85 estourava os claros.
 	sun.light_energy = 0.45 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 0.85
+	# Na pista noturna o sol cai; o escuro do cenário já vem pintado nos vértices.
+	sun.light_energy *= data.get("sun", 1.0)
 	sun.shadow_enabled = true
 	# Só os karts fazem sombra, e uma cascata basta: com quatro e o cenário, a
 	# sombra custava o dobro da imagem no celular.
@@ -725,10 +727,13 @@ func _build_track(data: Dictionary) -> void:
 	paint.vertex_color_is_srgb = true
 	paint.roughness = 0.9
 	paint.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# Lâmpadas e janelas acesas: a cor crua, sem luz de verdade na cena.
+	var glow: StandardMaterial3D = paint.duplicate()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	# A colisão é a malha do asfalto e da mureta; o cenário fica sem física.
 	var faces := PackedVector3Array()
 	for node: MeshInstance3D in model.find_children("*", "MeshInstance3D", true, false):
-		node.material_override = paint
+		node.material_override = glow if node.name.begins_with("glow") else paint
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if node.name.begins_with("road") or node.name.begins_with("wall"):
 			faces.append_array(node.mesh.get_faces())

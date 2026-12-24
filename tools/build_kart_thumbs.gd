@@ -11,7 +11,7 @@ extends SceneTree
 
 const SIZE := Vector2i(300, 200)
 ## O segundo da corrida em que cada pista mostra mais a cara dela.
-const MOMENTS := {"metropole": 27.0, "orla": 1.5, "salao": 1.5, "serra": 28.0, "parque": 32.0, "vila": 1.5}
+const MOMENTS := {"metropole": 27.0, "orla": 1.5, "salao": 1.5, "serra": 40.0, "parque": 6.0, "vila": 1.5}
 
 
 func _initialize() -> void:

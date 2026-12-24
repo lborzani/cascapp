@@ -1,6 +1,5 @@
 """Gera as pistas do kart do Cascapp: três curtas (ruas da Metrópole, orla e salão
-gigante) e três grandes (serra, parque à noite e vila nevada, por ora no cinza: só
-asfalto, mureta e uns blocos para sentir a velocidade).
+gigante) e três grandes (serra com túnel, parque à noite e vila nevada).
 
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --python art/kart/build_tracks.py
     ... build_tracks.py -- orla            só uma pista
@@ -14,9 +13,10 @@ kart campeonato, peças e itens" (Fases 1 e 2) no vault. Saídas:
   só colisão, sem desenho: ali quem aparece é o tampo do tabuleiro); `scenery_*`
   é o cenário, em blocos de CHUNK m para a câmera descartar o que não vê;
   `detail_*` e `simple_*` são os mesmos prédios, inteiros e só com as faces
-  grandes: a Godot troca um pelo outro com a distância;
+  grandes: a Godot troca um pelo outro com a distância; `glow_*` é o que brilha,
+  sem luz nem sombra;
 - assets/kart/tracks/<nome>.json      a linha central (eixos da Godot), a largura, as
-  voltas da corrida e o céu.
+  voltas da corrida, o céu e, na pista noturna, a força do sol (`sun`).
 
 O traçado é uma volta de retas ligadas por arcos (vértice e raio), amostrada a
 cada STEP m; a altura vem de pontos-chave ao longo da volta. A cor vai nos
@@ -133,6 +133,18 @@ def vertex_material():
     return mat
 
 
+def glow_material():
+    """O que brilha (lâmpada, janela acesa): a cor do vértice crua, sem luz nem sombra."""
+    mat = bpy.data.materials.new("glow")
+    mat.use_nodes = True
+    nodes, links = mat.node_tree.nodes, mat.node_tree.links
+    color, shine = nodes.new("ShaderNodeVertexColor"), nodes.new("ShaderNodeEmission")
+    color.layer_name = "Col"
+    links.new(color.outputs["Color"], shine.inputs["Color"])
+    links.new(shine.outputs[0], nodes["Material Output"].inputs["Surface"])
+    return mat
+
+
 def box(soup, lo, hi, color, top=None):
     (x0, y0, z0), (x1, y1, z1) = lo, hi
     p = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
@@ -178,9 +190,10 @@ def beam(soup, a, b, r, color, n=5):
 _texts = {}
 
 
-def text(soup, body, at, u, v, size, color):
-    """Texto plano centrado em `at`, com a linha ao longo de `u` e a altura em `v`."""
-    if body not in _texts:
+def text(soup, body, at, u, v, size, color, keep=1.0):
+    """Texto plano centrado em `at`, com a linha ao longo de `u` e a altura em `v`. `keep`
+    é a fração dos triângulos que fica, para o letreiro que se repete pela pista."""
+    if (body, keep) not in _texts:
         curve = bpy.data.curves.new("txt", "FONT")
         curve.body, curve.size, curve.resolution_u = body, 1.0, 1
         curve.align_x = curve.align_y = "CENTER"
@@ -189,9 +202,15 @@ def text(soup, body, at, u, v, size, color):
         obj = bpy.data.objects.new("txt", curve)
         bpy.context.scene.collection.objects.link(obj)
         me = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        _texts[body] = ([tuple(p.co) for p in me.vertices], [tuple(f.vertices) for f in me.polygons])
+        if keep < 1:
+            bpy.data.objects.remove(obj)
+            obj = bpy.data.objects.new("txt", me)
+            bpy.context.scene.collection.objects.link(obj)
+            obj.modifiers.new("less", "DECIMATE").ratio = keep
+            me = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        _texts[body, keep] = ([tuple(p.co) for p in me.vertices], [tuple(f.vertices) for f in me.polygons])
         bpy.data.objects.remove(obj)
-    verts, faces = _texts[body]
+    verts, faces = _texts[body, keep]
     at, u, v = V(at), V(u), V(v)
     for face in faces:
         soup.poly([at + u * verts[i][0] * size + v * verts[i][1] * size for i in face], color)
@@ -417,7 +436,7 @@ class Track:
 class World:
     def __init__(self, track, seed):
         self.track = track
-        self.road, self.ghost, self.wall, self.scenery = Soup(), Soup(), Soup(), Soup()
+        self.road, self.ghost, self.wall, self.scenery, self.glow = Soup(), Soup(), Soup(), Soup(), Soup()
         self.rnd = random.Random(seed)
         self.boxes = []
         self.blocks = {}  # {bloco: (prédios inteiros, prédios simples)}
@@ -543,8 +562,9 @@ class World:
                         return False
         return True
 
-    def put(self, shape, x, y, turn, size, scale=1.0, margin=0.0, z=None, tint=None):
-        """Põe se couber: `size` é (largura, fundo) já em metros. Devolve se coube."""
+    def put(self, shape, x, y, turn, size, scale=1.0, margin=0.0, z=None, tint=None, lit=None):
+        """Põe se couber: `size` é (largura, fundo) já em metros. `lit` é a parte do modelo
+        que brilha. Devolve se coube."""
         if not self.free(x, y, turn, *size, margin):
             return False
         self.boxes.append((x, y, turn, *size))
@@ -559,18 +579,26 @@ class World:
             far.add(simple(name), (x, y, z), turn, scale, tint)
         else:
             self.scenery.add(shape, (x, y, z), turn, scale, tint)
+        if lit:
+            self.glow.add(lit, (x, y, z), turn, scale)
         return True
+
+    def beside(self, s, side, out):
+        """O ponto a `out` m da mureta do lado `side`, e o giro de quem olha para a pista."""
+        r = self.track.r[self.track.index(s)] * side
+        q = self.track.at(s, side * (EDGE + out))
+        return q.x, q.y, math.atan2(-r[1], -r[0]) + math.pi / 2
 
     def row(self, s0, s1, side, pick, back, margin):
         """Uma fileira ao longo da pista, de frente para ela, tão junta quanto couber.
-        `pick()` dá (modelo, largura, fundo, escala)."""
+        `pick()` dá (modelo, largura, fundo, escala), e a parte que brilha se houver."""
         s, item, tries = s0, pick(), 0
         while s < s1:
-            shape, w, d, scale = item
+            shape, w, d, scale, lit = (*item, None)[:5]
             i = self.track.index(s)
             r = self.track.r[i] * side
             x, y = self.track.p[i, :2] + r * (EDGE + back + d / 2)
-            if self.put(shape, x, y, math.atan2(-r[1], -r[0]) + math.pi / 2, (w, d), scale, margin):
+            if self.put(shape, x, y, math.atan2(-r[1], -r[0]) + math.pi / 2, (w, d), scale, margin, lit=lit):
                 s += w * 0.6
                 item, tries = pick(), 0
             else:
@@ -1237,66 +1265,880 @@ def salao(track):
     return w
 
 
-# --- as três --------------------------------------------------------------------
+# --- peças das pistas grandes ----------------------------------------------------
+
+def both(maker, *args, **kw):
+    """Um modelo com luzes: (a malha, a parte que brilha)."""
+    solid, lit = Soup(), Soup()
+    maker(solid, lit, *args, **kw)
+    return solid.shape(), lit.shape()
+
+
+def smooth(f):
+    f = min(1.0, max(0.0, f))
+    return f * f * (3 - 2 * f)
+
+
+def blob(s, at, r, color, top=None, flat=0.85):
+    """Bola de folhas; `top` pinta as faces que olham para cima (neve, flor)."""
+    verts, faces = ICO
+    for face in faces:
+        up = sum(verts[i][2] for i in face) / 3
+        s.poly([(at[0] + verts[i][0] * r, at[1] + verts[i][1] * r, at[2] + verts[i][2] * r * flat) for i in face],
+               top if top and up > 0.1 else color)
+
+
+def pine(s, leaf, dark, snow=None, far=False):
+    """Pinheiro de três saias (duas com `far`); com `snow`, a ponta de cada uma é branca."""
+    beam(s, (0, 0, -0.5), (0, 0, 1.6), 0.24, "6b4a32", n=3)
+    for r, z0, z1, color in ((2.2, 1.2, 5.0, dark), (1.6, 3.6, 7.6, leaf)) if far else ((2.2, 1.2, 4.2, dark), (1.75, 2.9, 5.8, leaf), (1.2, 4.6, 7.6, leaf)):
+        if snow:
+            lathe(s, [(r, z0), (r * 0.52, z0 + (z1 - z0) * 0.48, color), (0, z1, snow)], color, n=6)
+        else:
+            lathe(s, [(r, z0), (0, z1)], color, n=7)
+
+
+def araucaria(s):
+    """O pinheiro do sul: tronco alto e a copa em taça."""
+    beam(s, (0, 0, -0.5), (0, 0, 9.2), 0.26, "6f5138", n=5)
+    lathe(s, [(0.5, 7.6), (3.3, 9.1, "2f6a3a"), (2.5, 9.9, "3d7d45"), (0, 10.2, "3d7d45")], "2f6a3a", n=9)
+    lathe(s, [(0.4, 6.0), (2.0, 7.0, "2b6236"), (1.2, 7.5, "387441"), (0, 7.7, "387441")], "2b6236", n=7)
+
+
+def leafy(s, leaf, shade):
+    beam(s, (0, 0, -0.5), (0, 0, 2.6), 0.2, "6b4a32", n=5)
+    blob(s, (0, 0, 3.9), 1.9, leaf)
+    blob(s, (1.0, -0.5, 3.1), 1.3, shade)
+
+
+def boulder(s, r, color, top):
+    blob(s, (0, 0, r * 0.25), r, color, top, 0.7)
+
+
+def chalet(s, g, wall, roof, timber, w=7.0, d=6.5, h=3.4, snow=None, lamp=None, floors=1):
+    """Casa de enxaimel de empena para a rua (-y): vigas aparentes, janelas, chaminé."""
+    h *= floors
+    x, y, peak = w / 2, d / 2, h + w * 0.52
+    box(s, (-x, -y, -2.5), (x, y, h), wall)
+    for f in (-1, 1):
+        s.poly([(-x, f * y, h), (x, f * y, h), (0, f * y, peak)], wall)
+    over, thick = 0.7, 0.32
+    drop = over * (peak - h) / x
+    for f in (-1, 1):
+        a, b = (f * (x + over), h - drop), (0, peak)
+        up = snow or roof
+        s.poly([(a[0], -y - over, a[1] + thick), (b[0], -y - over, b[1] + thick), (b[0], y + over, b[1] + thick), (a[0], y + over, a[1] + thick)], up)
+        s.poly([(a[0], -y - over, a[1]), (b[0], -y - over, b[1]), (b[0], y + over, b[1]), (a[0], y + over, a[1])], timber)
+        for e in (-y - over, y + over):
+            s.poly([(a[0], e, a[1]), (b[0], e, b[1]), (b[0], e, b[1] + thick), (a[0], e, a[1] + thick)], up if snow else timber)
+        s.poly([(a[0], -y - over, a[1]), (a[0], y + over, a[1]), (a[0], y + over, a[1] + thick), (a[0], -y - over, a[1] + thick)], up if snow else timber)
+    front = -y - 0.05
+
+    def bar(p, q, r=0.13):
+        p, q = V((p[0], front, p[1])), V((q[0], front, q[1]))
+        n = (q - p).normalized().cross(V((0, 1, 0))) * r
+        s.poly([p - n, q - n, q + n, p + n], timber)
+    for z in [h / floors * k for k in range(1, floors + 1)]:
+        bar((-x, z), (x, z))
+    for u in (-x + 0.13, x - 0.13):
+        bar((u, 0), (u, h))
+    bar((0, h), (0, peak))
+    bar((-x * 0.5, h), (0, h + (peak - h) * 0.55))
+    bar((x * 0.5, h), (0, h + (peak - h) * 0.55))
+    glass, soup = (lamp, g) if lamp else ("86aebf", s)
+
+    def window(u, z, size=0.55, side=0):
+        for r, shade, out, where in ((size + 0.14, timber, 0.03, s), (size, glass, 0.06, soup)):
+            c = [(-r, -r * 1.15), (r, -r * 1.15), (r, r * 1.15), (-r, r * 1.15)]
+            where.poly([(u + a, front - out, z + b) if not side else (side * (x + out), u + a, z + b) for a, b in c], shade)
+    for k in range(floors):
+        z = h / floors * (k + 0.55)
+        for u in ((-x * 0.55, x * 0.55) if k == 0 else (-x * 0.55, 0, x * 0.55)):
+            window(u, z)
+        for side in (-1, 1):
+            for u in (-y * 0.45, y * 0.45):
+                window(u, z, side=side)
+    s.poly([(-0.55, front - 0.04, 0), (0.55, front - 0.04, 0), (0.55, front - 0.04, 2.2), (-0.55, front - 0.04, 2.2)], timber)
+    box(s, (x * 0.45, y * 0.2, h), (x * 0.45 + 0.8, y * 0.2 + 0.8, peak + 0.5), "8a6a5a", snow or "6f5347")
+
+
+def fan(s, shirt, skin="e2b48c"):
+    """A torcida: um peão de gente, do tamanho de uma pessoa."""
+    lathe(s, [(0.34, 0), (0.14, 1.12), (0.26, 1.36, skin), (0.17, 1.6, skin)], shirt, n=5)
+
+
+def bulb(g, p, r, color):
+    """Uma lâmpada: dois losangos cruzados, que de qualquer lado parecem um."""
+    p = V(p)
+    for e in (V((r, 0, 0)), V((0, r, 0))):
+        g.poly([p + e, p + V((0, 0, r)), p - e, p - V((0, 0, r))], color)
+
+
+def garland(w, s, colors, up=6.4, n=9, post="4a4450", r=0.16):
+    """Um varal de lâmpadas de um lado ao outro da pista, com os postes."""
+    a, b = w.track.at(s, -EDGE - 0.9, up), w.track.at(s, EDGE + 0.9, up)
+    for q in (a, b):
+        beam(w.scenery, q, q - V((0, 0, up + 1.5)), 0.09, post, n=3)
+    at = lambda f: a.lerp(b, f) - V((0, 0, 4.4 * f * (1 - f)))  # noqa: E731
+    for k in range(n + 1):
+        p, q, wire = at(k / (n + 1)), at((k + 1) / (n + 1)), V((0, 0, 0.05))
+        w.scenery.poly([p, q, q + wire, p + wire], post)
+        if k:
+            bulb(w.glow, at(k / (n + 1)) - V((0, 0, r)), r, colors[k % len(colors)])
+
+
+def ranges(w, layers, seed, step=48, gap=lambda a: False):
+    """As serras do horizonte: anéis de picos em volta da pista, os de trás mais claros.
+    `layers`: [(raio, altura, base, cor, cor da sombra, cor do cume ou None)]."""
+    rnd = random.Random(seed)
+    lo, hi = w.track.p[:, :2].min(axis=0), w.track.p[:, :2].max(axis=0)
+    cx, cy = (lo + hi) / 2
+    for radius, height, low, light_side, dark_side, cap in layers:
+        peaks = [height * rnd.uniform(0.45, 1.0) * (1.0 if k % 2 else 0.62) for k in range(step)]
+        for k in range(step):
+            if gap(math.tau * k / step):
+                continue
+            a, b = math.tau * k / step, math.tau * (k + 1) / step
+            za, zb = peaks[k], peaks[(k + 1) % step]
+            spot = lambda t, r, z: (cx + math.cos(t) * r, cy + math.sin(t) * r, z)  # noqa: E731
+            shade = light_side if zb > za else dark_side
+            w.scenery.poly([spot(a, radius, low), spot(b, radius, low), spot(b, radius * 1.12, low + (zb - low) * 0.55),
+                            spot(a, radius * 1.12, low + (za - low) * 0.55)], shade)
+            w.scenery.poly([spot(a, radius * 1.12, low + (za - low) * 0.55), spot(b, radius * 1.12, low + (zb - low) * 0.55),
+                            spot(b, radius * 1.2, zb), spot(a, radius * 1.2, za)], cap or shade)
+
+
+# --- serra ------------------------------------------------------------------------
+
+def serra(track):
+    w = World(track, 41)
+    L, m = track.length, track.mark
+    t0, t1 = track.index(m[5] + 78), track.index(m[6] - 34)  # o túnel, na reta do alto
+    peak = V((168, 4, 0))
+    hollow = lambda i: t0 <= i < t1  # noqa: E731
+
+    def ground(x, y):
+        d = track.distance(x, y)
+        base = w.land(x, y)
+        rough = smooth((d - 11) / 24) * (3.2 + 3.0 * math.sin(x * 0.06 + 1) * math.cos(y * 0.07) + 1.6 * math.sin(x * 0.13 + y * 0.11))
+        crown = smooth((d - 8) / 14) * 36 * math.exp(-((x - peak.x) ** 2 + (y - peak.y) ** 2) / (2 * 17.0 ** 2))
+        around = smooth((d - 45) / 90) * 24
+        # A leste o morro acaba: é a vista do mirante.
+        cliff = smooth((x - 254) / 40)
+        return (base + rough + crown + around) * (1 - cliff) - 16 * cliff
+
+    w.ground = ground
+    rail = lambda i, s: s < 0 and track.between(i, m[6] - 6, m[8] - 12)  # noqa: E731
+
+    def paint(i, lane):
+        dark = hollow(i)
+        if lane in (0, 6):
+            return w.zebra(i) if abs(track.bend[i]) > 1 / 40 else "3a3c45" if dark else "6d6f77"
+        if lane in (1, 5):
+            return "b9b4a6" if dark else "f4f1ea"
+        if lane == 3:
+            return "b98f1f" if dark else "f2c230"
+        return "33353e" if dark else "4f525b"
+
+    def wall(i, s):
+        if hollow(i):
+            return ("4a4650", "e0a030" if i % 4 < 2 else "2b2a31")
+        if rail(i, s):
+            return ("e6e8ea", "d94f4f" if i % 4 < 2 else "f7f7f5")
+        return (("a89c88", "cdbfa6") if i % 2 else ("9b8f7c", "c4b69d"))
+
+    w.surface(paint)
+    w.walls(wall, lambda i: [(-1.6, "857a6a")])
+
+    def colour(x, y, z):
+        d = track.distance(x, y)
+        flat = (int(x // 8) + int(y // 8)) % 2
+        if x > 262:
+            return "4d8745" if flat else "467d3f"
+        if math.hypot(x - peak.x, y - peak.y) < 25 and d > 13:
+            return ("8f887c" if flat else "857e72") if z < 38 else "a39c8f"
+        if d > 30:
+            return "4f8a43" if flat else "487f3d"
+        return "6aa552" if flat else "619b4b"
+    w.terrain(colour)
+
+    # O túnel: a abóbada por dentro, o morro por cima e as duas bocas de pedra.
+    top = 6.8
+    arch = [(-EDGE, -0.3), (-EDGE, 3.4), (-EDGE * 0.72, 5.7), (0, top), (EDGE * 0.72, 5.7), (EDGE, 3.4), (EDGE, -0.3)]
+    rnd = random.Random(8)
+    knots = [[(-17.5, -3.5), (-13.5 + rnd.random() * 1.5, 4.0 + rnd.random() * 2), (-7.5, 8.6 + rnd.random() * 2), (0.5, 10.6 + rnd.random() * 2.4),
+              (8, 11.0 + rnd.random() * 2.2), (14.5, 10.5 + rnd.random()), (22, 6.0)] for _ in range((t1 - t0) // 4 + 2)]
+    bulk = {i: [((1 - f) * a[0] + f * b[0], (1 - f) * a[1] + f * b[1]) for a, b in zip(knots[(i - t0) // 4], knots[(i - t0) // 4 + 1])]
+            for i in range(t0, t1 + 1) for f in [(i - t0) % 4 / 4]}
+    for i in range(t0, t1):
+        for k in range(6):
+            shade = ("57525c", "4d4852", "433f49", "433f49", "4d4852", "57525c")[k]
+            w.scenery.poly([w.edge(i, *arch[k]), w.edge(i + 1, *arch[k]), w.edge(i + 1, *arch[k + 1]), w.edge(i, *arch[k + 1])], shade)
+            a, b = bulk[i], bulk[i + 1]
+            green = 1 < k < 4
+            w.scenery.poly([w.edge(i, *a[k]), w.edge(i + 1, *b[k]), w.edge(i + 1, *b[k + 1]), w.edge(i, *a[k + 1])],
+                           (("5c9648", "548c42") if green else ("8f887c", "837c70"))[((i - t0) // 4 + k) % 2])
+        if (i - t0) % 3 == 1:
+            for x in (-2.2, 2.2):
+                w.glow.poly([w.edge(i, x - 0.35, 6.1), w.edge(i + 1, x - 0.35, 6.1), w.edge(i + 1, x + 0.35, 6.1), w.edge(i, x + 0.35, 6.1)], "ffd27a")
+        if (i - t0) % 4 == 2:
+            for x in (-1, 1):
+                q = [w.edge(i, x * (EDGE - 0.12), 1.5), w.edge(i + 1, x * (EDGE - 0.12), 1.5)]
+                w.glow.poly([*q, V(q[1]) + V((0, 0, 0.35)), V(q[0]) + V((0, 0, 0.35))], "f2902b")
+    for i, sign in ((t0, -1), (t1, 1)):
+        out = V((*track.t[i], 0)) * sign
+        ring = [(x * 1.2, z * 1.17 + (0.0 if z > 0 else -1.5)) for x, z in arch]
+        for k in range(6):
+            q = lambda p, o: V(w.edge(i, *p)) + out * o  # noqa: E731
+            w.scenery.poly([q(arch[k], 0.7), q(arch[k + 1], 0.7), q(ring[k + 1], 0.7), q(ring[k], 0.7)], "cdbfa6" if k % 2 else "bfb096")
+            w.scenery.poly([q(arch[k], 0.0), q(arch[k + 1], 0.0), q(arch[k + 1], 0.7), q(arch[k], 0.7)], "a4967f")
+            w.scenery.poly([q(ring[k], 0.7), q(ring[k + 1], 0.7), q(ring[k + 1], 0.0), q(ring[k], 0.0)], "a4967f")
+            w.scenery.poly([q(ring[k], 0.05), q(ring[k + 1], 0.05), q(bulk[i][k + 1], 0.05), q(bulk[i][k], 0.05)], "7d766a" if k % 2 else "888175")
+        side = V((*track.r[i], 0)) * -sign
+        c = V(track.p[i]) + out * 0.95 + V((0, 0, 8.9))
+        w.scenery.poly([c + side * a + V((0, 0, b)) for a, b in ((-4.6, -0.75), (4.6, -0.75), (4.6, 0.75), (-4.6, 0.75))], "2f6a4a")
+        text(w.scenery, "TÚNEL DA SERRA", c + out * 0.05, side, (0, 0, 1), 0.95, "f7f3ea")
+    for s in (track.s[t0] - 6, track.s[t1] + 6):
+        for side in (1, -1):
+            x, y, turn = w.beside(s, side, 2.4)
+            w.boxes.append((x, y, turn, 18, 8))  # nada na frente das bocas
+    w.boxes.append(((track.p[t0, 0] + track.p[t1, 0]) / 2, (track.p[t0, 1] + track.p[t1, 1]) / 2, 0, abs(track.p[t1, 0] - track.p[t0, 0]), 42))
+
+    # O mirante: o deque sobre o vale, com luneta, bancos e o café.
+    spot = m[6] + 34
+    x, y, turn = w.beside(spot, -1, 6.2)
+    z = track.at(spot).z
+    deck = Soup()
+    box(deck, (-15, -5.4, -0.5), (15, 5.4, 0.12), "8a5d38", "b98352")
+    for k in range(11):
+        beam(deck, (-15 + 3 * k, 5.2, 0.1), (-15 + 3 * k, 5.2, 1.3), 0.08, "6f4a2c", n=4)
+    for up in (0.7, 1.3):
+        beam(deck, (-15, 5.2, up), (15, 5.2, up), 0.07, "6f4a2c", n=4)
+    for k in range(4):
+        beam(deck, (-13.5 + 9 * k, 4, -0.4), (-13.5 + 9 * k, 1.5, -13), 0.3, "6f4a2c", n=5)
+    for a in (-6, 6):
+        beam(deck, (a, 3.8, 0.1), (a, 3.8, 1.2), 0.1, "3a3f4b", n=5)
+        beam(deck, (a, 3.3, 1.35), (a, 4.4, 1.5), 0.2, "2f7fd1", n=6)
+    for a in (-10, 0, 10):
+        box(deck, (a - 1.1, 1.8, 0.1), (a + 1.1, 2.4, 0.6), "d94f4f")
+    for f in (-1, 1):
+        beam(deck, (f * 3.4, -4.4, 0), (f * 3.4, -4.4, 4.6), 0.12, "6f4a2c", n=5)
+    deck.poly([(-3.8, -4.5, 3.2), (3.8, -4.5, 3.2), (3.8, -4.5, 4.7), (-3.8, -4.5, 4.7)], "2f6a4a")
+    text(deck, "MIRANTE", (0, -4.56, 3.95), (1, 0, 0), (0, 0, 1), 1.1, "f7f3ea")
+    w.put(deck.shape(), x, y, turn, (30, 10.4), z=z)
+    for k in range(9):
+        a = w.rnd.uniform(-13, 13)
+        q = V((x, y, z + 0.12)) + V((math.cos(turn), math.sin(turn), 0)) * a + V((-math.sin(turn), math.cos(turn), 0)) * w.rnd.uniform(-2, 3)
+        w.scenery.add(made(fan, w.rnd.choice(["e94b3c", "f2c230", "3a7be8", "f7f3ea", "d466a8"])), q, 0)
+
+    # O teleférico: do alto até o vale, com as cabines coloridas.
+    a, b = V((262, 62, 27)), V((430, 180, 34))
+    for q, foot in ((a, ground(a.x, a.y)), (b, -16)):
+        for f in (-1, 1):
+            beam(w.scenery, (q.x + f * 2.2, q.y - f * 2.2, foot - 2), (q.x, q.y, q.z), 0.4, "8b93a1", n=5)
+        box(w.scenery, (q.x - 1.4, q.y - 1.4, q.z - 0.6), (q.x + 1.4, q.y + 1.4, q.z + 0.6), "d94f4f")
+    low = V((168, -4, 45))
+    for p, q, cars in ((a, b, 4), (low, a, 3)):
+        line = lambda f: p.lerp(q, f) - V((0, 0, 26 * f * (1 - f)))  # noqa: E731
+        for k in range(10):
+            beam(w.scenery, line(k / 10), line((k + 1) / 10), 0.09, "3a3f4b", n=3)
+        for k in range(cars):
+            c = line((k + 0.6) / cars)
+            beam(w.scenery, c, c - V((0, 0, 1.6)), 0.07, "3a3f4b", n=3)
+            box(w.scenery, (c.x - 1.3, c.y - 1.3, c.z - 4.2), (c.x + 1.3, c.y + 1.3, c.z - 1.6), ("e94b3c", "f2c230", "3a7be8", "3cb371")[k % 4], "f7f3ea")
+            for f in (-1, 1):
+                w.scenery.poly([(c.x + f * 1.33, c.y - 1.0, c.z - 3.1), (c.x + f * 1.33, c.y + 1.0, c.z - 3.1), (c.x + f * 1.33, c.y + 1.0, c.z - 2.0), (c.x + f * 1.33, c.y - 1.0, c.z - 2.0)], "bfe3f2")
+                w.scenery.poly([(c.x - 1.0, c.y + f * 1.33, c.z - 3.1), (c.x + 1.0, c.y + f * 1.33, c.z - 3.1), (c.x + 1.0, c.y + f * 1.33, c.z - 2.0), (c.x - 1.0, c.y + f * 1.33, c.z - 2.0)], "bfe3f2")
+
+    # A cachoeira: do pico para o sul, à vista de quem desce.
+    fall = [V((168 - 0.95 * k, 0 - 2.0 * k, 0)) for k in range(12)]
+    fall = [V((p.x, p.y, ground(p.x, p.y) + 1.0)) for p in fall if track.distance(p.x, p.y) > EDGE + 5]
+    for k, (p, q) in enumerate(zip(fall, fall[1:])):
+        for x0, x1, shade in ((-2.4, -0.8, "d8eef8"), (-0.8, 0.9, "f7fcff"), (0.9, 2.4, "bfe0f0")):
+            u = V((0.9, -0.43, 0))
+            w.scenery.poly([p + u * x0, p + u * x1, q + u * x1, q + u * x0], shade)
+    pool = fall[-1]
+    w.scenery.poly([(pool.x + 5 * math.cos(math.tau * k / 9), pool.y + 4 * math.sin(math.tau * k / 9), pool.z - 0.3) for k in range(9)], "8fd0ea")
+    w.boxes.append((pool.x, pool.y, 0, 11, 9))
+
+    # A vila na largada, de enxaimel, com canteiros de hortênsia.
+    walls, roofs = ["f4ead6", "f7f3ea", "e9d2a8", "f0dcc0"], ["b5533c", "a5483a", "8a4a3a"]
+    homes = [both(chalet, a, r, "6b4530", w=wide, d=6.5, floors=f)
+             for a, r, wide, f in ((walls[0], roofs[0], 8, 1), (walls[1], roofs[1], 7.5, 2), (walls[2], roofs[2], 8, 1), (walls[3], roofs[0], 9, 2))]
+    pick = lambda: (lambda h: (h[0], 9.6, 8.2, 1.0, h[1]))(w.rnd.choice(homes))  # noqa: E731
+    for side in (1, -1):
+        w.row(0, m[1] - 22, side, pick, 3.6, 2.6)
+        w.row(m[0] + 14, L, side, pick, 3.6, 2.6)
+    w.row(m[8] + 6, m[8] + 34, 1, pick, 4.0, 2.6)
+    w.row(m[7] + 10, m[8] - 12, 1, pick, 4.0, 2.6)
+    bush = [made(blob, (0, 0, 0.55), 1.0, "4f8a43", flower) for flower in ("6f8fe0", "8a78d8", "d98ac0", "5f9be8")]
+    for s in np.arange(4, L, 5.0):
+        for side in (1, -1):
+            if hollow(track.index(s)) or w.rnd.random() < 0.4:
+                continue
+            x, y, _ = w.beside(s, side, w.rnd.uniform(1.3, 2.2))
+            w.put(w.rnd.choice(bush), x, y, w.rnd.random() * 6, (1.6, 1.6), w.rnd.uniform(0.8, 1.25), margin=0.3)
+
+    # A mata: araucárias e pinheiros perto da pista, e a mata cheia mais longe.
+    woods = [(made(araucaria), 3.2), (made(araucaria), 3.2), (made(pine, "3f7d47", "346d3d"), 3.0), (made(leafy, "5a9a45", "4c8a3b"), 3.0),
+             (made(leafy, "74ab4b", "5f9a45"), 3.0)]
+    for s in np.arange(m[1] - 16, L - 40, 5.5):
+        for side in (1, -1):
+            shape, size = w.rnd.choice(woods)
+            x, y, _ = w.beside(s, side, w.rnd.uniform(4, 12))
+            if x < 256:
+                w.put(shape, x, y, w.rnd.random() * 6, (size, size), w.rnd.uniform(0.8, 1.2), margin=2.6)
+    lo, hi = track.p[:, :2].min(axis=0) - 45, track.p[:, :2].max(axis=0) + 45
+    for _ in range(330):
+        x, y = w.rnd.uniform(lo[0], hi[0]), w.rnd.uniform(lo[1], hi[1])
+        shape, size = w.rnd.choice(woods)
+        if math.hypot(x - peak.x, y - peak.y) > 24:
+            w.put(shape, x, y, w.rnd.random() * 6, (size, size), w.rnd.uniform(0.9, 1.35), margin=9)
+    for _ in range(26):
+        x, y = w.rnd.uniform(20, 235), w.rnd.uniform(-110, 95)
+        r = w.rnd.uniform(1.0, 2.4)
+        w.put(made(boulder, r, "857e72", "a39c8f"), x, y, w.rnd.random() * 6, (2 * r, 2 * r), margin=2.2)
+    ranges(w, [(250, 66, -20, "5f9a72", "558d69", None), (330, 118, -20, "7fb0a6", "74a59d", None), (430, 175, -20, "a3cbd6", "98c1ce", None)], 4)
+    w.chevrons("23222a", "f2c230")
+    w.start("6b4530", "2f6a4a", "f7f1e3", "CASCAPP")
+    return w
+
+
+# --- parque à noite ----------------------------------------------------------------
+#
+# A noite está na cor: chão, tendas e prédios já são escuros nos vértices, e a luz da
+# cena só cai pela metade. Assim os karts continuam claros. O que brilha vai em `glow`.
+
+NEON = ["ff5d8f", "ffd23f", "3ddc97", "4cc9f0", "c77dff", "ff9f1c"]
+
+
+def ferris(s, g, r=18.0, cabins=12):
+    """Roda-gigante de frente para -y, com o eixo a `r` + 4 m do chão."""
+    c = r + 4.0
+    spot = lambda k, n, rad, y: (rad * math.cos(math.tau * k / n), y, c + rad * math.sin(math.tau * k / n))  # noqa: E731
+    for y in (-1.6, 1.6):
+        for rad, thick in ((r, 0.22), (r * 0.62, 0.13)):
+            for k in range(24):
+                beam(s, spot(k, 24, rad, y), spot(k + 1, 24, rad, y), thick, "6f6aa8", n=4)
+        for k in range(cabins):
+            beam(s, (0, y, c), spot(k, cabins, r, y), 0.11, "6f6aa8", n=3)
+            a, b = V((0, y * 1.12, c)), V(spot(k, cabins, r, y * 1.12))
+            for f in (0.3, 0.46, 0.76, 0.9):
+                bulb(g, a.lerp(b, f), 0.24, NEON[(k + int(f * 10)) % 6])
+        for k in range(48):
+            bulb(g, spot(k, 48, r, y * 1.16), 0.3, NEON[k // 4 % 6])
+        for f in (-1, 1):
+            beam(s, (0, y * 1.5, c), (f * r * 0.52, y * 2.4, -1), 0.42, "4a4680", n=5)
+    beam(s, (0, -2.6, c), (0, 2.6, c), 1.0, "ffd23f", n=8)
+    g.poly([(1.6 * math.cos(math.tau * k / 10), -2.7, c + 1.6 * math.sin(math.tau * k / 10)) for k in range(10)], "ffd23f")
+    for k in range(cabins):
+        x, _, z = spot(k, cabins, r, 0)
+        color = NEON[k % 6]
+        lathe(s, [(0.6, z - 2.7), (1.25, z - 2.2), (1.25, z - 1.4)], color, n=8, at=(x, 0, 0))
+        lathe(s, [(1.5, z - 0.5), (0, z + 0.3)], color, n=8, at=(x, 0, 0))
+        lathe(g, [(1.0, z - 1.4), (1.0, z - 0.5)], "ffe9b0", n=6, at=(x, 0, 0))
+
+
+def carousel(s, g, r=7.5):
+    lathe(s, [(r + 0.8, -0.5), (r + 0.8, 0.5, "8a3f6b"), (0, 0.5, "6b3560")], "8a3f6b", n=16)
+    lathe(s, [(1.6, 0.5), (1.6, 5.0)], "c9a13a", n=8)
+    lathe(g, [(1.7, 1.2), (1.7, 4.2)], "ffdf9a", n=8)
+    n = 16
+    for k in range(n):
+        a, b = math.tau * k / n, math.tau * (k + 1) / n
+        rim = lambda t, rad, z: (rad * math.cos(t), rad * math.sin(t), z)  # noqa: E731
+        s.poly([rim(a, r + 1, 5.2), rim(b, r + 1, 5.2), (0, 0, 8.6)], "d9517f" if k % 2 else "f1e4ee")
+        s.poly([rim(a, r + 1, 5.2), rim(b, r + 1, 5.2), rim(b, r + 1, 4.4), rim(a, r + 1, 4.4)], "ffd23f" if k % 2 else "c03f6b")
+        bulb(g, rim(a, r + 1.05, 4.4), 0.2, "ffe9b0")
+        if k % 2 == 0:
+            x, y, _ = rim(a, r - 1.2, 0)
+            z = 1.6 + 0.6 * math.sin(k * 1.9)
+            beam(s, (x, y, 0.5), (x, y, 5.2), 0.07, "ffd23f", n=4)
+            t = V((-math.sin(a), math.cos(a), 0))
+            c = V((x, y, z))
+            color = ("f7f3ea", "c98a5a", "8fb8e8", "f0a8c4")[k // 2 % 4]
+            beam(s, c - t * 0.9, c + t * 0.9, 0.42, color, n=6)
+            beam(s, c + t * 0.7, c + t * 1.3 + V((0, 0, 1.0)), 0.24, color, n=5)
+            beam(s, c + t * 1.2 + V((0, 0, 1.0)), c + t * 1.8 + V((0, 0, 0.7)), 0.2, color, n=5)
+            for f in (-0.6, 0.6):
+                beam(s, c + t * f, c + t * (f + 0.4) - V((0, 0, 1.0)), 0.12, color, n=3)
+    bulb(g, (0, 0, 9.0), 0.6, "ffd23f")
+
+
+def bigtop(s, g, r=15.0):
+    """A lona do circo."""
+    n = 16
+    rim = lambda k, rad, z: (rad * math.cos(math.tau * k / n), rad * math.sin(math.tau * k / n), z)  # noqa: E731
+    for k in range(n):
+        color = "c9364f" if k % 2 else "e8dcea"
+        dark = "8f2740" if k % 2 else "b9aac6"
+        s.poly([rim(k, r, -0.5), rim(k + 1, r, -0.5), rim(k + 1, r, 5), rim(k, r, 5)], dark)
+        s.poly([rim(k, r + 0.8, 4.6), rim(k + 1, r + 0.8, 4.6), rim(k + 1, r * 0.5, 9.4), rim(k, r * 0.5, 9.4)], color)
+        s.poly([rim(k, r * 0.5, 9.4), rim(k + 1, r * 0.5, 9.4), rim(k + 1, 0.5, 14), rim(k, 0.5, 14)], color)
+        bulb(g, rim(k, r + 0.85, 4.5), 0.26, NEON[k % 6])
+        for f in (0.3, 0.6):
+            bulb(g, V(rim(k, r + 0.9, 4.75)).lerp(V(rim(k, r * 0.5, 9.6)), f), 0.18, "ffe9b0")
+    g.poly([(-2.4, -r - 0.05, 0), (2.4, -r - 0.05, 0), (2.4, -r - 0.05, 3.2), (0, -r - 0.05, 4.4), (-2.4, -r - 0.05, 3.2)], "ffc76b")
+    beam(s, (0, 0, 13.5), (0, 0, 17), 0.12, "e8dcea", n=4)
+    s.poly([(0, 0, 17), (2.4, 0, 16.4), (0, 0, 15.8)], "ffd23f")
+
+
+def drop_tower(s, g, h=34.0):
+    for x in (-1.2, 1.2):
+        for y in (-1.2, 1.2):
+            beam(s, (x, y, -1), (x, y, h), 0.18, "6f6aa8", n=4)
+    for k in range(int(h / 2.6)):
+        z = k * 2.6
+        for a, b in (((-1.2, -1.2), (1.2, -1.2)), ((1.2, 1.2), (-1.2, 1.2)), ((1.2, -1.2), (1.2, 1.2)), ((-1.2, 1.2), (-1.2, -1.2))):
+            beam(s, (*a, z), (*b, z + 2.6), 0.08, "6f6aa8", n=3)
+        for x in (-1.45, 1.45):
+            for y in (-1.45, 1.45):
+                bulb(g, (x, y, z + 1.3), 0.24, NEON[k % 6])
+    lathe(s, [(3.0, h * 0.62), (3.0, h * 0.62 + 1.6, "ff9f1c"), (1.6, h * 0.62 + 1.7, "ff9f1c")], "c9364f", n=8)
+    lathe(g, [(3.05, h * 0.62 + 0.6), (3.05, h * 0.62 + 1.0)], "ffe9b0", n=8)
+    lathe(s, [(2.6, h), (0, h + 3.4)], "c9364f", n=6)
+    bulb(g, (0, 0, h + 4), 0.7, "ff5d8f")
+
+
+def swings(s, g, h=11.0, r=6.5):
+    """Chapéu mexicano: as cadeirinhas abertas pela volta."""
+    lathe(s, [(2.2, -0.5), (1.6, 1.0, "8a3f6b"), (0.8, 1.2), (0.8, h - 1)], "5a4f9a", n=8)
+    n = 14
+    for k in range(n):
+        a, b = math.tau * k / n, math.tau * (k + 1) / n
+        rim = lambda t, rad, z: (rad * math.cos(t), rad * math.sin(t), z)  # noqa: E731
+        s.poly([rim(a, r, h), rim(b, r, h), (0, 0, h + 2.6)], "3aa5c9" if k % 2 else "e8dcea")
+        s.poly([rim(a, r, h), rim(b, r, h), rim(b, r, h - 0.9), rim(a, r, h - 0.9)], "ff9f1c" if k % 2 else "2f7fa8")
+        bulb(g, rim(a, r + 0.05, h - 0.95), 0.2, "ffe9b0")
+        seat = V(rim(a, r + 3.4, h - 5.6))
+        beam(s, rim(a, r - 0.4, h - 0.5), seat, 0.04, "b9b4d6", n=3)
+        box(s, tuple(seat - V((0.35, 0.35, 0.5))), tuple(seat + V((0.35, 0.35, 0.0))), NEON[k % 6])
+    bulb(g, (0, 0, h + 3), 0.5, "4cc9f0")
+
+
+def stall(s, g, color, label, snow=None):
+    """Barraca de feira: balcão, toldo listrado e o letreiro aceso; a frente é -y."""
+    w, d = 2.6, 1.9
+    box(s, (-w, -d + 0.7, -1), (w, d, 1.0), "4f4785" if not snow else "8a5d38", color)
+    box(s, (-w, d - 0.15, 1.0), (w, d, 3.0), "3f386f" if not snow else "6f4a2c")
+    g.poly([(-w + 0.15, d - 0.2, 1.1), (w - 0.15, d - 0.2, 1.1), (w - 0.15, d - 0.2, 2.9), (-w + 0.15, d - 0.2, 2.9)], "ffd58a")
+    for x in (-w, w):
+        for y in (-d, d):
+            beam(s, (x, y, -1), (x, y, 3.1), 0.09, "e8dcea" if not snow else "6f4a2c", n=3)
+    for k in range(6):
+        x0, x1 = -w - 0.3 + k * (2 * w + 0.6) / 6, -w - 0.3 + (k + 1) * (2 * w + 0.6) / 6
+        shade = color if k % 2 else "f1e8f0"
+        s.poly([(x0, -d - 0.6, 2.9), (x1, -d - 0.6, 2.9), (x1, 0, 4.0), (x0, 0, 4.0)], snow or shade)
+        s.poly([(x0, d + 0.3, 3.0), (x1, d + 0.3, 3.0), (x1, 0, 4.0), (x0, 0, 4.0)], snow or shade)
+        s.poly([(x0, -d - 0.6, 2.9), (x1, -d - 0.6, 2.9), ((x0 + x1) / 2, -d - 0.6, 2.35)], shade)
+    if label:
+        s.poly([(-w * 0.9, -0.62, 3.75), (w * 0.9, -0.62, 3.75), (w * 0.9, -0.62, 4.85), (-w * 0.9, -0.62, 4.85)], "23203f")
+        text(g, label, (0, -0.68, 4.3), (1, 0, 0), (0, 0, 1), min(0.95, 7.6 / len(label)), "ffd23f", keep=0.35)
+    else:
+        for k in range(7):
+            bulb(g, (-w + k * w / 3, -d - 0.65, 2.95), 0.17, NEON[k % 6])
+    for k in range(5):
+        a = -2 + k
+        s.poly([(a - 0.24, -d + 1.0, 1.0), (a + 0.24, -d + 1.0, 1.0), (a + 0.24, -d + 1.0, 1.55), (a - 0.24, -d + 1.0, 1.55)], NEON[k])
+
+
+def castle(s, g):
+    """O castelo no fim da reta, com as janelas acesas."""
+    stone, dark = "6a62a8", "575093"
+    box(s, (-13, -3, -2), (13, 5, 9), stone, dark)
+    for k in range(9):
+        box(s, (-13 + k * 3.1, -3.2, 9), (-11.6 + k * 3.1, -2.0, 10.4), stone)
+    g.poly([(-2.6, -3.05, -0.2), (2.6, -3.05, -0.2), (2.6, -3.05, 4.0), (0, -3.05, 6.0), (-2.6, -3.05, 4.0)], "ffc76b")
+    for x, y, r, h, roof in ((-13, -2, 3.0, 15, "c9364f"), (13, -2, 3.0, 15, "c9364f"), (-6.5, 3, 2.6, 20, "3a6fc9"), (6.5, 3, 2.6, 20, "3a6fc9"), (0, 4, 3.6, 27, "8a3fb0")):
+        lathe(s, [(r, -2), (r, h - 1), (r * 1.2, h), (r * 1.2, h + 1), (r * 1.3, h + 1, roof), (0, h + 1 + r * 3.0, roof)], stone, n=9, at=(x, y, 0))
+        for z in np.arange(5, h - 2, 5.0):
+            g.poly([(x - 0.5, y - r - 0.03, z), (x + 0.5, y - r - 0.03, z), (x + 0.5, y - r - 0.03, z + 1.5), (x, y - r - 0.03, z + 2.1), (x - 0.5, y - r - 0.03, z + 1.5)], "ffe08a")
+        beam(s, (x, y, h + r * 3), (x, y, h + r * 3 + 3.4), 0.08, "e8dcea", n=3)
+        s.poly([(x, y, h + r * 3 + 3.4), (x + 1.8, y, h + r * 3 + 2.8), (x, y, h + r * 3 + 2.2)], "ffd23f")
+        for k in range(8):
+            a = math.tau * k / 8
+            bulb(g, (x + r * 1.28 * math.cos(a), y + r * 1.28 * math.sin(a), h + 0.9), 0.24, "ffe9b0")
+
+
+def teacups(s, g, r=8.0):
+    lathe(s, [(r, -0.5), (r, 0.4, "3a6fa8"), (0, 0.4, "3a6fa8")], "2f5a8f", n=16)
+    for k in range(16):
+        bulb(g, (r * math.cos(math.tau * k / 16), r * math.sin(math.tau * k / 16), 0.6), 0.18, NEON[k % 6])
+    for k in range(6):
+        a = math.tau * k / 6
+        x, y = (r - 2.6) * math.cos(a), (r - 2.6) * math.sin(a)
+        lathe(s, [(0.8, 0.5), (1.7, 1.9), (1.45, 1.9, "4a3f7a"), (0, 1.0, "4a3f7a")], NEON[k], n=9, at=(x, y, 0))
+
+
+def night_tree(s, g, leaf, lights):
+    beam(s, (0, 0, -0.5), (0, 0, 2.6), 0.2, "3f3340", n=5)
+    blob(s, (0, 0, 3.9), 1.9, leaf, "2f6b62")
+    for k in range(7):
+        a, z = k * 2.4, 3.0 + k * 0.32
+        r = 1.75 * math.cos((z - 3.9) / 1.5)
+        bulb(g, (r * math.cos(a), r * math.sin(a), z), 0.13, lights[k % len(lights)])
+
+
+def coaster(w, keys, step=3.0):
+    """Montanha-russa fechada por `keys`, com pilares só onde não há pista embaixo."""
+    n = len(keys)
+    pts = []
+    for i in range(n):
+        p0, p1, p2, p3 = (V(keys[(i + k) % n]) for k in (-1, 0, 1, 2))
+        parts = max(2, round((p2 - p1).length / step))
+        for k in range(parts):
+            f = k / parts
+            pts.append(0.5 * ((2 * p1) + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3))
+    tr = w.track
+    for i, p in enumerate(pts):
+        q, prev = pts[(i + 1) % len(pts)], pts[i - 1]
+        side = (q - prev).cross(V((0, 0, 1))).normalized() * 0.75
+        after = (pts[(i + 2) % len(pts)] - p).cross(V((0, 0, 1))).normalized() * 0.75
+        near = int(np.argmin(np.hypot(tr.p[:, 0] - p.x, tr.p[:, 1] - p.y)))
+        away = tr.distance(p.x, p.y)
+        assert away > EDGE + 1.5 or p.z - tr.p[near, 2] > 7.2, "a montanha-russa passa a %.1f m da pista" % (p.z - tr.p[near, 2])
+        for f in (-1, 1):
+            beam(w.scenery, p + side * f, q + after * f, 0.13, "ff5d8f", n=3)
+        beam(w.scenery, p - V((0, 0, 0.6)), q - V((0, 0, 0.6)), 0.2, "c9417a", n=4)
+        w.scenery.poly([p - side, p + side, p - V((0, 0, 0.6))], "c9417a")
+        if i % 2:
+            bulb(w.glow, p - V((0, 0, 0.95)), 0.24, NEON[i // 2 % 6])
+        if i % 4 == 0 and away > EDGE + 1.2:
+            beam(w.scenery, p - V((0, 0, 0.6)), (p.x, p.y, w.ground(p.x, p.y) - 1), 0.24, "e8dcea", n=5)
+    return pts
+
+
+def parque(track):
+    w = World(track, 59)
+    L, m = track.length, track.mark
+    w.ground = lambda x, y: w.land(x, y)
+
+    def paint(i, lane):
+        if lane in (0, 6):
+            return w.zebra(i, "ff4f7b", "f4f1ea") if abs(track.bend[i]) > 1 / 40 else "4a4580"
+        if lane in (1, 5):
+            return "f4f1ea"
+        return "ffd23f" if lane == 3 and i % 4 < 2 else "464a66"
+
+    w.surface(paint)
+    w.walls(lambda i, s: ("5a4fa0" if i % 2 else "52478f", "3a3470"), lambda i: [(-1.6, "3a3470")])
+    # A fita de luz no topo da mureta: é ela que desenha a curva no escuro.
+    for i in range(track.n):
+        for s, color in ((-1, "4cc9f0"), (1, "ff5d8f")):
+            a, b, low, high = s * (HALF - 0.12), s * (HALF + 0.1), WALL_H - 0.06, WALL_H + 0.1
+            w.glow.poly([w.edge(i, a, low), w.edge(i + 1, a, low), w.edge(i + 1, b, high), w.edge(i, b, high)], color)
+
+    def colour(x, y, z):
+        flat = (int(x // 8) + int(y // 8)) % 2
+        if track.distance(x, y) > 42:
+            return "24473f" if flat else "213f3a"
+        return "4b4580" if flat else "443e77"
+    w.terrain(colour, cell=11.0)
+
+    # Os brinquedos, cada um no seu vão do traçado.
+    def ride(maker, x, y, turn, size, *args):
+        shape, lit = both(maker, *args)
+        assert w.put(shape, x, y, turn, size, lit=lit), "%s não coube" % maker.__name__
+
+    ride(ferris, 28.5, 62, 0, (33, 7))
+    ride(castle, 6, 152, 0, (34, 13))
+    ride(carousel, 88, 88, 0, (17, 17))
+    ride(bigtop, 48, -42, -0.9, (31, 31))
+    ride(swings, 42, -92, 0, (20, 20))
+    ride(drop_tower, 143, 84, 0.4, (7, 7))
+    ride(teacups, 108, -4, 0, (16, 16))
+    track_line = coaster(w, [(172, -58, 4), (166, -34, 9), (184, -22, 15), (205, -2, 19), (214, 34, 21), (231, 54, 14), (246, 40, 10), (240, 10, 12),
+                             (233, -20, 13), (238, -48, 5), (216, -72, 9), (190, -80, 5)])
+    for k in range(5):
+        a, b = track_line[34 + k], track_line[35 + k]
+        c = (a + b) / 2 + V((0, 0, 0.75))
+        t = (b - a).normalized()
+        side = t.cross(V((0, 0, 1))).normalized()
+        beam(w.scenery, c - t * 1.25, c + t * 1.25, 0.75, "ffd23f" if k else "ff9f1c", n=6)
+        for f in (-0.35, 0.35):
+            w.scenery.add(made(fan, NEON[(k + int(f > 0)) % 6]), c + side * f - V((0, 0, 0.1)), 0, 0.8)
+
+    # As barracas nas retas, com a torcida na frente, e os varais por cima da pista.
+    names = ["PIPOCA", "PESCARIA", "ALGODÃO DOCE", "TIRO AO ALVO", "PASTEL", "ARGOLAS", "MILHO", "CHURROS"]
+    stalls = [both(stall, NEON[k % 6], names[k // 2] if k % 2 else "") for k in range(16)]
+    turns = [0]
+
+    def pick():
+        turns[0] += 1
+        solid, lit = stalls[turns[0] % 16]
+        return solid, 6.4, 5.2, 1.0, lit
+    for a, b, sides in ((0, m[1] - 24, (1, -1)), (m[0] + 20, L, (1, -1)), (m[3] + 14, m[4] - 12, (1,)), (m[8] + 18, m[9] - 18, (-1, 1)), (m[9] + 20, m[10] - 20, (-1,)),
+                        (m[6] + 40, m[7] - 26, (1,)), (m[11] + 24, m[12] - 24, (-1, 1))):
+        for side in sides:
+            w.row(a, b, side, pick, 4.2, 3.4)
+    shirts = NEON + ["f7f3ea", "e94b3c"]
+    fans = [made(fan, c, skin) for c in shirts for skin in ("e2b48c", "8a5a3a")]
+    for s in np.arange(4, L, 3.1):
+        for side in (1, -1):
+            if w.rnd.random() < 0.34:
+                x, y, turn = w.beside(s, side, w.rnd.uniform(1.0, 2.6))
+                w.put(w.rnd.choice(fans), x, y, turn, (0.7, 0.7), w.rnd.uniform(0.95, 1.2), margin=0.4)
+    for a, b in ((14, m[1] - 24), (m[0] + 22, L - 20), (m[4] + 16, m[5] - 16), (m[6] + 24, m[7] - 24), (m[9] + 22, m[10] - 20), (m[11] + 24, m[12] - 22)):
+        for s in np.arange(a, b, 17):
+            garland(w, s, NEON, r=0.2)
+    trees = [both(night_tree, "285a52", [color, "ffe9b0"]) for color in NEON[:4]]
+    for s in np.arange(8, L, 12):
+        for side in (1, -1):
+            x, y, _ = w.beside(s, side, w.rnd.uniform(4, 10))
+            solid, lit = w.rnd.choice(trees)
+            w.put(solid, x, y, w.rnd.random() * 6, (3, 3), w.rnd.uniform(0.9, 1.3), margin=2.6, lit=lit)
+    lo, hi = track.p[:, :2].min(axis=0) - 45, track.p[:, :2].max(axis=0) + 45
+    grove = Soup()
+    blob(grove, (0, 0, 2.6), 2.4, "21504a", flat=1.2)
+    for _ in range(170):
+        x, y = w.rnd.uniform(lo[0], hi[0]), w.rnd.uniform(lo[1], hi[1])
+        w.put(grove.shape(), x, y, w.rnd.random() * 6, (3, 3), w.rnd.uniform(1.0, 1.6), margin=18)
+    # A cidade ao fundo, só silhueta e janela acesa; a lua e as estrelas.
+    cx, cy = (lo + hi) / 2
+    for k in range(64):
+        a = math.tau * k / 64
+        r, h, wide = w.rnd.uniform(265, 300), w.rnd.uniform(16, 58), w.rnd.uniform(9, 14)
+        c, u = V((cx + math.cos(a) * r, cy + math.sin(a) * r, -3)), V((-math.sin(a), math.cos(a), 0))
+        w.scenery.poly([c - u * wide, c + u * wide, c + u * wide + V((0, 0, h)), c - u * wide + V((0, 0, h))], "2b2760" if k % 2 else "322d6b")
+        near = c - V((math.cos(a), math.sin(a), 0)) * 0.5
+        for _ in range(6):
+            q = near + u * w.rnd.uniform(-wide * 0.75, wide * 0.75) + V((0, 0, w.rnd.uniform(0.2, 0.9) * h))
+            w.glow.poly([q - u * 0.9, q + u * 0.9, q + u * 0.9 + V((0, 0, 1.6)), q - u * 0.9 + V((0, 0, 1.6))], w.rnd.choice(["ffd98a", "ffc76b", "9fc4ff"]))
+    for _ in range(170):
+        a, up = w.rnd.uniform(0, math.tau), math.asin(w.rnd.uniform(0.16, 0.95))
+        d = V((math.cos(a) * math.cos(up), math.sin(a) * math.cos(up), math.sin(up)))
+        u = d.cross(V((0, 0, 1))).normalized()
+        v, c, r = u.cross(d), V((cx, cy, 0)) + d * 400, w.rnd.uniform(0.5, 1.15)
+        w.glow.poly([c + u * r, c + v * r, c - u * r, c - v * r], w.rnd.choice(["ffffff", "cfd8ff", "ffe9c4"]))
+    d = V((0.32, 0.82, 0.47)).normalized()
+    u = d.cross(V((0, 0, 1))).normalized()
+    v, c = u.cross(d), V((cx, cy, 0)) + d * 390
+    w.glow.poly([c + (u * math.cos(math.tau * k / 20) + v * math.sin(math.tau * k / 20)) * 24 for k in range(20)], "f6efcf")
+    for a, b, r in ((-8, 5, 5), (7, 8, 3.4), (4, -9, 6)):
+        w.glow.poly([c - d + u * a + v * b + (u * math.cos(math.tau * k / 9) + v * math.sin(math.tau * k / 9)) * r for k in range(9)], "e2d8b0")
+    w.chevrons("23203f", "ffd23f")
+    w.start("5a4fa0", "ff4f7b", "f7f1e3", "CASCAPP")
+    return w
+
+
+# --- vila nevada -------------------------------------------------------------------
+
+SNOW, SHADE = "e9f1f8", "d6e3f0"
+
+
+def church(s, g):
+    wall, roof = "efe3cf", "5a6f8f"
+    box(s, (-5, -4, -2), (5, 14, 7), wall)
+    for f in (-1, 1):
+        s.poly([(f * 5.8, -4.6, 6.6), (0, -4.6, 12.4), (0, 14.6, 12.4), (f * 5.8, 14.6, 6.6)], SNOW)
+        for y in (0, 4.5, 9):
+            g.poly([(f * 5.05, y - 0.7, 2), (f * 5.05, y + 0.7, 2), (f * 5.05, y + 0.7, 4.6), (f * 5.05, y, 5.5), (f * 5.05, y - 0.7, 4.6)], "ffcf7a")
+    for y in (-4, 14):
+        s.poly([(-5, y, 7), (5, y, 7), (0, y, 12)], wall)
+    box(s, (-2.4, -7.6, -2), (2.4, -2.8, 15), wall)
+    lathe(s, [(3.6, 15), (1.9, 19.5, roof), (0, 26, SNOW)], roof, n=8, at=(0, -5.2, 0))
+    g.poly([(-0.9, -7.66, 9.2), (0.9, -7.66, 9.2), (0.9, -7.66, 11.4), (0, -7.66, 12.6), (-0.9, -7.66, 11.4)], "ffcf7a")
+    s.poly([(-1.1, -7.66, -0.2), (1.1, -7.66, -0.2), (1.1, -7.66, 2.8), (0, -7.66, 3.9), (-1.1, -7.66, 2.8)], "6b4530")
+    beam(s, (0, -5.2, 25.6), (0, -5.2, 28.4), 0.12, "f2c230", n=4)
+    beam(s, (-0.9, -5.2, 27.4), (0.9, -5.2, 27.4), 0.12, "f2c230", n=4)
+
+
+def big_tree(s, g, h=20.0):
+    """A árvore de Natal da praça."""
+    beam(s, (0, 0, -1), (0, 0, 3), 0.8, "6b4a32", n=6)
+    for k in range(5):
+        z, r = 2.0 + k * (h - 4) / 5.4, 6.6 * (1 - k / 5.6)
+        lathe(s, [(r, z), (r * 0.42, z + 3.6, "2f7a4a"), (0, z + 5.2, SNOW if k == 4 else "2f7a4a")], "276840", n=11)
+        for j in range(11):
+            a = math.tau * (j + k * 0.5) / 11
+            bulb(g, (r * math.cos(a), r * math.sin(a), z - 0.1), 0.26, ("ff5a4d", "ffd23f", "5ab4ff", "ffffff")[(j + k) % 4])
+    c = V((0, 0, h - 0.6))
+    for turn in (0, math.pi / 2):
+        u = V((math.cos(turn), math.sin(turn), 0))
+        g.poly([c + (u * math.cos(math.pi / 2 + math.pi * k / 5) + V((0, 0, 1)) * math.sin(math.pi / 2 + math.pi * k / 5)) * (1.7 if k % 2 == 0 else 0.7)
+                for k in range(10)], "ffe066")
+
+
+def snowman(s, scarf):
+    for z, r in ((0.75, 0.95), (2.0, 0.68), (2.95, 0.46)):
+        blob(s, (0, 0, z), r, "dfe9f3", "f3f8fc", 0.95)
+    lathe(s, [(0.62, 2.4), (0.5, 2.66)], scarf, n=6)
+    lathe(s, [(0.66, 3.3), (0.36, 3.36), (0.36, 3.95)], "2b2a35", n=5)
+    beam(s, (0, -0.4, 2.95), (0, -1.05, 2.9), 0.09, "f2902b", n=3)
+    for x in (-0.17, 0.17):
+        s.poly([(x - 0.06, -0.47, 3.05), (x + 0.06, -0.47, 3.05), (x + 0.06, -0.47, 3.18), (x - 0.06, -0.47, 3.18)], "23222a")
+    for f in (-1, 1):
+        beam(s, (f * 0.6, 0, 2.1), (f * 1.5, -0.2, 2.8), 0.05, "6b4a32", n=3)
+
+
+def lantern(s, g):
+    beam(s, (0, 0, -0.5), (0, 0, 3.4), 0.09, "2f3440", n=5)
+    lathe(g, [(0.2, 3.4), (0.34, 4.1)], "ffd58a", n=6)
+    lathe(s, [(0.46, 4.1), (0, 4.6)], SNOW, n=6)
+
+
+def vila(track):
+    w = World(track, 73)
+    L, m = track.length, track.mark
+    lake, wide = V((266, 34, 0)), (50, 64)
+    ring = lambda x, y: math.hypot((x - lake.x) / wide[0], (y - lake.y) / wide[1])  # noqa: E731
+
+    def ground(x, y):
+        d = track.distance(x, y)
+        rough = smooth((d - 11) / 26) * (1.7 + 1.6 * math.sin(x * 0.07 + 0.5) * math.cos(y * 0.06) + 0.8 * math.sin(x * 0.15 + y * 0.1))
+        around = smooth((d - 40) / 90) * 26
+        basin = 1 - smooth((ring(x, y) - 0.86) / 0.2)
+        return (w.land(x, y) + rough + around) * (1 - basin) - 2.6 * basin
+
+    w.ground = ground
+
+    def paint(i, lane):
+        if lane in (0, 6):
+            return w.zebra(i, "d8424a", "f4f7fa") if abs(track.bend[i]) > 1 / 40 else SNOW
+        if lane in (1, 5):
+            return "c9d6e4"
+        return "eef3f8" if lane == 3 and i % 4 < 2 else "66707f"
+
+    w.surface(paint)
+    w.walls(lambda i, s: (("8a93a6", "f6fafd") if i % 2 else ("7e879b", "f6fafd")), lambda i: [(-1.6, "aebccd")])
+
+    def colour(x, y, z):
+        flat = (int(x // 8) + int(y // 8)) % 2
+        return (SNOW if flat else "e1ebf4") if track.distance(x, y) < 34 else (SHADE if flat else "cddbea")
+    w.terrain(colour)
+
+    # O lago gelado: a margem é o chão que desce; por cima, riscos de patins e rachaduras.
+    ice = -0.95
+    shore = [V((lake.x + wide[0] * 1.06 * math.cos(a), lake.y + wide[1] * 1.06 * math.sin(a), ice)) for a in (math.tau * k / 30 for k in range(30))]
+    for r0, r1, shade in ((0.0, 0.45, "9fd0e8"), (0.45, 0.78, "abd8ed"), (0.78, 1.0, "bfe3f2")):
+        for k in range(30):
+            a, b = shore[k], shore[(k + 1) % 30]
+            c = V((lake.x, lake.y, ice))
+            w.scenery.poly([c.lerp(a, r0), c.lerp(a, r1), c.lerp(b, r1), c.lerp(b, r0)] if r0 else [c, c.lerp(a, r1), c.lerp(b, r1)], shade)
+    for _ in range(16):
+        a, r = w.rnd.uniform(0, math.tau), w.rnd.uniform(0.1, 0.75)
+        p = V((lake.x + wide[0] * r * math.cos(a), lake.y + wide[1] * r * math.sin(a), ice + 0.04))
+        turn = w.rnd.uniform(0, math.tau)
+        for _ in range(4):
+            q = p + V((math.cos(turn), math.sin(turn), 0)) * w.rnd.uniform(3, 7)
+            n = (q - p).cross(V((0, 0, 1))).normalized() * 0.13
+            w.scenery.poly([p - n, q - n, q + n, p + n], "eaf6fb")
+            p, turn = q, turn + w.rnd.uniform(-0.8, 0.8)
+    coats = ["e94b3c", "f2c230", "3a7be8", "3cb371", "d466a8", "f2902b"]
+    fans = [made(fan, c, skin) for c in coats for skin in ("e2b48c", "8a5a3a")]
+    for _ in range(26):
+        a, r = w.rnd.uniform(0, math.tau), w.rnd.uniform(0.2, 0.85)
+        w.scenery.add(w.rnd.choice(fans), (lake.x + wide[0] * r * math.cos(a), lake.y + wide[1] * r * math.sin(a), ice), 0, 1.15)
+    for x, y, a in ((250, 58, 0.3), (250, 26, 0.3 + math.pi)):
+        c, u, v = V((x, y, ice)), V((math.cos(a), math.sin(a), 0)), V((-math.sin(a), math.cos(a), 0))
+        for p, q in ((c - u * 2, c - u * 2 + V((0, 0, 2.2))), (c + u * 2, c + u * 2 + V((0, 0, 2.2))), (c - u * 2 + V((0, 0, 2.2)), c + u * 2 + V((0, 0, 2.2)))):
+            beam(w.scenery, p, q, 0.13, "d8424a", n=5)
+        for p, q in ((c - u * 2 + V((0, 0, 2.2)), c - u * 2 + v * 1.4), (c + u * 2 + V((0, 0, 2.2)), c + u * 2 + v * 1.4)):
+            beam(w.scenery, p, q, 0.06, "f4f7fa", n=3)
+    for x, y, color in ((286, 62, "d8424a"), (292, 10, "3a7be8"), (268, -4, "f2c230")):
+        shape, lit = both(chalet, color, "6b4530", "5a3d2a", w=3.4, d=3.4, h=2.2, snow=SNOW, lamp="ffcf7a")
+        w.scenery.add(shape, (x, y, ice), 0.4)
+        w.glow.add(lit, (x, y, ice), 0.4)
+
+    # A praça: a árvore, a igreja e a feira de Natal.
+    shape, lit = both(big_tree)
+    assert w.put(shape, 98, 106, 0, (14, 14), lit=lit), "a árvore não coube"
+    shape, lit = both(church)
+    assert w.put(shape, 26, 118, math.radians(28), (12, 24), lit=lit), "a igreja não coube"
+    names = ["CHOCOLATE", "QUENTÃO", "PANETONE", "GORROS", "BISCOITO", "CANELA"]
+    fair = [both(stall, coats[k], name, SNOW) for k, name in enumerate(names)]
+    for k in range(9):
+        a = math.tau * k / 9 + 0.2
+        solid, lit = fair[k % 6]
+        w.put(solid, 98 + 14.5 * math.cos(a), 105 + 14.5 * math.sin(a), a + math.pi / 2, (6, 4.6), lit=lit, margin=2)
+
+    # As ruas: chalés de telhado branco e janela acesa, dos dois lados.
+    paint_box = [("d98a6a", "6b4530", 8, 2), ("f0dcc0", "6b4530", 7.5, 1), ("8fb3c9", "4f5f78", 8, 2), ("e3c06a", "6b4530", 8, 1), ("c96a5a", "5a3d2a", 9, 2),
+                 ("a9c49a", "4f6650", 7.5, 2)]
+    homes = [both(chalet, wall, "6b4530", timber, w=size, d=6.5, floors=f, snow=SNOW, lamp="ffcf7a") for wall, timber, size, f in paint_box]
+    pick = lambda: (lambda h: (h[0], 9.6, 8.2, 1.0, h[1]))(w.rnd.choice(homes))  # noqa: E731
+    # À direita, entre as curvas 2 e 5, o vão fica aberto para a praça.
+    for a, b, side in ((0, m[7] - 16, -1), (0, m[2] - 6, 1), (m[5] - 4, m[7] - 16, 1)):
+        w.row(a, b, side, pick, 3.8, 2.8)
+    for side in (1, -1):
+        w.row(m[0] + 10, L, side, pick, 3.8, 2.8)
+        w.row(m[13] - 30, m[14] - 8, side, pick, 5.0, 3.4)
+    shape, lit = both(lantern)
+    for s in np.arange(10, m[7] - 20, 15):
+        for side in (1, -1):
+            x, y, turn = w.beside(s, side, 1.5)
+            w.put(shape, x, y, turn, (0.8, 0.8), lit=lit, margin=0.6)
+    for a, b in ((16, m[1] - 14), (m[1] + 14, m[2] - 8), (m[3] + 14, m[4] - 12), (m[4] + 16, m[5] - 12), (m[0] + 14, L - 14)):
+        for s in np.arange(a, b, 16):
+            garland(w, s, ["ff5a4d", "ffd23f", "5ab4ff", "7be08a"], post="4a5568", r=0.18)
+    for s in np.arange(5, L, 4.2):
+        for side in (1, -1):
+            chance = w.rnd.random()
+            x, y, turn = w.beside(s, side, w.rnd.uniform(1.0, 2.4))
+            if chance < 0.22:
+                w.put(w.rnd.choice(fans), x, y, turn, (0.7, 0.7), w.rnd.uniform(1.0, 1.2), margin=0.4)
+            elif chance < 0.29:
+                w.put(made(snowman, w.rnd.choice(coats)), x, y, turn, (1.9, 1.9), w.rnd.uniform(0.9, 1.15), margin=0.4)
+            elif chance < 0.6:
+                r = w.rnd.uniform(0.7, 1.3)
+                w.put(made(boulder, r, "d3e0ee", "f3f8fc"), x, y, s, (2 * r, 2 * r), margin=0.2)
+
+    # Os pinheiros nevados: na beira das curvas do lago e no miolo.
+    woods = [(made(pine, "3f7a5c", "356b52", SNOW), 3.4), (made(pine, "4a876a", "3c7359", SNOW), 3.4)]
+    for s in np.arange(m[7] - 10, L - 26, 5.0):
+        for side in (1, -1):
+            x, y, _ = w.beside(s, side, w.rnd.uniform(3.5, 12))
+            shape, size = w.rnd.choice(woods)
+            if ring(x, y) > 1.12:
+                w.put(shape, x, y, w.rnd.random() * 6, (size, size), w.rnd.uniform(0.8, 1.35), margin=2.4)
+    lo, hi = track.p[:, :2].min(axis=0) - 45, track.p[:, :2].max(axis=0) + 45
+    distant = [(made(pine, "3f7a5c", "356b52", SNOW, True), 3.4), (made(pine, "4a876a", "3c7359", SNOW, True), 3.4)]
+    for _ in range(300):
+        x, y = w.rnd.uniform(lo[0], hi[0]), w.rnd.uniform(lo[1], hi[1])
+        shape, size = w.rnd.choice(distant)
+        if ring(x, y) > 1.15:
+            w.put(shape, x, y, w.rnd.random() * 6, (size, size), w.rnd.uniform(0.9, 1.6), margin=9)
+    ranges(w, [(255, 84, -10, "9fb8d0", "8fa9c4", "f1f6fb"), (335, 140, -10, "b0c8de", "a3bcd4", "eaf2f9"), (430, 185, -10, "bdd3e6", "b2cadf", "dce9f4")], 6)
+    w.chevrons("23222a", "f2c230")
+    w.start("8a5d38", "d8424a", "f7f1e3", "CASCAPP")
+    return w
+
+
+# --- as seis --------------------------------------------------------------------
 #
 # `corners` é [(x, y, raio)], `start` os metros da largada depois da curva 0 (a
 # grade precisa de 23 m de reta atrás), `heights(m, L)` os pontos-chave da altura
 # (m[i] é onde fica o meio da curva i), e `shots` os três pontos das fotos.
 
-def plain(track, title):
-    """A pista no cinza, para dirigir antes da arte."""
-    w = World(track, 5)
-
-    def paint(i, lane):
-        if lane in (0, 6):
-            return w.zebra(i) if abs(track.bend[i]) > 1 / 40 else "6a6d74"
-        if lane in (1, 5):
-            return "f4f1ea"
-        return "d8d8d8" if lane == 3 and i % 4 < 2 else "565a63"
-
-    w.surface(paint)
-    w.walls(lambda i, s: (("cfd2d6", "f1f2f4") if i % 2 else ("b9bdc3", "f1f2f4")), lambda i: [(-1.6, "8b8f96")])
-    w.chevrons("23222a", "f2c230")
-    w.start("8b8f96", "3a3d45", "f4f1ea", title)
-    w.terrain(lambda x, y, z: "8f9c8a" if (int(x // 8) + int(y // 8)) % 2 else "98a593")
-    for s in np.arange(0, track.length, 9.0):
-        for side in (-1, 1):
-            size, height = w.rnd.uniform(2, 3.5), w.rnd.uniform(2, 7)
-            at = track.at(s, side * (EDGE + w.rnd.uniform(3, 7)))
-            block = Soup()
-            box(block, (-size / 2, -size / 2, -2), (size / 2, size / 2, height), "a9adb5", "c3c6cc")
-            w.put(block.shape(), at.x, at.y, s, (size, size), margin=0.5)
-    return w
-
-
-# `half` é a meia largura (m) e `laps` as voltas da corrida.
+# `half` é a meia largura (m), `laps` as voltas da corrida e `shine` a força do sol na
+# Godot e nas fotos (1 de dia).
 TRACKS = {
     "serra": {
-        "title": "Serra", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": lambda t: plain(t, "SERRA"), "half": 6.0, "laps": 2,
+        "title": "Serra", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": serra, "half": 6.0, "laps": 2,
         # Sobe em três rampas ligadas por grampos, cruza o alto (o túnel) e desce em zigue-zague.
         "corners": [(0, -95, 20), (0, 100, 17), (168, 104, 14.5), (168, 72, 14.5), (42, 66, 14.5), (42, 34, 14.5), (232, 42, 19), (252, -45, 21),
                     (195, -88, 20), (146, -26, 19), (92, -84, 19), (58, -34, 15), (36, -128, 17)],
         "start": 36,
         "heights": lambda m, L: [(m[1] + 10, 0), (m[2], 4.5), (m[4], 9), (m[6] - 90, 14), (m[7], 14), (m[9], 8), (m[11], 3), (m[0] - 5, 0)],
-        "shots": lambda m, L: [L - 13, m[3] - 20, m[8] + 20],
+        "shots": lambda m, L: [L - 13, m[5] + 45, m[6] + 18],
     },
     "parque": {
-        "title": "Parque", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": lambda t: plain(t, "PARQUE"), "half": 7.0, "laps": 2,
+        "title": "Parque à noite", "sky": "1d1a45", "ambient": ("a9a6dc", 0.6), "sun": 3.2, "shine": 0.5, "build": parque, "half": 7.0, "laps": 2,
         # Larga e rápida: dois U de raio longo em volta das atrações e uma reta de 180 m.
         "corners": [(0, -120, 23), (0, 108, 23), (50, 112, 23), (62, 18, 21), (122, 34, 21), (112, 128, 23), (166, 140, 23), (184, 2, 22), (252, 12, 23),
                     (262, -78, 23), (176, -112, 22), (112, -48, 21), (60, -146, 22)],
         "start": 36,
         "heights": lambda m, L: [(m[2], 0), (m[3], 0), (m[5] - 20, 6), (m[6] + 25, 6), (m[7] - 5, 0), (m[9], 0), (m[11], 3), (m[12], 0)],
-        "shots": lambda m, L: [L - 13, m[5] - 20, m[8] + 20],
+        "shots": lambda m, L: [40, m[7] + 8, m[11] + 25],
     },
     "vila": {
-        "title": "Vila nevada", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": lambda t: plain(t, "VILA"), "half": 6.0, "laps": 2,
+        "title": "Vila nevada", "sky": "bcd8ec", "ambient": ("cfdcf0", 0.6), "sun": 2.7, "build": vila, "half": 6.0, "laps": 2,
         # As esquinas da vila primeiro; depois a margem do lago, em curvas abertas.
         "corners": [(0, -92, 16), (0, 76, 14), (62, 76, 14), (62, 138, 14), (134, 138, 15), (134, 52, 15), (196, 46, 16), (212, 122, 20), (284, 132, 23),
                     (334, 66, 30), (322, -22, 28), (252, -66, 23), (190, -18, 20), (128, -92, 20), (66, -58, 18)],
         "start": 30,
         "heights": lambda m, L: [(m[2], 0), (m[4], 6), (m[5], 6), (m[7], 0), (m[11], 0), (m[13], 3), (m[0], 0)],
-        "shots": lambda m, L: [L - 13, m[4] - 20, m[9] + 10],
+        "shots": lambda m, L: [L - 13, m[3] + 10, m[9] + 10],
     },
     "metropole": {
         "title": "Ruas da Metrópole", "sky": "9fd3f2", "ambient": ("c9d6e8", 0.55), "sun": 3.2, "build": metropole,
@@ -1353,7 +2195,7 @@ def light(scene, spec):
     links.new(mix.outputs[0], nodes["World Output"].inputs["Surface"])
     scene.world = world
     sun = bpy.data.lights.new("sun", "SUN")
-    sun.energy, sun.angle, sun.color = spec["sun"], math.radians(1), (1.0, 0.96, 0.88)
+    sun.energy, sun.angle, sun.color = spec["sun"] * spec.get("shine", 1.0), math.radians(1), (1.0, 0.96, 0.88)
     obj = bpy.data.objects.new("sun", sun)
     obj.rotation_euler = (math.radians(38), math.radians(12), math.radians(35))
     scene.collection.objects.link(obj)
@@ -1445,15 +2287,15 @@ def objects(world):
         ghost = to_object("road_ghost", world.ghost, mat)
         ghost.hide_render = True
         out.append(ghost)
-    chunks = {}
-    src = world.scenery
-    for face, color in zip(src.faces, src.colors):
-        pts = [src.verts[i] for i in face]
-        # As faces enormes (mar, mesa) ficam num bloco só delas.
-        wide = max(max(p[k] for p in pts) - min(p[k] for p in pts) for k in (0, 1))
-        key = "far" if wide > CHUNK else "%d_%d" % tuple(int(sum(p[k] for p in pts) / len(pts) // CHUNK) + 5 for k in (0, 1))
-        chunks.setdefault(key, Soup()).poly(pts, color)
-    out += [to_object("scenery_" + key, soup, mat) for key, soup in sorted(chunks.items())]
+    for kind, src, paint in (("scenery", world.scenery, mat), ("glow", world.glow, glow_material())):
+        chunks = {}
+        for face, color in zip(src.faces, src.colors):
+            pts = [src.verts[i] for i in face]
+            # As faces enormes (mar, mesa) ficam num bloco só delas.
+            wide = max(max(p[k] for p in pts) - min(p[k] for p in pts) for k in (0, 1))
+            key = "far" if wide > CHUNK else "%d_%d" % tuple(int(sum(p[k] for p in pts) / len(pts) // CHUNK) + 5 for k in (0, 1))
+            chunks.setdefault(key, Soup()).poly(pts, color)
+        out += [to_object("%s_%s" % (kind, key), soup, paint) for key, soup in sorted(chunks.items())]
     for key, (near, far) in sorted(world.blocks.items()):
         out += [to_object("detail_" + key, near, mat), to_object("simple_" + key, far, mat)]
         out[-1].hide_render = True
@@ -1503,7 +2345,7 @@ def main():
         track = Track(spec["corners"], spec["start"], spec["heights"])
         failed |= bool(track.check(name))
         data = {"title": spec["title"], "sky": spec["sky"], "ambient": spec["ambient"][0],
-                "width": 2 * half, "laps": laps,
+                "width": 2 * half, "laps": laps, **({"sun": spec["shine"]} if "shine" in spec else {}),
                 "points": [[round(float(v), 3) for v in (x, z, -y)] for x, y, z in track.p]}
         if "--layout" in args:
             continue
@@ -1514,12 +2356,15 @@ def main():
             json.dump(data, f, ensure_ascii=False)
         objs = objects(world)
         near, far = (sum(pair[k].tris() for pair in world.blocks.values()) for k in (0, 1))
-        print("  triângulos: pista %d, mureta %d, cenário %d, prédios %d (de longe, %d); %d blocos" % (
-            world.road.tris() + world.ghost.tris(), world.wall.tris(), world.scenery.tris(), near, far, len(objs)))
+        print("  triângulos: pista %d, mureta %d, cenário %d, brilho %d, prédios %d (de longe, %d); %d blocos" % (
+            world.road.tris() + world.ghost.tris(), world.wall.tris(), world.scenery.tris(), world.glow.tris(), near, far, len(objs)))
         print("  no pior ponto a câmera pega %d triângulos (a %d m da largada)" % heaviest(track, objs))
         light(bpy.context.scene, spec)
         sheet(name, track, spec)
         to_srgb(objs)
+        # O exportador só leva a cor do vértice pelo material da pista; a Godot troca os dois.
+        for obj in objs:
+            obj.data.materials[0] = objs[0].data.materials[0]
         kit.export(objs, os.path.join(ASSETS, name + ".glb"))
     if failed:
         sys.exit(1)
