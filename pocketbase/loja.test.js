@@ -27,6 +27,16 @@ test("prêmio por desfecho, dentro do teto do dia", () => {
   assert.strictEqual(loja.rewardFor("uno", "win", loja.REWARD_CAP), 0)
   assert.strictEqual(loja.rewardFor("xadrez", "win", 0), null)
   assert.strictEqual(loja.rewardFor("uno", "victory", 0), null)
+  assert.strictEqual(loja.rewardFor("uno", "toString", 0), null)
+})
+
+test("campeonato de kart: bônus só no kart e dentro do teto", () => {
+  assert.deepStrictEqual(["cup1", "cup2", "cup3"].map((r) => loja.rewardFor("kart", r, 0)), [50, 30, 15])
+  assert.strictEqual(loja.rewardFor("kart", "cup1", loja.REWARD_CAP - 20), 20)
+  assert.strictEqual(loja.rewardFor("kart", "cup1", loja.REWARD_CAP), 0)
+  assert.strictEqual(loja.rewardFor("kart", "cup4", 0), null)
+  assert.strictEqual(loja.rewardFor("uno", "cup1", 0), null)
+  assert.ok(loja.isCup("cup3") && !loja.isCup("win"))
 })
 
 test("catálogo: à venda só o ativo e não exclusivo; pago é todo registro", () => {

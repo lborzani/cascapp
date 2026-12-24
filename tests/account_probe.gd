@@ -154,6 +154,7 @@ func _ready() -> void:
 	_check(theirs is Array and theirs.size() == 1 and theirs[0]["id"] == second, "o amigo aparece para quem aceitou")
 	_equals((await Account.friend_requests())["incoming"], [], "e o pedido sai da lista")
 	await _as(other_device)
+	_equals((theirs as Array)[0].get("kart_cups"), 0.0, "e o amigo vê as taças de kart")
 	var mine: Variant = await Account.friends()
 	_check(mine is Array and mine.size() == 1 and mine[0]["id"] == first, "e para quem pediu, uma vez só")
 	_check(mine is Array and not (mine[0] as Dictionary).has("email"), "sem e-mail na lista")

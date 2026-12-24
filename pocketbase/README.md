@@ -123,7 +123,10 @@ sem isso, um PATCH do nome no meio de um prêmio regravaria o saldo antigo.
 - `POST /api/cascapp/daily`: 50 moedas, uma vez por dia de Brasília.
 - `POST /api/cascapp/reward` com `{game, result}`: 25 por vitória, 15 por
   empate e 10 por derrota, até 300 por dia. O app conta o próprio desfecho e o
-  servidor confia, limitado pelo teto.
+  servidor confia, limitado pelo teto. O pódio do campeonato de kart é um pedido a
+  mais, com `result` `cup1`, `cup2` ou `cup3` e `key` obrigatória: 50, 30 ou 15
+  moedas no mesmo teto, sem andar as missões, e o 1º soma uma taça em `kart_cups`,
+  que os amigos veem no perfil.
 - `POST /api/cascapp/buy` com `{item}`: desconta numa transação; 402 sem saldo,
   409 já comprado, 404 item que não existe.
 - O app equipa pelo update normal do `look`; um hook recusa (403) item pago que

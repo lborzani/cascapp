@@ -69,7 +69,21 @@ func _ready() -> void:
 	Prefs.queue_reward({"game": "uno", "result": "loss", "key": "perdida"})
 	_equals(await Account.push_rewards(), 0, "o app manda a chave da partida")
 	_equals(Prefs.pending_rewards(), [], "e a tira da fila")
-	var paid := 35
+
+	print("bônus do campeonato de kart")
+	var missions: Variant = (await Account._call(HTTPClient.METHOD_GET, me, {}))["data"].get("missions_state")
+	_equals((await _post("/api/cascapp/reward", {"game": "kart", "result": "cup1"}))["code"], 400, "sem chave: 400")
+	_equals((await _post("/api/cascapp/reward", {"game": "uno", "result": "cup1", "key": "torto"}))["code"], 400, "em outro jogo: 400")
+	reward = await _post("/api/cascapp/reward", {"game": "kart", "result": "cup1", "key": "kart-cup:1"})
+	_equals([reward["data"].get("granted"), reward["data"].get("kart_cups")], [50.0, 1.0], "o campeão ganha 50 e uma taça")
+	reward = await _post("/api/cascapp/reward", {"game": "kart", "result": "cup1", "key": "kart-cup:1"})
+	_equals([reward["data"].get("granted"), reward["data"].get("kart_cups")], [0.0, 1.0], "o mesmo campeonato não paga nem conta de novo")
+	reward = await _post("/api/cascapp/reward", {"game": "kart", "result": "cup3", "key": "kart-cup:2"})
+	_equals([reward["data"].get("granted"), reward["data"].get("kart_cups")], [15.0, 1.0], "o terceiro ganha 15, sem taça")
+	_equals((await Account._call(HTTPClient.METHOD_GET, me, {}))["data"].get("missions_state"), missions, "e nada disso anda nas missões")
+	_equals(await Account.reward(Game.KART, "cup1", "kart-cup:3"), 50, "pelo app, o bônus é o que a chave dele pagou")
+	_equals(Account.kart_cups, 2, "e a conta do app já mostra as duas taças")
+	var paid := 35 + 50 + 15 + 50
 	# O app salva a conta enquanto o prêmio sobe (nome, foto, aviso de online). Essa
 	# gravação lê o usuário fora da transação do prêmio e não pode desfazê-lo.
 	for i in 20:
@@ -79,6 +93,8 @@ func _ready() -> void:
 	_equals(paid, 300, "as vitórias param no teto de 300 do dia")
 	_equals(reward["data"].get("granted"), 0.0, "acima do teto, nada")
 	_equals(reward["data"].get("coins"), 350.0, "saldo = bônus + teto")
+	reward = await _post("/api/cascapp/reward", {"game": "kart", "result": "cup1", "key": "kart-cup:4"})
+	_equals([reward["data"].get("granted"), reward["data"].get("kart_cups")], [0.0, 3.0], "no teto a taça conta sem moedas")
 
 	print("compra")
 	_equals((await _post("/api/cascapp/buy", {"item": "ball_nada"}))["code"], 404, "item que não existe: 404")
@@ -103,8 +119,8 @@ func _ready() -> void:
 	_equals((record.get("owned") as Array).size(), 2, "com dois itens")
 
 	print("o app não escreve a carteira")
-	for field: String in ["coins", "owned", "daily_day", "earned_day", "earned_today", "reward_keys"]:
-		var value: Variant = 99999 if field in ["coins", "earned_today"] else (["ball_galaxy"] if field in ["owned", "reward_keys"] else "2000-01-01")
+	for field: String in ["coins", "owned", "daily_day", "earned_day", "earned_today", "reward_keys", "kart_cups"]:
+		var value: Variant = 99999 if field in ["coins", "earned_today", "kart_cups"] else (["ball_galaxy"] if field in ["owned", "reward_keys"] else "2000-01-01")
 		var forged := await Account._call(HTTPClient.METHOD_PATCH, me, {field: value})
 		_check(forged["code"] != 200, "%s recusado (HTTP %d)" % [field, forged["code"]])
 	var after: Dictionary = (await Account._call(HTTPClient.METHOD_GET, me, {}))["data"]

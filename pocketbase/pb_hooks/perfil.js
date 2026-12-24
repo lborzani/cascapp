@@ -26,6 +26,7 @@ function publicProfile(record) {
     friend_code: record.getString("friend_code"),
     elo_chess: record.getInt("elo_chess"),
     games_chess: record.getInt("games_chess"),
+    kart_cups: record.getInt("kart_cups"),
     look: lookOf(record),
   }
 }

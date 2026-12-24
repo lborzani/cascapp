@@ -39,6 +39,9 @@ function loadCatalog(app) {
 const DAILY = 50
 // Por partida terminada contra bot ou online, pelo desfecho de quem pede.
 const REWARDS = { win: 25, draw: 15, loss: 10 }
+// O bônus do pódio do campeonato de kart, do 1º ao 3º. Entra no teto do dia, e o 1º
+// soma uma taça na conta (`kart_cups`), com ou sem teto.
+const CUP_REWARDS = { cup1: 50, cup2: 30, cup3: 15 }
 // ponytail: o app conta o próprio desfecho e o servidor confia, só limitando o
 // total do dia. Para fechar de vez, o relay arbitra o prêmio online, como já
 // faz com o Elo do xadrez (`relay/src/ratings.ts`).
@@ -59,10 +62,16 @@ function brDay(ms) {
 // Quanto pagar por uma partida, dado o que já foi pago hoje. `null` quando o
 // pedido é inválido.
 function rewardFor(game, result, earnedToday) {
-  if (!GAMES.includes(game) || !(result in REWARDS)) {
+  const table = isCup(result) ? CUP_REWARDS : REWARDS
+  if (!GAMES.includes(game) || !Object.keys(table).includes(result) || (isCup(result) && game !== "kart")) {
     return null
   }
-  return Math.max(0, Math.min(REWARDS[result], REWARD_CAP - earnedToday))
+  return Math.max(0, Math.min(table[result], REWARD_CAP - earnedToday))
+}
+
+// O pedido é o bônus de um campeonato, e não o prêmio de uma partida.
+function isCup(result) {
+  return Object.keys(CUP_REWARDS).includes(result)
 }
 
 // O primeiro item pago (`paid`, do catálogo) do visual que não está em
@@ -105,9 +114,10 @@ function wallet(record) {
     coins: record.getInt("coins"),
     owned: jsonOf(record, "owned", []),
     look: jsonOf(record, "look", {}),
+    kart_cups: record.getInt("kart_cups"),
     // Para o app ignorar a resposta que chega depois de uma mais nova.
     updated: record.getString("updated"),
   }
 }
 
-module.exports = { catalogOf, loadCatalog, DAILY, REWARDS, REWARD_CAP, REWARD_KEYS, GAMES, LOOK_SLOTS, brDay, rewardFor, lookProblem, jsonOf, wallet }
+module.exports = { catalogOf, loadCatalog, DAILY, REWARDS, CUP_REWARDS, REWARD_CAP, REWARD_KEYS, GAMES, LOOK_SLOTS, brDay, rewardFor, isCup, lookProblem, jsonOf, wallet }

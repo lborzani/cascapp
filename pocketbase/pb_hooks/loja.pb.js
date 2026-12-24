@@ -19,6 +19,7 @@ onRecordCreate((e) => {
   e.record.set("earned_day", "")
   e.record.set("earned_today", 0)
   e.record.set("reward_keys", [])
+  e.record.set("kart_cups", 0)
   e.next()
 }, "users")
 
@@ -98,6 +99,10 @@ routerAdd("POST", "/api/cascapp/daily", (e) => {
 // teto do dia; acima dele, `granted` 0. Também avança as missões
 // (`missoes.pb.js`), com ou sem teto, e devolve em `missions_done` as que
 // acabaram de completar.
+//
+// O campeonato de kart manda mais um pedido no fim, com `result` "cup1", "cup2" ou
+// "cup3": é o bônus do pódio, não é uma partida para as missões e só vale com `key`,
+// que a taça do 1º não pode contar duas vezes.
 routerAdd("POST", "/api/cascapp/reward", (e) => {
   const loja = require(`${__hooks}/loja.js`)
   const missoes = require(`${__hooks}/missoes.js`)
@@ -114,8 +119,10 @@ routerAdd("POST", "/api/cascapp/reward", (e) => {
       return
     }
     const earned = user.getString("earned_day") === today ? user.getInt("earned_today") : 0
-    const granted = loja.rewardFor(String(body.game || ""), String(body.result || ""), earned)
-    if (granted === null) {
+    const result = String(body.result || "")
+    const cup = loja.isCup(result)
+    const granted = loja.rewardFor(String(body.game || ""), result, earned)
+    if (granted === null || (cup && !key)) {
       return
     }
     user.set("coins", user.getInt("coins") + granted)
@@ -124,11 +131,16 @@ routerAdd("POST", "/api/cascapp/reward", (e) => {
     if (key) {
       user.set("reward_keys", keys.concat(key).slice(-loja.REWARD_KEYS))
     }
-    const data = missoes.load(tx)
-    const state = loja.jsonOf(user, "missions_state", {})
-    const live = missoes.liveMissions(data.missions, data.events, user.id, today, now, state)
-    const done = missoes.advance(state, live, String(body.game), String(body.result))
-    user.set("missions_state", missoes.prune(state, data.events, today, now))
+    let done = []
+    if (cup) {
+      user.set("kart_cups", user.getInt("kart_cups") + (result === "cup1" ? 1 : 0))
+    } else {
+      const data = missoes.load(tx)
+      const state = loja.jsonOf(user, "missions_state", {})
+      const live = missoes.liveMissions(data.missions, data.events, user.id, today, now, state)
+      done = missoes.advance(state, live, String(body.game), result)
+      user.set("missions_state", missoes.prune(state, data.events, today, now))
+    }
     tx.saveNoValidate(user)
     reply = Object.assign(loja.wallet(user), { granted: granted, missions_done: done })
   })
