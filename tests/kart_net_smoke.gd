@@ -172,10 +172,13 @@ func _probe_return(url: String) -> void:
 	var mine: Vector3 = _games[1].kart.global_position
 	_bridge(1)._drop("queda de teste.")
 	_check(_games[1]._resync and _games[1]._banner._message.begins_with("Sem conexão"), "quem caiu é avisado")
+	var ticks := Engine.get_physics_frames()
 	await _wait(0.4)
-	_check(_games[1].kart.global_position.distance_to(mine) > 2.0, "e continua correndo")
+	_check(_games[1].kart.global_position.distance_to(mine) > 2.0, "e continua correndo (%.1f m em %d ticks, a %.1f m/s)" % [_games[1].kart.global_position.distance_to(mine), Engine.get_physics_frames() - ticks, _games[1].kart.physics.speed])
+	_check(range(6).map(func(i: int) -> int: return _games[1].karts[i].collision_layer) == [0, 1, 0, 0, 0, 0], "sem bater nos karts parados pela queda")
 	await _until(func() -> bool: return _links[1].connected and not _games[1]._resync)
 	await _wait(1.5)
+	_check(_games[1].karts.all(func(each: Kart) -> bool: return each.collision_layer == 1), "que voltam a ser sólidos com a rede")
 	_check(_games.all(func(r: Node3D) -> bool: return r._holders == [0, 1, 2, 0, 0, 0]), "a rede volta e cada um está no seu kart")
 	_check(range(6).all(func(i: int) -> bool: return _apart(i, [0, 1, 2]) < 3.0), "no mesmo lugar em todas as telas: %s" % [range(6).map(func(i: int) -> String: return "%.1f" % _apart(i, [0, 1, 2]))])
 

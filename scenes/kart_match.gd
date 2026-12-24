@@ -580,6 +580,8 @@ func _physics_process(_delta: float) -> void:
 		if link != null and _out(_holders[i]):
 			_hand(i, _rightful(i))
 		karts[i].remote = not _mine(i)
+		# Sem rede os outros ficam parados onde estavam, e não estão mais lá: ninguém bate neles.
+		karts[i].collision_layer = 0 if _resync and karts[i].remote else 1
 	if _resync and link.connected and not _paused:
 		# Sem mais ninguém na sala, não há o que perguntar.
 		if link.bot_seats.size() == racers - 1:
