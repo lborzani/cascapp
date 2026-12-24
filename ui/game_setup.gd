@@ -46,6 +46,8 @@ var _visibility: HBoxContainer = null
 var _kinds: HBoxContainer = null
 var _races: VBoxContainer = null
 var _cup: KartCup = null
+## O que a sala correria: o guardado é só contra bots.
+var _room_cup: KartCup = null
 var _cup_on := false
 ## O campeonato mostrado veio do disco: ficou no meio e continua de onde parou.
 var _cup_saved := false
@@ -228,8 +230,10 @@ func select_mode(chosen: int) -> void:
 	_section("clock").visible = Game.supports_clock(game_id) and not training
 	_section("opponent").visible = training
 	var cup := _cup_chosen()
-	_section("kind").visible = solo and game_id == Game.KART
+	_section("kind").visible = (solo or online) and game_id == Game.KART
 	_section("races").visible = cup
+	if cup:
+		_fill_races()
 	_section("format").visible = not Game.formats_of(game_id).is_empty() and not cup
 	_section("teams").visible = online and game_id == Game.VOLLEY
 	# Na sala de um jogo com bots de nível (kart, vôlei), quem abre escolhe o das cadeiras vazias.
@@ -244,7 +248,7 @@ func select_mode(chosen: int) -> void:
 	if not start.visible:
 		for section: Control in _sections.values():
 			section.visible = false
-	if cup:
+	if cup and solo:
 		start.text = "Continuar campeonato" if _cup_saved else "Começar campeonato"
 		return
 	start.text = "Criar sala" if online else ("Jogar contra o bot" if solo else ("Treinar" if training else "Jogar aqui"))
@@ -405,7 +409,7 @@ func _build_cup() -> void:
 		_cup_on = _cup_saved or Game.kart_cup != null
 		if not _cup_saved:
 			_draw_cup()
-	_fill_races()
+		_room_cup = KartCup.new(randi_range(1, 1 << 20), Game.bot_level)
 	_mark(_kinds, int(_cup_on))
 
 
@@ -415,7 +419,7 @@ func _draw_cup() -> void:
 
 
 func _cup_chosen() -> bool:
-	return _cup_on and mode == Game.Mode.SOLO and game_id == Game.KART
+	return _cup_on and mode in [Game.Mode.SOLO, Game.Mode.ONLINE] and game_id == Game.KART
 
 
 func _select_cup(on: bool) -> void:
@@ -425,23 +429,25 @@ func _select_cup(on: bool) -> void:
 
 
 ## As pistas do campeonato, na ordem. No que ficou no meio, as que já foram ficam
-## apagadas, e uma linha diz como está a tabela.
+## apagadas, e uma linha diz como está a tabela. O da sala é outro, sempre novo.
 func _fill_races() -> void:
 	_clear(_races)
+	var online := mode == Game.Mode.ONLINE
+	var cup := _room_cup if online else _cup
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", AppTheme.SPACE_S)
 	grid.add_theme_constant_override("v_separation", AppTheme.SPACE_S)
 	for index in KartCup.RACES:
-		var entry: Dictionary = Game.KART_TRACKS[_cup.tracks[index]]
+		var entry: Dictionary = Game.KART_TRACKS[cup.tracks[index]]
 		var card := _chip("%d. %s" % [index + 1, entry["label"]], func() -> void: pass)
 		_picture(card, entry["track"])
 		card.theme_type_variation = &"ChipButton"
 		card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		if index < _cup.rounds.size():
+		if index < cup.rounds.size():
 			card.modulate.a = 0.4
 		grid.add_child(card)
-	if _cup_saved:
+	if _cup_saved and not online:
 		var note := Label.new()
 		note.theme_type_variation = &"Hint"
 		note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -452,7 +458,6 @@ func _fill_races() -> void:
 		_races.add_child(note)
 		var other := _chip("Sortear outro campeonato", func() -> void:
 			_draw_cup()
-			_fill_races()
 			select_mode(mode))
 		other.theme_type_variation = &"GhostButton"
 		_races.add_child(other)
@@ -461,9 +466,13 @@ func _fill_races() -> void:
 
 ## Leva a escolha para a corrida. O campeonato novo toma o lugar do guardado só aqui.
 func _choose_cup() -> void:
-	Game.kart_cup = _cup if _cup_chosen() else null
-	if Game.kart_cup == null:
+	Game.kart_cup = null
+	if not _cup_chosen():
 		return
+	if mode == Game.Mode.ONLINE:
+		Game.kart_cup = _room_cup
+		return
+	Game.kart_cup = _cup
 	if _cup_saved:
 		Game.bot_level = _cup.level
 	_cup.level = Game.bot_level

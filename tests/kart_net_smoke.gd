@@ -14,6 +14,10 @@ extends "res://tests/room_smoke.gd"
 ## Com `volta` depois de `--`, o que se cobra é a queda: o convidado e, depois, quem abriu
 ## a sala têm o app encerrado no meio da corrida, viram bot de onde estavam e voltam para
 ## o próprio kart; um aparelho perde e recupera a rede sem fechar; e a revanche.
+##
+## Com `campeonato`, as quatro corridas: as mesmas pistas, os mesmos pontos e o mesmo
+## pódio em todos os aparelhos, com um convidado que cai e volta só na corrida seguinte, e
+## quem abriu a sala fora na hora de começar a próxima.
 
 const KartMatch := preload("res://scenes/kart_match.gd")
 
@@ -26,13 +30,17 @@ func _init() -> void:
 	game = &"kart"
 	title = "kart em rede"
 	capacity = 6
-	option = preload("res://autoload/game_state.gd").kart_option(3, 2, 12345)
+	var state := preload("res://autoload/game_state.gd")
+	limit = 150.0 if "campeonato" in OS.get_cmdline_user_args() else 90.0
+	option = state.kart_option(state.KART_CUP if "campeonato" in OS.get_cmdline_user_args() else 3, 2, 12345)
 	looks = [{"kart": "kart_wood"}, {}, {"top": "x"}]
 
 
 func _probe(url: String) -> void:
 	if "volta" in OS.get_cmdline_user_args():
 		await _probe_return(url)
+	elif "campeonato" in OS.get_cmdline_user_args():
+		await _probe_cup(url)
 	else:
 		await _probe_race()
 
@@ -252,7 +260,7 @@ func _probe_return(url: String) -> void:
 	print("o app reabre com a corrida mais velha que ele")
 	var old: int = Time.get_ticks_msec() + 60000
 	_games[2]._start_at = KartMatch.WAITING
-	_games[2]._take_go(PackedInt32Array([2, _games[2].race_seed, old]).to_byte_array())
+	_games[2]._take_go(PackedInt32Array([2, _games[2].race_seed, old]).to_byte_array() + PackedByteArray([0]))
 	await _wait(0.3)
 	_check(_games[2]._start_at < 0 and _games[2].race.time > 60.0, "e entra nela, sem ficar esperando (%d s)" % _games[2].race.time)
 
@@ -260,6 +268,127 @@ func _probe_return(url: String) -> void:
 	_links[2].opponent_left.emit()
 	await _wait(0.3)
 	_check(_games[2]._holders == [2, 2, 2, 2, 2, 2], "os bots terminam a corrida com quem ficou sozinho")
+
+
+func _probe_cup(url: String) -> void:
+	for i in SEATS:
+		_open(i)
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._start_at != KartMatch.WAITING))
+	var cup: KartCup = _games[0].cup
+	_check(_same(func(r: Node3D) -> Variant: return [r.cup.tracks, r.track, r.race_seed, r.cup.level]), "as mesmas quatro pistas: %s" % [cup.tracks])
+	_check(_same(func(r: Node3D) -> Variant: return r._grid_order()) and _games[0]._grid_order().slice(0, 3).all(func(i: int) -> bool: return i >= 3), "a primeira largada com os bots na frente")
+
+	print("corrida 1, com todos")
+	await _until(_racing)
+	await _cross([1])
+	_check(_games[1]._result.visible and not _games[1]._closed and _games[1]._again_button.text == "Esperando Ana", "quem chega antes vê os tempos, e a classificação ainda não fecha")
+	await _cross([0, 2])
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._closed and r._result.visible))
+	await get_tree().process_frame
+	_check(_games[0]._arrived() < 6, "a classificação fecha com bots ainda na pista (%d chegaram)" % _games[0]._arrived())
+	_check_table(1)
+	_check(_games[0].cup.rounds[0].slice(0, 3) == [1, 0, 2], "na ordem da chegada: %s" % [_games[0].cup.rounds[0]])
+	_check(_games[0]._again_button.text.begins_with("Próxima corrida: ") and not _games[0]._again_button.disabled and _games[1]._again_button.disabled, "e quem abriu a sala chama a próxima (%s)" % _games[0]._again_button.text)
+	_check(Prefs.kart_cup().is_empty(), "nada disso vai para o disco")
+
+	print("corrida 2: um convidado caiu, e só volta com ela andando")
+	_kill(2)
+	await _until(func() -> bool: return _links[0].bot_seats.has(2) and _links[1].bot_seats.has(2))
+	_games[0]._again()
+	await _until(func() -> bool: return [0, 1].all(func(i: int) -> bool: return _games[i]._number == 2 and _games[i]._count <= 0.0))
+	_check(_games[0].track == _games[1].track and _games[0].track == Game.KART_TRACKS[cup.tracks[1]]["track"], "a sala muda de pista: %s" % _games[1].track)
+	_check(_games[0]._grid_order() == _games[1]._grid_order() and _games[0]._grid_order()[5] == 1, "e quem lidera larga em último: %s" % [_games[1]._grid_order()])
+	_check(absi(_games[0]._start_at - _games[1]._start_at) < 150, "todos juntos (%d ms)" % absi(_games[0]._start_at - _games[1]._start_at))
+	await _wait(1.0)
+	await _come_back(2, url)
+	await _wait(1.5)
+	_check(_same(func(r: Node3D) -> Variant: return [r._number, r.track, r.cup.rounds]), "quem volta entra na corrida certa, com os pontos da anterior: %s" % [_games[2].cup.rounds])
+	_check(_games[2]._holders[2] == 2 and _apart(2, [0, 1, 2]) < 3.0, "no próprio kart (%.2f m)" % _apart(2, [0, 1, 2]))
+
+	print("quem abriu a sala cai antes de fechar a classificação")
+	await _cross([1, 2])
+	_check(not _games[1]._closed, "sem ele chegar, ela espera")
+	_kill(0)
+	await _until(func() -> bool: return [1, 2].all(func(i: int) -> bool: return _links[i].bot_seats.has(0) and _games[i]._closed))
+	await get_tree().process_frame
+	_check(_games[1].cup.rounds == _games[2].cup.rounds and _table(1) == _table(2), "outro aparelho a fecha, igual nos dois: %s" % [_games[1].cup.rounds])
+	_check("Ana" in _table(1), "quem caiu continua com o nome na tabela")
+	_check(_games[1].cup.points_of(0) > KartCup.POINTS[_games[1].cup.rounds[0].find(0)], "e quem caiu pontua pelo bot (%d pontos)" % _games[1].cup.points_of(0))
+	_check(_games[1]._again_button.text.begins_with("Próxima corrida: ") and not _games[1]._again_button.disabled and _games[2]._again_button.text == "Esperando Beto", "a próxima pessoa ganha o botão")
+	await _come_back(0, url)
+	await _wait(0.5)
+	_check(_games[0]._closed and not _games[0]._result.visible, "ele volta para o fim da corrida, já classificada")
+	await _cross([0])
+	_check_table(2)
+	_check(not _games[0]._again_button.disabled and _games[1]._again_button.disabled, "e o botão é dele de novo")
+	_check(_games[0]._result_header.place == _games[0].cup.rounds[1].find(0) + 1, "com o lugar da classificação no cartão (%dº)" % _games[0]._result_header.place)
+
+	print("corrida 3: quem dá a largada estava sem rede e não sabia")
+	_links[0].connected = false
+	_games[0]._again()
+	_check(_games[0]._number == 3, "ele larga sozinho")
+	_links[0].connected = true
+	_bridge(0)._drop("queda de teste.")
+	await _until(func() -> bool: return _links[0].connected and not _games[0]._resync and _games[0]._number == 2)
+	await _wait(0.3)
+	_check_table(2)
+	_games[0]._again()
+	await _until(_racing.bind(3))
+	_check(_same(func(r: Node3D) -> Variant: return [r.track, r._grid_order(), r.cup.rounds]), "a rede volta, ele chama de novo, e todos largam em %s" % _games[1].track)
+	await _cross([2, 0, 1])
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._closed and r._result.visible))
+	await get_tree().process_frame
+	_check_table(3)
+
+	print("corrida 4 e o pódio")
+	_games[0]._again()
+	await _until(_racing.bind(4))
+	await _cross([2, 1, 0])
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._closed and r._result.visible))
+	await get_tree().process_frame
+	_check_table(4)
+	_check(_games.all(func(r: Node3D) -> bool: return r.cup.over() and r._again_button.text == "Ver o pódio" and not r._again_button.disabled), "cada um abre o pódio no seu")
+	for each in _games:
+		each._again()
+	await get_tree().process_frame
+	_check(_games.all(func(r: Node3D) -> bool: return r._podium.visible) and _same(func(r: Node3D) -> Variant: return r.cup.standings()), "com o mesmo campeão: %s" % _games[0]._name_of(_games[0].cup.standings()[0]))
+	_check(_games[0]._again_button.text == "Novo campeonato" and _games[2]._again_button.text == "Esperando Ana", "e quem abriu a sala começa outro")
+	_games[0]._again()
+	await _until(_racing.bind(5))
+	_check(_same(func(r: Node3D) -> Variant: return [r.cup.seed_value, r.cup.tracks, r.track, r.race_seed, r.cup.rounds, r._grid_order(), r._podium.visible]), "o mesmo para todos: %s" % [_games[1].cup.tracks])
+	_check(_games[1].cup.rounds.is_empty() and _games[1].race_seed == _games[1].cup.seed_value and _games[1].cup.seed_value != cup.seed_value, "do zero, com outro sorteio")
+
+	print("um pacote que não presta")
+	var start: int = _games[1]._start_at
+	for bad: PackedByteArray in [PackedByteArray(), PackedInt32Array([6, 9, 0]).to_byte_array(), PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([1, 0, 0, 1, 2, 3, 4]),
+			PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([200, 1]), PackedInt32Array([6, 9, 0]).to_byte_array() + PackedByteArray([0])]:
+		_games[1]._take_go(bad)
+	_check(_games[1]._number == 5 and _games[1]._start_at == start, "não muda a corrida")
+
+
+## Todos na corrida `number`, depois da contagem.
+func _racing(number := 1) -> bool:
+	return _games.all(func(r: Node3D) -> bool: return r._number == number and r._start_at != KartMatch.WAITING and r._count <= 0.0)
+
+
+## As pessoas de `seats` cruzam a linha nesta ordem, e o cartão de cada uma abre.
+func _cross(seats: Array) -> void:
+	for i: int in seats:
+		_near_end(i)
+		await _until(func() -> bool: return _games[i].race.finished(i))
+		await _wait(0.3)
+	await _until(func() -> bool: return seats.all(func(i: int) -> bool: return _games[i]._result.visible))
+	await get_tree().process_frame
+
+
+## O texto do cartão do aparelho `i`.
+func _table(i: int) -> Array:
+	return _games[i]._result_rows.get_children().map(func(c: Node) -> String: return c.text)
+
+
+func _check_table(races: int) -> void:
+	_check(_same(func(r: Node3D) -> Variant: return r.cup.rounds) and _games[0].cup.rounds.size() == races, "a mesma classificação em todos, em %d corrida(s)" % races)
+	_check(_table(0) == _table(1) and _table(1) == _table(2) and "Corrida %d de 4" % races in _table(0), "e a mesma tabela: %s" % [_games[0].cup.standings().map(func(i: int) -> String: return "%s %d" % [_games[0]._name_of(i), _games[0].cup.points_of(i)])])
 
 
 ## O kart `i` a poucos metros do fim, no aparelho que o calcula.

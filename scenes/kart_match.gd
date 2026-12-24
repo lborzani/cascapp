@@ -110,6 +110,7 @@ var _result_header: ResultHeader = null
 var _held := false
 var _result_rows: GridContainer = null
 var _podium: HBoxContainer = null
+var _bonus: Label = null
 var _leave: LeaveButton = null
 var _net: KartNet = null
 ## O número da corrida nesta sala, e os ticks da cena. Em rede eles partem do relógio do
@@ -137,6 +138,9 @@ var _alone := false
 var _dressed := {}
 ## Quantos já tinham chegado quando a tabela do fim foi escrita.
 var _ranked := 0
+## A classificação desta corrida já entrou no campeonato. Em rede, quem a fecha é o
+## aparelho que dirige os bots: a dos que ainda correm é estimada, e cada um estima a sua.
+var _closed := false
 var _again_button: Button = null
 var _banner: Banner = null
 
@@ -181,6 +185,7 @@ func _enter_room() -> void:
 	if link == null:
 		link = Net
 	racers = RACERS
+	cup = Game.kart_cup_of(link.option)
 	track = Game.KART_TRACKS[Game.kart_track_of(link.option)]["track"]
 	level = Game.kart_level_of(link.option)
 	race_seed = Game.kart_seed_of(link.option)
@@ -207,6 +212,13 @@ func _take_cup() -> void:
 	track = Game.KART_TRACKS[cup.track()]["track"]
 
 
+## Troca a pista pela da corrida de agora do campeonato.
+func _change_track() -> void:
+	_take_cup()
+	_open_track()
+	map.trace(curve)
+
+
 ## Monta a pista [member track] no lugar da que estiver aberta.
 func _open_track() -> void:
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(TRACK_PATH % track + ".json"))
@@ -230,6 +242,7 @@ func start_race() -> void:
 	bots.clear()
 	_net = KartNet.new(racers)
 	_ranked = 0
+	_closed = false
 	_start_at = WAITING
 	_resync = false
 	_heard.resize(racers)
@@ -251,6 +264,8 @@ func start_race() -> void:
 	_go = 0.0
 	_result.visible = false
 	_podium.visible = false
+	_bonus.visible = false
+	_bonus.text = ""
 	if cup != null:
 		_banner.show_message("Corrida %d de %d: %s" % [cup.rounds.size() + 1, KartCup.RACES, _track_name()], Banner.Kind.INFO)
 	_camera_yaw = kart.physics.yaw
@@ -263,9 +278,10 @@ func _track_name() -> String:
 
 
 ## Quem larga em cada lugar da grade. Sozinho, o jogador é o último; no campeonato, vale
-## a tabela. Em rede, a semente embaralha, e os bots vão na frente das pessoas.
+## a tabela. Em rede, a semente embaralha a primeira corrida, e os bots vão na frente das
+## pessoas.
 func _grid_order() -> Array:
-	if cup != null:
+	if cup != null and (link == null or not cup.rounds.is_empty()):
 		return cup.grid()
 	var order := range(racers)
 	if link == null:
@@ -352,37 +368,81 @@ func _start(elapsed: int) -> void:
 		_send_go()
 
 
-## Conta a corrida inteira: qual é, há quanto tempo a contagem começou e onde está cada
-## kart. É a largada para quem espera por ela, e o que põe em dia quem voltou.
+## Conta a corrida inteira: qual é, há quanto tempo a contagem começou, como está o
+## campeonato e onde está cada kart. É a largada para quem espera por ela, o que põe em dia
+## quem voltou e, no campeonato, a classificação que fechou.
 func _send_go() -> void:
 	var elapsed := Time.get_ticks_msec() - _start_at + int(COUNTDOWN * 1000.0)
 	var body := PackedInt32Array([_number, race_seed, elapsed]).to_byte_array()
+	body.append_array(cup.pack() if cup != null else PackedByteArray([0]))
 	for i in racers:
 		body.append_array(KartNet.pack(i, karts[i], race.racers[i]))
 	link.send_live(KartNet.GO, KartNet.stamp(_number, _tick), body, true)
 
 
 func _take_go(body: PackedByteArray) -> void:
-	if body.size() < 12 or _paused:
+	var poses_at := 13 + body[12] * KartCup.POINTS.size() if body.size() > 12 else 0
+	if body.size() < maxi(poses_at, 13) or _paused:
 		return
+	var heard_at := Time.get_ticks_msec()
 	var go := body.slice(0, 12).to_int32_array()
+	var rounds := KartCup.unpack(body.slice(13, poses_at))
+	var before := _races_before(go[0])
+	if cup != null and rounds.size() != before and rounds.size() != before + 1:
+		return
 	var waiting := _start_at == WAITING
 	var same := go[0] == _number and go[1] == race_seed
-	# A corrida que já corre aqui, ou uma anterior: resposta a outro aparelho.
-	if not waiting and (go[0] < _number or (same and not _resync)):
+	# A corrida que já corre aqui, ou uma anterior: resposta a outro aparelho. Dela só
+	# interessa a classificação que fechou. Quem perdeu a rede aceita a que os outros
+	# correm, mesmo anterior: a largada que deu sem saber da queda não chegou a ninguém.
+	if not waiting and not _resync and (same or go[0] < _number):
+		if same and cup != null and not _closed and rounds.size() > before:
+			_take_rounds(rounds)
 		return
 	if not same:
 		_number = go[0]
 		race_seed = go[1]
+		if cup != null:
+			# A semente de cada corrida é a do campeonato mais as que vieram antes.
+			cup = KartCup.new(race_seed - before, cup.level)
+			cup.rounds = rounds.slice(0, before)
+			_change_track()
 		start_race()
+	if cup != null:
+		_take_rounds(rounds)
 	_resync = false
-	var elapsed := maxi(go[2], 1)
+	# Abrir a pista leva tempo, e a contagem dos outros já corria.
+	var elapsed := maxi(go[2], 1) + Time.get_ticks_msec() - heard_at
 	_start(elapsed)
 	if elapsed > COUNTDOWN * 1000.0:
-		_adopt(KartNet.unpack(body.slice(12)), waiting or not same or _holders[player] != player)
+		_adopt(KartNet.unpack(body.slice(poses_at)), waiting or not same or _holders[player] != player)
 	_heard.fill(_tick)
 	_holders = range(racers).map(_rightful)
 	_net = KartNet.new(racers)
+
+
+## Quantas corridas do mesmo campeonato vieram antes da corrida `number` da sala: todo
+## campeonato vai até o fim.
+func _races_before(number: int) -> int:
+	return posmod(number - 1, KartCup.RACES)
+
+
+## O campeonato como a sala o conta, com ou sem a classificação da corrida de agora.
+func _take_rounds(rounds: Array) -> void:
+	cup.rounds = rounds
+	_closed = false
+	if rounds.size() > _races_before(_number):
+		_close()
+
+
+## A classificação da corrida fechou. O bônus não espera o cartão: quem ainda corre pode ver
+## a sala começar outro campeonato antes de chegar.
+func _close() -> void:
+	_closed = true
+	if _result.visible:
+		_show_table()
+	if cup.over():
+		_claim_bonus()
 
 
 ## Os karts como quem ficou na corrida os vê. O daqui só vai para o lugar que o bot o
@@ -597,8 +657,13 @@ func _physics_process(_delta: float) -> void:
 	if not _result.visible:
 		if race.finished(player) and (link == null or race.time > race.finish_time(player) + RESULT_WAIT):
 			_show_result()
-	elif link != null and _ranked != _arrived():
-		_fill_rows()
+	elif link != null and not _closed:
+		if cup != null and link.drives_bots() and not _resync and not _alone and not _people_racing():
+			cup.finish(_finish_order())
+			_send_go()
+			_close()
+		elif _ranked != _arrived():
+			_fill_rows()
 
 
 func _process(delta: float) -> void:
@@ -637,6 +702,9 @@ func _grid(i: int) -> Array:
 func _name_of(i: int) -> String:
 	if link != null and not link.bot_seats.has(i):
 		return _person(i)
+	# No campeonato os pontos são da cadeira: quem caiu continua com o nome na tabela.
+	if link != null and cup != null and not link.name_of(i).is_empty():
+		return link.name_of(i)
 	if link != null:
 		return "Máquina %d" % (i + 1)
 	return Prefs.player_name() if i == player else "Máquina %d" % (i + 1)
@@ -674,12 +742,25 @@ func _fill_rows() -> int:
 	return order.find(player) + 1
 
 
-## A tabela do campeonato: os pontos desta corrida e o total de cada um.
-func _fill_cup() -> void:
+## A tabela do campeonato no cartão: os pontos desta corrida e o total de cada um.
+func _show_table() -> void:
 	var rows := [[-1, "", "Corrida %d de %d" % [cup.rounds.size(), KartCup.RACES], "pontos", "total"]]
 	for seat: int in cup.standings():
 		rows.append([seat, "%dº" % rows.size(), _name_of(seat), "+%d" % cup.gained(seat), str(cup.points_of(seat))])
 	_write_rows(rows)
+
+
+## O bônus do pódio, uma vez por campeonato: a semente é a chave dele na conta, e o app que
+## reabre no fim não ganha de novo. O 1º leva também a taça do perfil.
+func _claim_bonus() -> void:
+	var place := cup.standings().find(player) + 1
+	if place > 3:
+		return
+	var ended := cup
+	var granted: int = await Account.reward(Game.KART, "cup%d" % place, "kart-cup:%d" % cup.seed_value)
+	if is_inside_tree() and cup == ended and granted > 0:
+		_bonus.text = "+%d moedas de bônus" % granted
+		_bonus.visible = _podium.visible
 
 
 ## Escreve a tabela do cartão. Cada linha é o assento (-1 no cabeçalho) e os textos dela.
@@ -701,15 +782,18 @@ func _write_rows(rows: Array) -> void:
 			_result_rows.add_child(cell)
 
 
-## O fim do jogador: a posição dele, o prêmio e a tabela. No campeonato os pontos valem
-## já, com o tempo estimado de quem ainda corre.
+## O fim do jogador: a posição dele, o prêmio e a tabela. No campeonato contra bots os
+## pontos valem já, com o tempo estimado de quem ainda corre.
 func _show_result() -> void:
 	var mine := _fill_rows()
-	if cup != null:
+	if cup != null and link == null:
 		cup.finish(_finish_order())
 		Prefs.set_kart_cup({} if cup.over() else cup.save())
-		_fill_cup()
-		_again_button.text = "Ver o pódio" if cup.over() else "Próxima corrida: %s" % _track_name()
+		_close()
+	if _closed:
+		mine = cup.rounds.back().find(player) + 1
+		_show_table()
+	_again_button.text = _next_label()
 	_result_title.text = "Você venceu!" if mine == 1 else "%dº lugar" % mine
 	_result.visible = true
 	# O prêmio é o dos outros jogos: 1º paga como vitória, 2º e 3º como empate e o
@@ -721,35 +805,36 @@ func _show_result() -> void:
 	Game.record_result(mood, [["%dº" % mine, "lugar"], time_stat])
 
 
+## O botão do cartão: outra corrida ou, no campeonato, a próxima, o pódio depois da última
+## e, do pódio, um campeonato novo.
 func _again() -> void:
-	if cup != null:
-		_next_in_cup()
-		return
-	race_seed += 1
-	if link == null:
-		Game.restart_match()
-		start_race()
-		return
-	_number += 1
-	start_race()
-	_start(0)
-
-
-## O botão do cartão no campeonato: a próxima corrida, o pódio depois da última e, do
-## pódio, um campeonato novo.
-func _next_in_cup() -> void:
-	if cup.over() and not _podium.visible:
+	if cup != null and cup.over() and not _podium.visible:
 		_show_podium()
 		return
-	if cup.over():
-		cup = KartCup.new(randi_range(1, 1 << 20), cup.level)
-		Game.kart_cup = cup
-		Prefs.set_kart_cup(cup.save())
-	_take_cup()
-	_open_track()
-	map.trace(curve)
-	Game.restart_match()
+	_number += 1
+	if cup == null:
+		race_seed += 1
+	else:
+		if cup.over():
+			cup = KartCup.new(randi_range(1, 1 << 20), cup.level)
+			if link == null:
+				Game.kart_cup = cup
+				Prefs.set_kart_cup(cup.save())
+		_change_track()
+	if link == null:
+		Game.restart_match()
 	start_race()
+	if link != null:
+		_start(0)
+
+
+## O que o botão do cartão faz agora.
+func _next_label() -> String:
+	if cup == null:
+		return "Correr de novo"
+	if not cup.over():
+		return "Próxima corrida: %s" % _track_name()
+	return "Novo campeonato" if _podium.visible else "Ver o pódio"
 
 
 ## O fim do campeonato: os três primeiros no lugar do selo. A tabela continua ao lado.
@@ -765,7 +850,8 @@ func _show_podium() -> void:
 	for place: int in [2, 1, 3]:
 		_podium.add_child(_step(place, table[place - 1]))
 	_podium.visible = true
-	_again_button.text = "Novo campeonato"
+	_bonus.visible = not _bonus.text.is_empty()
+	_again_button.text = _next_label()
 	if mine == 1:
 		_result_header.confetti.burst()
 
@@ -803,15 +889,25 @@ func _step(place: int, seat: int) -> Control:
 	return column
 
 
+## Ainda há pessoas na pista, e elas não passaram da espera depois da minha chegada.
+func _people_racing() -> bool:
+	var racing := range(racers).any(func(i: int) -> bool: return not link.bot_seats.has(i) and not race.finished(i))
+	return racing and race.time < race.finish_time(player) + AGAIN_WAIT
+
+
 ## Em rede, a próxima corrida é de quem abriu a sala; sem ele, da próxima pessoa (é a
-## mesma conta de quem dirige os bots). E ela espera as pessoas que ainda correm.
+## mesma conta de quem dirige os bots). E ela espera as pessoas que ainda correm. O pódio
+## cada um abre no seu.
 func _refresh_again() -> void:
 	_again_button.visible = not _alone
+	if _closed and cup.over() and not _podium.visible:
+		_again_button.disabled = false
+		_again_button.text = _next_label()
+		return
 	var starter: int = link.bot_driver()
-	var racing := range(racers).any(func(i: int) -> bool: return not link.bot_seats.has(i) and not race.finished(i))
-	var early := racing and race.time < race.finish_time(player) + AGAIN_WAIT
+	var early := _people_racing() if cup == null else not _closed
 	_again_button.disabled = starter != player or early or _resync
-	_again_button.text = "Esperando %s" % _person(starter) if starter != player else ("Esperando a chegada" if early else "Correr de novo")
+	_again_button.text = "Esperando %s" % _person(starter) if starter != player else ("Esperando a chegada" if early else _next_label())
 	GameLock.apply(_again_button, Game.KART)
 
 
@@ -939,7 +1035,7 @@ func _build_ui() -> void:
 	_leave.offset_top = 12.0
 	_leave.offset_bottom = 56.0
 	_leave.confirmed.connect(_quit)
-	if cup != null:
+	if cup != null and link == null:
 		_leave.note_text = "O campeonato fica guardado, e esta corrida recomeça do início."
 	root.add_child(_leave)
 	var report := ReportButton.new()
@@ -1008,6 +1104,11 @@ func _build_result(root: Control) -> void:
 	_podium.add_theme_constant_override("separation", AppTheme.SPACE_XS)
 	_podium.visible = false
 	column.add_child(_podium)
+	_bonus = Label.new()
+	_bonus.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_bonus.add_theme_color_override("font_color", AppTheme.ACCENT)
+	_bonus.visible = false
+	column.add_child(_bonus)
 	_result_rows = GridContainer.new()
 	_result_rows.add_theme_constant_override("h_separation", AppTheme.SPACE_M)
 	_result_rows.add_theme_constant_override("v_separation", 0)

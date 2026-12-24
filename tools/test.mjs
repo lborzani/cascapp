@@ -89,6 +89,8 @@ const REDE = [
   { name: 'kart_net_smoke', as: 'kart_net_smoke_udp', tscn: true, needs: 'udp' },
   { name: 'kart_net_smoke', as: 'kart_net_volta', tscn: true, args: ['--', 'volta'] },
   { name: 'kart_net_smoke', as: 'kart_net_volta_udp', tscn: true, needs: 'udp', args: ['--', 'volta'] },
+  { name: 'kart_net_smoke', as: 'kart_net_campeonato', tscn: true, args: ['--', 'campeonato'] },
+  { name: 'kart_net_smoke', as: 'kart_net_campeonato_udp', tscn: true, needs: 'udp', args: ['--', 'campeonato'] },
   { name: 'volley_net_smoke', tscn: true },
   { name: 'volley_net_smoke', as: 'volley_net_smoke_udp', tscn: true, needs: 'udp' },
   { name: 'volley_net_smoke', as: 'volley_net_volta', tscn: true, args: ['--', 'volta'] },

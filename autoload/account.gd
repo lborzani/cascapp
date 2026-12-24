@@ -67,6 +67,8 @@ var friend_code := ""
 var contact_email := ""
 ## O saldo de moedas, como a última resposta disse; -1 antes da primeira.
 var coins := -1
+## Quantos campeonatos de kart esta conta ganhou.
+var kart_cups := 0
 ## Os itens pagos que esta conta comprou (catálogo na coleção `shop_items` do servidor).
 var owned: Array = []
 ## O bônus do dia que entrou e ainda não foi mostrado. Quem mostra zera.
@@ -100,6 +102,8 @@ var _name := ""
 ## O dia de Brasília do último pedido de bônus, para não pedir a cada volta ao app.
 var _daily_day := ""
 var _rewarding := false
+## Quanto cada partida (`key`) pagou nesta sessão do app.
+var _granted := {}
 ## O `updated` da carteira aplicada por último (ver `_take_wallet`).
 var _wallet_at := ""
 var _busy := false
@@ -212,7 +216,7 @@ func push_name(name: String) -> bool:
 
 
 ## Os amigos desta conta, cada um com o perfil público
-## (`{"id", "name", "avatar", "friend_code", "elo_chess", "games_chess"}`).
+## (`{"id", "name", "avatar", "friend_code", "elo_chess", "games_chess", "kart_cups"}`).
 ## `null` quando não deu para perguntar — diferente de lista vazia.
 func friends() -> Variant:
 	if not signed_in():
@@ -567,13 +571,18 @@ func claim_daily() -> void:
 
 
 ## Uma partida terminou contra bot ou online, com `result` "win", "draw" ou
-## "loss". Entra na fila do aparelho e sobe agora se der. Devolve as moedas pagas
-## nesta subida: 0 sem conta (fica na fila), no teto do dia, ou com a partida
-## (`key`) já contada. Fora do APK sem `CASCAPP_PB_URL` não faz nada.
+## "loss" (ou "cup1", "cup2" e "cup3", o pódio do campeonato de kart). Entra na fila do
+## aparelho e sobe agora se der. Devolve as moedas que ela pagou: 0 sem conta (fica na
+## fila), no teto do dia, ou com a partida (`key`) já contada. Fora do APK sem
+## `CASCAPP_PB_URL` não faz nada.
 func reward(game: StringName, result: String, key: String) -> int:
 	if base_url().is_empty() or not Prefs.queue_reward({"game": String(game), "result": result, "key": key}):
 		return 0
-	return await push_rewards()
+	await push_rewards()
+	# Outra partida já subia, e esta foi junto.
+	while _rewarding:
+		await get_tree().process_frame
+	return int(_granted.get(key, 0))
 
 
 ## Sobe a fila de prêmios, da mais antiga para a mais nova. 200 pagou; 400 é
@@ -595,7 +604,8 @@ func push_rewards() -> int:
 			"game": entry["game"], "result": entry["result"], "key": str(entry["key"]),
 		})
 		if reply["code"] == 200 and reply["data"] is Dictionary:
-			granted += int(reply["data"].get("granted", 0))
+			_granted[str(entry["key"])] = int(reply["data"].get("granted", 0))
+			granted += _granted[str(entry["key"])]
 			_take_wallet(reply["data"])
 			var done: Variant = reply["data"].get("missions_done")
 			if done is Array and not done.is_empty():
@@ -789,6 +799,7 @@ func _take_wallet(record: Dictionary) -> void:
 		return
 	_wallet_at = stamp
 	coins = int(record.get("coins", 0))
+	kart_cups = int(record.get("kart_cups", kart_cups))
 	var items: Variant = record.get("owned")
 	owned = items if items is Array else []
 	if record.has("look"):
@@ -989,6 +1000,7 @@ func sign_out() -> void:
 	contact_email = ""
 	_set_token("", "")
 	coins = -1
+	kart_cups = 0
 	owned = []
 	missions = []
 	events = []

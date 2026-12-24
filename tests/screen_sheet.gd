@@ -112,6 +112,7 @@ const SHOTS := [
 	["res://scenes/game_page.tscn", "36j_pagina_continuar"],
 	["res://scenes/kart_match.tscn", "36k_campeonato_tabela"],
 	["res://scenes/kart_match.tscn", "36l_campeonato_podio"],
+	["res://scenes/game_page.tscn", "36m_pagina_campeonato_sala"],
 	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
 
@@ -310,6 +311,9 @@ func _next() -> void:
 			Account.daily_notice = 50
 		"18_ajustes":
 			Account.coins = 350
+			Account.elo = 1240
+			Account.friend_code = "K7MRTQ"
+			Account.kart_cups = 3
 		"18u_loja_avatar", "18v_loja_avatar_chapeu", "18w_loja_avatar_item":
 			# A aba do avatar com uma conta que já comprou o cacheado e o moletom.
 			Account.token = "print"
@@ -435,7 +439,7 @@ func _next() -> void:
 			# Três amigos com visuais diferentes; o perfil é o da Eva.
 			Prefs.set_welcomed()
 			Friends.list = [
-				{"id": "evaevaevaeva123", "name": "Eva", "avatar": "", "elo_chess": 1350,
+				{"id": "evaevaevaeva123", "name": "Eva", "avatar": "", "elo_chess": 1350, "kart_cups": 2,
 					"look": {"frame": "frame_gold", "title": "title_pool", "name_color": "name_rainbow", "banner": "banner_night",
 						"hair": "hair_long", "skin": "skin_1", "hair_color": "hair_color_5", "top_color": "top_color_4"}},
 				{"id": "brunobrunobru12", "name": "Bruno", "avatar": "", "elo_chess": 0,
@@ -554,11 +558,13 @@ func _next() -> void:
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_track = 1
-		"36i_pagina_campeonato", "36j_pagina_continuar", "36k_campeonato_tabela", "36l_campeonato_podio":
+		"36i_pagina_campeonato", "36j_pagina_continuar", "36m_pagina_campeonato_sala", "36k_campeonato_tabela", "36l_campeonato_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_cup = KartCup.new(7, 1)
-			if shot != "36i_pagina_campeonato":
+			if shot == "36m_pagina_campeonato_sala":
+				Prefs.remember_mode(Game.KART, Game.Mode.ONLINE)
+			if shot in ["36j_pagina_continuar", "36k_campeonato_tabela", "36l_campeonato_podio"]:
 				Game.kart_cup.rounds = [[2, 5, 0, 1, 3, 4], [5, 0, 2, 4, 1, 3]]
 			if shot == "36l_campeonato_podio":
 				Game.kart_cup.rounds.append([5, 2, 1, 0, 4, 3])
@@ -848,6 +854,7 @@ func _next() -> void:
 	elif shot in ["36k_campeonato_tabela", "36l_campeonato_podio"]:
 		_stage_kart_finish(_scene, 1)
 		if shot == "36l_campeonato_podio":
+			_scene._bonus.text = "+50 moedas de bônus"
 			_scene._again()
 		Prefs.set_kart_cup({})
 		Game.kart_cup = null

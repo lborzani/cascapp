@@ -135,7 +135,8 @@ func _claim_reward() -> void:
 	Account.missions_notice.clear()
 	if done > 0:
 		_missions_done = [str(done), "missão pronta" if done == 1 else "missões prontas", true]
-	if granted > 0 or done > 0:
+	# A resposta pode chegar com o cabeçalho já escondido: no kart, o pódio toma o lugar dele.
+	if visible and (granted > 0 or done > 0):
 		set_stats(_given)
 
 

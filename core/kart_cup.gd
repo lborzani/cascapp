@@ -39,13 +39,8 @@ static func restore(data: Dictionary) -> KartCup:
 	var done: Variant = data.get("rounds")
 	if not data.get("seed") is int or not data.get("level") is int or not done is Array or done.size() >= RACES:
 		return null
-	for order: Variant in done:
-		if not order is Array:
-			return null
-		var seats: Array = order.duplicate()
-		seats.sort()
-		if seats != range(POINTS.size()):
-			return null
+	if not done.all(_fair):
+		return null
 	var cup := KartCup.new(data["seed"], clampi(data["level"], 0, KartBot.LEVELS.size() - 1))
 	cup.rounds = done.duplicate(true)
 	return cup
@@ -53,6 +48,36 @@ static func restore(data: Dictionary) -> KartCup:
 
 func save() -> Dictionary:
 	return {"seed": seed_value, "level": level, "rounds": rounds.duplicate(true)}
+
+
+## [member rounds] para a rede: quantas são e, de cada uma, os seis assentos.
+func pack() -> PackedByteArray:
+	var body := PackedByteArray([rounds.size()])
+	for order: Array in rounds:
+		body.append_array(PackedByteArray(order))
+	return body
+
+
+## As corridas de [method pack], sem o número da frente, ou vazio se alguma não presta.
+static func unpack(body: PackedByteArray) -> Array:
+	var done := []
+	for from in range(0, body.size(), POINTS.size()):
+		done.append(Array(body.slice(from, from + POINTS.size())))
+	return done if done.all(_fair) else []
+
+
+## Uma ordem de chegada tem os seis assentos, cada um uma vez.
+static func _fair(order: Variant) -> bool:
+	if not order is Array:
+		return false
+	var seats: Array = order.duplicate()
+	seats.sort()
+	return seats == range(POINTS.size())
+
+
+## "1 taça de kart", para o perfil.
+static func trophies_text(count: int) -> String:
+	return "%d %s de kart" % [count, "taça" if count == 1 else "taças"]
 
 
 func over() -> bool:

@@ -2,7 +2,7 @@ class_name FriendProfile
 extends Control
 
 ## O perfil de um amigo, aberto pelo banner da conversa: foto, nome, o que está
-## fazendo agora, o Elo do xadrez e uma linha por jogo (partidas, vitórias,
+## fazendo agora, o Elo do xadrez, as taças de kart e uma linha por jogo (partidas, vitórias,
 ## derrotas). As partidas uma a uma ficam só no histórico de cada um.
 ##
 ## O topo sai na hora, do que a gaveta já sabe (`Friends.profile_of`); os
@@ -96,6 +96,9 @@ func _ready() -> void:
 	var elo := int(profile.get("elo_chess", 0))
 	if elo > 0:
 		words.add_child(_text("Elo %d no xadrez" % elo, &"Hint"))
+	var cups := int(profile.get("kart_cups", 0))
+	if cups > 0:
+		words.add_child(_text(KartCup.trophies_text(cups), &"Hint"))
 	top.add_child(words)
 	column.add_child(top)
 

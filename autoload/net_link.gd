@@ -954,7 +954,7 @@ func _mark_connected() -> void:
 ## A atualização obrigatória não basta: o app aberto só pergunta de tempos em
 ## tempos, e a versão do navegador não pergunta.
 ## ponytail: só o convite confere; quem assiste e senta pela fila passa.
-const RULES_STAMP := {&"pool": "/2", &"kart": "/2"}
+const RULES_STAMP := {&"pool": "/2", &"kart": "/3"}
 
 
 ## Tudo o que os outros precisam para jogar a mesma partida: qual jogo, quantos

@@ -255,10 +255,10 @@ func _wrap_profile() -> void:
 		node.owner = self
 
 
-## A linha sob o nome: o Elo e o código de amigo (o que se dita para alguém
-## adicionar você). Sem nenhum dos dois, que o nome salva sozinho.
+## A linha sob o nome: o Elo, as taças de kart e o código de amigo (o que se dita para
+## alguém adicionar você). Sem nenhum deles, que o nome salva sozinho.
 func _update_preview() -> void:
-	%Preview.text = preview_text(Account.elo, Account.friend_code)
+	%Preview.text = preview_text(Account.elo, Account.friend_code, Account.kart_cups)
 	# A bolacha é a mesma que os outros vão ver na mesa.
 	%Avatar.player_name = Prefs.player_name()
 	%Avatar.photo = Account.local_portrait()
@@ -281,10 +281,12 @@ func _switch(label: String, about: String, start: bool, save: Callable) -> Switc
 	return row
 
 
-static func preview_text(elo: int, code: String) -> String:
+static func preview_text(elo: int, code: String, cups := 0) -> String:
 	var parts := PackedStringArray()
 	if elo > 0:
 		parts.append("Elo %d" % elo)
+	if cups > 0:
+		parts.append(KartCup.trophies_text(cups))
 	if not code.is_empty():
 		parts.append("código de amigo %s" % code)
 	return " · ".join(parts) if not parts.is_empty() else "Salva sozinho"

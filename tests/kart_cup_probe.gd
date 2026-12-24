@@ -78,6 +78,8 @@ func _probe_disk() -> void:
 	var cup := KartCup.new(99, 2)
 	cup.finish([5, 0, 1, 2, 3, 4])
 	cup.finish([1, 5, 0, 2, 3, 4])
+	_equals(KartCup.unpack(cup.pack().slice(1)), cup.rounds, "e pela rede ele vai e volta igual")
+	_equals([KartCup.unpack(PackedByteArray([0, 1, 2])), KartCup.unpack(PackedByteArray([0, 0, 1, 2, 3, 4]))], [[], []], "o que chega torto não entra")
 	Prefs.set_kart_cup(cup.save())
 	Prefs.forget()
 	var back := KartCup.restore(Prefs.kart_cup())
@@ -102,9 +104,19 @@ func _probe_page() -> void:
 	setup.start.pressed.emit()
 	_check(game.kart_cup != null and game.kart_cup.rounds.size() == 2 and game.bot_level == 2, "o botão leva o guardado, no nível dele")
 	setup.select_mode(game.Mode.ONLINE)
-	_check(not setup._section("kind").visible and not setup._section("races").visible and setup._section("format").visible, "a sala ainda é de uma corrida só")
+	_check(setup._section("kind").visible, "a sala também pergunta corrida ou campeonato")
+	_equals(_page(setup), ["Criar sala", false, true, true], "o campeonato dela mostra as pistas e pergunta o nível")
+	_equals(setup._races.find_children("*", "Label", true, false).size(), 0, "é outro, do começo")
+	var stored := Prefs.kart_cup()
 	setup.start.pressed.emit()
-	_check(game.kart_cup == null, "e não leva o campeonato")
+	var option: int = game.host_option(&"kart")
+	_equals([game.kart_cup_of(option).tracks, game.kart_level_of(option)], [setup._room_cup.tracks, game.bot_level], "e quem entra recebe as mesmas pistas e o nível")
+	_equals(Prefs.kart_cup(), stored, "sem mexer no guardado")
+	setup._select_cup(false)
+	_equals(_page(setup), ["Criar sala", true, false, true], "a corrida avulsa da sala pergunta a pista")
+	setup.start.pressed.emit()
+	_check(game.kart_cup == null and game.kart_cup_of(game.host_option(&"kart")) == null, "e não leva campeonato")
+	setup._select_cup(true)
 	setup.select_mode(game.Mode.SOLO)
 	setup._select_cup(false)
 	_equals(_page(setup), ["Jogar contra o bot", true, false, true], "a corrida avulsa pergunta a pista e o nível")
@@ -135,6 +147,10 @@ func _page(setup: Control) -> Array:
 func _probe_races() -> void:
 	print("um campeonato inteiro pela cena")
 	var game := root.get_node("Game")
+	# Um servidor que não responde: o prêmio fica na fila do aparelho, onde dá para contar.
+	OS.set_environment("CASCAPP_PB_URL", "http://127.0.0.1:9")
+	game.mode = game.Mode.SOLO
+	game.game_id = &"kart"
 	var scene: Node3D = load("res://scenes/kart_match.tscn").instantiate()
 	scene.cup = KartCup.new(7, 1)
 	scene.autopilot = true
@@ -168,12 +184,20 @@ func _probe_races() -> void:
 			scene._again()
 	_equals([Prefs.kart_cup(), scene._again_button.text], [{}, "Ver o pódio"], "a última tira o campeonato do disco")
 	scene._again()
+	var place := cup.standings().find(5) + 1
+	var bonus := Prefs.pending_rewards().filter(func(entry: Dictionary) -> bool: return entry["result"].begins_with("cup"))
+	_equals(bonus, [{"game": "kart", "result": "cup%d" % place, "key": "kart-cup:7"}] if place <= 3 else [], "o %dº lugar pede o bônus do pódio uma vez" % place)
+	_equals(Prefs.pending_rewards().size() - bonus.size(), 4, "além do prêmio de cada corrida")
 	_check(scene._podium.visible and scene._podium.get_child_count() == 3 and not scene._result_header.visible, "o pódio tem três degraus")
 	print("  memória por corrida (MB): %s; nós: %s" % [memory.map(func(m: float) -> String: return "%.1f" % m), nodes])
 	_check(memory[3] <= memory[0] * 1.1, "a memória da 4ª corrida fica a até 10% da 1ª")
 	scene._again()
 	_check(not scene._podium.visible and not scene._result.visible and scene.cup != cup and scene.cup.rounds.is_empty(), "e dali começa outro")
 	_equals(Prefs.kart_cup(), scene.cup.save(), "que já fica guardado")
+	# Em rede, a classificação pode fechar com este aparelho ainda na pista.
+	scene._number = KartCup.RACES
+	scene._take_rounds(range(KartCup.RACES).map(func(_i: int) -> Array: return [5, 0, 1, 2, 3, 4]))
+	_check(not scene._result.visible and Prefs.pending_rewards().back() == {"game": "kart", "result": "cup1", "key": "kart-cup:%d" % scene.cup.seed_value}, "o campeão que ainda corre já pede o bônus")
 	scene.queue_free()
 	await process_frame
 

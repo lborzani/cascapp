@@ -8,11 +8,12 @@ extends Node
 const NetLink := preload("res://autoload/net_link.gd")
 const SEATS := 3
 const NAMES := ["Ana", "Beto", "Caio"]
-const LIMIT := 90.0
 
 var game: StringName = &""
 var title := ""
 var capacity := 0
+## O prazo da prova inteira (s).
+var limit := 90.0
 ## O que quem abre a sala escolheu (`Net.option`).
 var option := 0
 var looks: Array = [{}, {}, {}]
@@ -31,7 +32,7 @@ func _ready() -> void:
 		print("CHESS_RELAY_URL não definida — pulando: %s." % title)
 		get_tree().quit(0)
 		return
-	get_tree().create_timer(LIMIT).timeout.connect(func() -> void:
+	get_tree().create_timer(limit).timeout.connect(func() -> void:
 		printerr("FALHOU: passou do prazo")
 		for each in _games:
 			if each != null:
@@ -43,7 +44,8 @@ func _ready() -> void:
 func _run(url: String) -> void:
 	await get_tree().process_frame
 	# Uma sala por jeito de rodar: eles usam o mesmo relay ao mesmo tempo. Código não tem O.
-	_code = String(game).to_upper().replace("O", "X").substr(0, 4) + ("VT" if "volta" in OS.get_cmdline_user_args() else "NT")
+	var words := OS.get_cmdline_user_args()
+	_code = String(game).to_upper().replace("O", "X").substr(0, 4) + ("VT" if "volta" in words else ("CP" if "campeonato" in words else "NT"))
 	Game.mode = Game.Mode.ONLINE
 	Game.game_id = game
 	var ready := {}

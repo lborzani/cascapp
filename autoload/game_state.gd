@@ -393,7 +393,7 @@ var uno_sevens := Prefs.sevens_on()
 var pool_format := PoolRules.Format.KNOCKOUT
 ## A pista escolhida do kart, índice em [constant KART_TRACKS].
 var kart_track := 0
-## O campeonato de kart escolhido na página, ou nulo na corrida avulsa. Só contra bots.
+## O campeonato de kart escolhido na página, ou nulo na corrida avulsa.
 var kart_cup: KartCup = null
 ## O limite de pontos do vôlei, um de [constant VOLLEY_POINTS].
 var volley_points := 5
@@ -509,6 +509,8 @@ func host_option(id: StringName = game_id) -> int:
 	if supports_rounds(id):
 		return round_limit
 	if id == KART:
+		if kart_cup != null:
+			return kart_option(KART_CUP, bot_level, kart_cup.seed_value - 1)
 		return kart_option(kart_track, bot_level, randi())
 	if id == VOLLEY:
 		var packed := volley_option(volley_points, bot_level, volley_rivals, randi())
@@ -520,15 +522,25 @@ func host_option(id: StringName = game_id) -> int:
 	return 0
 
 
+## No lugar da pista, em [method kart_option]: a sala corre um campeonato.
+const KART_CUP := 7
+
+
 ## O kart leva a pista (3 bits), o nível dos bots (2 bits) e a semente da grade e dos
-## bots (20 bits). Mudou aqui, muda o carimbo do kart em `RULES_STAMP` (`net_link.gd`):
-## a versão antiga abriria outra pista.
+## bots (20 bits). No campeonato a pista é [constant KART_CUP], e a semente sorteia as
+## quatro. Mudou aqui, muda o carimbo do kart em `RULES_STAMP` (`net_link.gd`): a versão
+## antiga abriria outra pista.
 static func kart_option(track: int, level: int, seed_value: int) -> int:
 	return track | (level << 3) | ((seed_value & 0xFFFFF) << 5)
 
 
 static func kart_track_of(option: int) -> int:
 	return clampi(option & 7, 0, KART_TRACKS.size() - 1)
+
+
+## O campeonato que a sala corre, no começo, ou nulo se ela é de uma corrida só.
+static func kart_cup_of(option: int) -> KartCup:
+	return KartCup.new(kart_seed_of(option), kart_level_of(option)) if option & 7 == KART_CUP else null
 
 
 static func kart_level_of(option: int) -> int:
