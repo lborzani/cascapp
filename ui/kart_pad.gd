@@ -13,8 +13,7 @@ extends Control
 ## O DRIFT também acelera, e o polegar direito escorrega entre os botões sem
 ## levantar: do ▲ para o DRIFT na entrada da curva, e de volta.
 ##
-## Com itens, um botão a mais mostra o que está na mão e o usa. Ele tem dois lugares, para
-## escolher no celular: entre o ▲ e o DRIFT, onde também acelera, ou ao lado do volante.
+## Com itens, um botão a mais, ao lado do volante, mostra o que está na mão e o usa.
 ##
 ## No PC (e nos testes), o teclado dirige quando nenhum dedo está na tela:
 ## setas ou WASD, espaço é o drift, e E usa o item.
@@ -40,8 +39,6 @@ var item := NO_ITEMS:
 			# Guardada aqui: solta no fim do desenho, a textura sai branca.
 			_icon = load(ICONS % KartItems.NAMES[item]) if item >= 0 else null
 			queue_redraw()
-## O botão do item ao lado do volante, e não perto do ▲.
-var item_left := false
 
 var _icon: Texture2D = null
 ## O botão do item foi tocado e ninguém leu ainda.
@@ -70,7 +67,7 @@ func _buttons() -> Dictionary:
 		"drift": [gas_at + Vector2(-10.0, -GAS_R - SMALL_R - 18.0), SMALL_R],
 	}
 	if item != NO_ITEMS:
-		all["item"] = [_wheel_center() + Vector2(WHEEL_R + SMALL_R + 22.0, 30.0) if item_left else gas_at + Vector2(-84.0, -66.0), SMALL_R]
+		all["item"] = [_wheel_center() + Vector2(WHEEL_R + SMALL_R + 22.0, 30.0), SMALL_R]
 	return all
 
 
@@ -106,7 +103,6 @@ func _input(event: InputEvent) -> void:
 		var zone := _zone(drag.position)
 		if not zone.is_empty() and zone != "wheel" and zone != _touches[drag.index]:
 			_touches[drag.index] = zone
-			_fired = _fired or zone == "item"
 			_sync()
 
 
@@ -132,8 +128,8 @@ func _zone(at: Vector2) -> String:
 func _sync() -> void:
 	var held := _touches.values()
 	drift = held.has("drift")
-	# O DRIFT também acelera: um polegar só não segura dois botões. O item, perto do ▲, também.
-	gas = held.has("gas") or drift or (held.has("item") and not item_left)
+	# O DRIFT também acelera: um polegar só não segura dois botões.
+	gas = held.has("gas") or drift
 	brake = held.has("brake")
 	queue_redraw()
 

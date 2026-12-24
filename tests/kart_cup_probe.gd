@@ -123,7 +123,7 @@ func _probe_page() -> void:
 	var shown := func(key: String) -> bool: return setup._section(key).visible
 	_check(shown.call("items") and Prefs.kart_items(), "e os itens, que vêm ligados")
 	setup._items.get_child(1).pressed.emit()
-	_check(not Prefs.kart_items() and not shown.call("item_button"), "dá para desligar, e a escolha fica no aparelho")
+	_check(not Prefs.kart_items(), "dá para desligar, e a escolha fica no aparelho")
 	setup._items.get_child(0).pressed.emit()
 	_check(Prefs.kart_items(), "e ligar de novo")
 	setup.select_mode(game.Mode.ONLINE)

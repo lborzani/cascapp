@@ -118,7 +118,6 @@ const SHOTS := [
 	["res://scenes/kart_match.tscn", "36p_kart_com_pecas"],
 	["res://scenes/kart_match.tscn", "36q_entre_corridas"],
 	["res://scenes/kart_match.tscn", "36r_kart_itens"],
-	["res://scenes/kart_match.tscn", "36s_kart_item_no_volante"],
 	["res://scenes/kart_match.tscn", "36t_kart_bola_8"],
 	["res://scenes/game_page.tscn", "37_pagina_volei"],
 ]
@@ -176,7 +175,7 @@ const LANDSCAPE_SHOTS := [
 	"17_ludo", "17b_ludo_bots", "17c_ludo_andando", "17d_ludo_pilha",
 	"22_sinuca", "22b_sinuca_bola8",
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
-	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas", "36q_entre_corridas", "36r_kart_itens", "36s_kart_item_no_volante",
+	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas", "36q_entre_corridas", "36r_kart_itens",
 	"36t_kart_bola_8",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
@@ -562,7 +561,7 @@ func _next() -> void:
 		"37_pagina_volei":
 			Game.start_solo(Game.VOLLEY)
 			Game.bot_level = 1
-		"36r_kart_itens", "36s_kart_item_no_volante", "36t_kart_bola_8", "36_pagina_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
+		"36r_kart_itens", "36t_kart_bola_8", "36_pagina_kart", "36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio":
 			Game.start_solo(Game.KART)
 			Game.bot_level = 1
 			Game.kart_track = 4 if shot == "36t_kart_bola_8" else 1  # a noturna
@@ -866,7 +865,7 @@ func _next() -> void:
 		_stage_pool(_scene)
 	elif shot == "36c_kart_corrida":
 		_scene.autopilot = true
-	elif shot in ["36r_kart_itens", "36s_kart_item_no_volante", "36t_kart_bola_8"]:
+	elif shot in ["36r_kart_itens", "36t_kart_bola_8"]:
 		_stage_kart_items(_scene, shot)
 	elif shot in ["36d_kart_resultado", "36e_kart_podio"]:
 		_stage_kart_finish(_scene, 0 if shot == "36d_kart_resultado" else 2)
@@ -1033,7 +1032,6 @@ func _stage_kart_items(scene: Node, shot: String) -> void:
 	for at: Array in [[KartItems.Kind.DOMINO, -5.0, -1.6], [KartItems.Kind.BOWL, 3.5, 2.8]]:
 		items._launch(at[0], 0, row + at[1], at[2])
 	items.held[scene.player] = KartItems.Kind.COFFEE
-	scene.pad.item_left = shot == "36s_kart_item_no_volante"
 	if shot == "36t_kart_bola_8":
 		scene.race.racers[scene.player].distance += 60.0
 		items.shield[scene.player] = 99.0

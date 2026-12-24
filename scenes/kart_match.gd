@@ -315,7 +315,6 @@ func _open_items() -> void:
 	_items_view = KartItemView.new(items, curve, karts, _paint)
 	add_child(_items_view)
 	pad.item = KartItems.NONE
-	pad.item_left = Prefs.kart_item_left()
 
 
 ## A pista da corrida de agora do campeonato, por extenso.
