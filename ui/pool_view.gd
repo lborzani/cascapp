@@ -258,11 +258,14 @@ func _build_world() -> void:
 	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(_viewport)
 
+	# O renderizador do celular soma a luz com sombra por cima da ambiente já
+	# clareada: com as medidas do PC, a branca e a haste do taco viram branco puro.
+	var phone := RenderingServer.get_current_rendering_method() == "gl_compatibility"
 	var environment := Environment.new()
 	environment.background_mode = Environment.BG_CLEAR_COLOR
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	environment.ambient_light_color = Color(0.62, 0.64, 0.70)
-	environment.ambient_light_energy = 0.55
+	environment.ambient_light_energy = 0.3 if phone else 0.55
 	var world := WorldEnvironment.new()
 	world.environment = environment
 	_viewport.add_child(world)
@@ -271,7 +274,7 @@ func _build_world() -> void:
 	# rentes a elas e não atravessarem a mesa.
 	var lamp := DirectionalLight3D.new()
 	lamp.rotation_degrees = Vector3(-72.0, 18.0, 0.0)
-	lamp.light_energy = 1.15
+	lamp.light_energy = 0.5 if phone else 1.15
 	lamp.light_color = Color(1.0, 0.96, 0.90)
 	lamp.shadow_enabled = true
 	lamp.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
