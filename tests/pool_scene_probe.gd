@@ -655,11 +655,18 @@ func _probe_sync() -> void:
 	var far := rules.initial_state()
 	var history: Array = []
 	while history.size() < 12 and PoolRules.trophies(far, 0).size() + PoolRules.trophies(far, 1).size() < 2:
-		var move := rules.best_move(far, rules.generate_moves(far))
+		var move := PoolBot.choose(far, 2)
 		history.append(move.to_dict())
 		rules.apply_move(far, move)
 	scene._seats[0].avatar.react(PoolAvatar.Mood.CHEER, INF)
+	# A máquina pensava na mesa velha, e na nova a vez é do outro.
+	var machine := 1 - PoolRules.turn_of(far)
+	scene._bot_seats = PackedInt32Array([machine])
+	scene._state.meta[PoolRules.TURN] = machine
+	scene._refresh()
+	_check(scene._bot_pending, "a máquina pensa quando a rede volta")
 	scene._apply_sync(history, [])
+	_check(not scene._bot.thinking() and not scene._bot_pending, "e larga a mesa velha")
 	_equals(scene._state.ply, history.size(), "o histórico refez a partida (%d tacadas)" % history.size())
 	var total := 0
 	for seat in 2:
@@ -740,6 +747,11 @@ func _probe_strike() -> void:
 	_check(view.watching and not view.enabled and view._cue.visible, "na vez dela o taco está na mesa, e o dedo não manda")
 	view._press(0, view._to_screen(Vector2(1.0, 0.5)), 0.0)
 	_check(view._fingers.is_empty(), "nem mira nem taca")
+	var alive := 0
+	while scene._bot.thinking():
+		alive += 1
+		await get_tree().process_frame
+	_check(alive > 3 and scene._state.ply == 0, "e a tela anda enquanto ela pensa (%d quadros)" % alive)
 	while scene._state.ply == 0:
 		await get_tree().process_frame
 	var move: Move = scene._rules.validate(
@@ -778,6 +790,21 @@ func _probe_strike() -> void:
 	await get_tree().create_timer(0.5).timeout
 	_check(view._strike == null and view.enabled and view._aim == aim, "a revanche no meio dela começa limpa")
 	_check(not scene._busy and scene._state.ply == 0, "e sem a tacada velha")
+
+	# O mesmo com ela ainda pensando, e a tela fechada no meio da conta.
+	scene._bot_seats = PackedInt32Array([1])
+	scene._state.meta[PoolRules.TURN] = 1
+	scene._refresh()
+	await get_tree().process_frame
+	_check(scene._bot.thinking(), "ela pensa de novo")
+	scene._restart()
+	_check(not scene._bot.thinking() and not scene._bot_pending, "a revanche larga a conta velha")
+	await get_tree().create_timer(1.0).timeout
+	_check(scene._state.ply == 0 and view.enabled, "e a vez é de quem abre")
+	scene._state.meta[PoolRules.TURN] = 1
+	scene._refresh()
+	await get_tree().process_frame
+	_check(scene._bot.thinking(), "e a tela fecha com ela pensando")
 	scene.free()
 
 

@@ -138,7 +138,11 @@ const BALL_KEEP := 0.96
 ## Até que distância entre centros (ao quadrado) duas bolas ainda podem ter se
 ## encostado dentro de um passo: o diâmetro mais o que as duas andam juntas num
 ## passo, com folga de 50% para o follow que soma velocidade depois da batida.
-const SWEEP_REACH := (BALL_RADIUS * 2.0 + MAX_SPEED * 3.0 * STEP) * (BALL_RADIUS * 2.0 + MAX_SPEED * 3.0 * STEP)
+const SWEEP := BALL_RADIUS * 2.0 + MAX_SPEED * 3.0 * STEP
+const SWEEP_REACH := SWEEP * SWEEP
+## Até que distância da tabela comprida uma bola pode estar numa boca. As seis moram
+## nessas duas tabelas, então fora dessa faixa nenhuma está perto.
+const MOUTH_REACH := POCKET_RADIUS + BALL_RADIUS
 ## Teto de passos por tacada. Não é otimização: é a garantia de que `apply_move`
 ## termina. Uma bola presa numa quina por um erro de arredondamento não pode
 ## travar a partida dos dois lados para sempre.
@@ -741,8 +745,9 @@ static func _placeable(state: MatchState, spot: Vector2, ignore: int) -> bool:
 	return true
 
 
-## Tacadas candidatas, para o bot e para quem precisa saber que ainda há o que
-## fazer. **Não** é a lista do que é legal — ver [method validate].
+## Tacadas candidatas, para quem precisa saber que ainda há o que fazer. **Não** é a
+## lista do que é legal — ver [method validate] — nem a do que vale a pena: a máquina
+## procura as dela em [PoolBot].
 func generate_moves(state: MatchState) -> Array[Move]:
 	var moves: Array[Move] = []
 	if winner_of(state) >= 0:
@@ -1085,6 +1090,8 @@ static func simulate(
 ## captura: a tabela reta tem de sumir **antes** de a bola chegar ao ponto em que
 ## ela cai, senão a última quicada acontece dentro do buraco.
 static func _jaw_pocket(x: float, y: float) -> int:
+	if y >= MOUTH_REACH and y <= TABLE_HEIGHT - MOUTH_REACH:
+		return -1
 	for index in POCKETS.size():
 		var pocket: Vector2 = POCKETS[index]
 		var dx := x - pocket.x
@@ -1295,6 +1302,8 @@ static func _collide_balls(
 			if live[b] == 0:
 				continue
 			var dx := spots[b * 2] - spots[a * 2]
+			if dx >= SWEEP or dx <= -SWEEP:
+				continue
 			var dy := spots[b * 2 + 1] - spots[a * 2 + 1]
 			var square := dx * dx + dy * dy
 			# Longe demais para terem se encostado neste passo, em qualquer velocidade
@@ -1383,6 +1392,8 @@ static func _sink(
 			continue
 		var x := spots[ball * 2]
 		var y := spots[ball * 2 + 1]
+		if y > MOUTH_REACH and y < TABLE_HEIGHT - MOUTH_REACH and x > 0.0 and x < TABLE_WIDTH:
+			continue
 		# A caçapa mais perto. Cai quem está no círculo de captura dela, ou — a rede
 		# de segurança — com o centro fora do pano por mais de um raio: com as
 		# quinas, só o corredor de uma boca leva a bola até lá.
@@ -1468,84 +1479,3 @@ func notation(state: MatchState, move: Move) -> String:
 		return "%d põe a branca" % (seat + 1)
 	return "%d taca a %d" % [seat + 1, ball_of(move) + 1]
 
-
-## O melhor entre os candidatos, e o critério é simples porque a busca não é: cada
-## tacada é simulada numa cópia da mesa e julgada pela mesma regra da partida, e
-## vale a que mata o que interessa sem fazer falta.
-##
-## Não há alfa-beta aqui. O `Bot` do app procura em profundidade contando lances
-## discretos, e uma tacada não é discreta — o galho seguinte depende de onde as
-## bolas pararam. Um passo só, simulado de verdade, joga melhor que uma árvore
-## rasa sobre uma aproximação.
-func best_move(state: MatchState, moves: Array[Move]) -> Move:
-	var best: Move = null
-	var best_score := -INF
-	for move in moves:
-		var score := _score_shot(state, move)
-		if score > best_score:
-			best_score = score
-			best = move
-	return best
-
-
-## Quanto vale a tacada para quem está na vez. Na 8, o lance sai daqui com a
-## caçapa cantada: a física não depende do canto, então o bot canta a caçapa em
-## que a 8 cai na simulação.
-func _score_shot(state: MatchState, move: Move) -> float:
-	if kind_of(move) == PLACE:
-		# Pôr a branca perto do meio abre mais ângulos que encostá-la numa tabela.
-		var spot := spot_of(move)
-		return -spot.distance_to(Vector2(TABLE_WIDTH * 0.5, TABLE_HEIGHT * 0.5))
-
-	var seat := turn_of(state)
-	var targets := legal_targets(state, seat)
-	var eight := on_the_eight(state, seat)
-	var breaking := is_breaking(state)
-	var trial := state.clone()
-	var report := simulate(trial, ball_of(move), velocity_of(move), spin_of(move))
-	if needs_call(state):
-		move.path = _with_call(move.path, _eight_pocket(state, report))
-	var first: int = report["first"]
-	var foul: bool = report["cue"] or first < 0 or not targets.has(first)
-	_judge(trial, seat, ball_of(move), report, foul, eight, breaking, called_pocket_of(move))
-
-	var champion := winner_of(trial)
-	if champion == seat:
-		return 1000.0
-	if champion == 1 - seat:
-		return -1000.0
-	if foul:
-		return -100.0
-	var score := 0.0
-	var mine := seat_group(trial, seat)
-	for ball in report["potted"]:
-		var group := group_of_ball(state, ball)
-		if has_cue_ball(state):
-			# Bola do adversário na caçapa adianta o lado dele.
-			score += 10.0 if group == mine or breaking else -4.0
-		elif group == mine:
-			# Perder uma bola sua é perder um projétil **e** aproximar o outro do
-			# fim. Dois prejuízos numa tacada só, e por isso ela pesa mais que o
-			# ganho de matar uma.
-			score -= 14.0
-		else:
-			score += 10.0
-	return score
-
-
-## A caçapa em que a 8 caiu na tacada simulada, ou 0 se ela não caiu.
-static func _eight_pocket(state: MatchState, report: Dictionary) -> int:
-	var potted: PackedInt32Array = report["potted"]
-	var pockets: PackedInt32Array = report["pockets"]
-	for index in potted.size():
-		if kind_of_ball(state, potted[index]) == EIGHT:
-			return pockets[index]
-	return 0
-
-
-static func _with_call(path: PackedInt32Array, pocket: int) -> PackedInt32Array:
-	var called := path.duplicate()
-	while called.size() < PATH_SIZE:
-		called.append(0 if called.size() < POCKET_AT else -1)
-	called[POCKET_AT] = pocket
-	return called

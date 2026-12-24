@@ -234,10 +234,8 @@ const GAMES := [
 	# única bola do catálogo: uma categoria só para ela seria uma categoria por
 	# jogo, que é o mesmo que categoria nenhuma.
 	#
-	# `bot_levels` falso pelo motivo dos outros: o adversário daqui não é busca — é
-	# simular um punhado de tacadas candidatas e ficar com a melhor. Não há
-	# profundidade para regular, e três nomes para o mesmo jogador não são três
-	# níveis.
+	# Os três níveis são os do `PoolBot`: o erro da mão, o repertório e se ela pensa
+	# na jogada seguinte.
 	{
 		"id": POOL,
 		"title": "Sinuca",
@@ -246,7 +244,7 @@ const GAMES := [
 		"scene": "res://scenes/pool_match.tscn",
 		"modes": [Mode.ONLINE, Mode.HOTSEAT, Mode.SOLO],
 		"clock": false,
-		"bot_levels": false,
+		"bot_levels": true,
 		# Deitado pelo motivo mais literal do catálogo: a mesa é duas vezes mais
 		# larga que alta. Em retrato ela ocuparia um terço da tela.
 		"landscape": true,

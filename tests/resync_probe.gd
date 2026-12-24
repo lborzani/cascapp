@@ -125,7 +125,9 @@ func _advance(rules: Ruleset, state: MatchState, count: int) -> void:
 		if moves.is_empty():
 			return
 		var move: Move = moves[0]
-		if rules.has_method(&"best_move"):
+		if rules is PoolRules:
+			move = PoolBot.choose(state, 1)
+		elif rules.has_method(&"best_move"):
 			move = rules.call(&"best_move", state, moves)
 		if rules.has_method(&"validate"):
 			move = rules.call(&"validate", state, move.path)

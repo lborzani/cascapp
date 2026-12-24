@@ -44,6 +44,7 @@ const TELAS = [
   { name: 'pool_scene_probe', tscn: true },
   { name: 'uno_scene_probe', tscn: true },
   { name: 'truco_scene_probe', tscn: true },
+  { name: 'pool_bot_probe' },
   { name: 'pool_probe' },
   { name: 'ota_probe', tscn: true },
   { name: 'ui_kit_probe' },

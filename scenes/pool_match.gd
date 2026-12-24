@@ -29,8 +29,8 @@ extends TableMatch
 const AFTER_SHOT := 0.35
 ## O mesmo depois da última tacada: quem ganhou vibra antes de o painel cobrir a mesa.
 const AFTER_LAST := 1.6
-## Quanto o bot "pensa" antes de tacar. Ele não pensa — escolhe entre candidatos
-## simulados —, mas sem a pausa a vez dele acontece entre dois quadros.
+## O mínimo que a máquina espera antes de tacar: num aparelho rápido a conta dela
+## acaba antes de o jogador ver que a vez mudou.
 const BOT_THINK := 0.7
 ## Os botões das faixas, na base de 432 de altura, e o topo deles na régua dos
 ## controles da [PoolView].
@@ -46,6 +46,8 @@ const BAR := preload("res://assets/pool/bar.jpg")
 const BAR_SPAN := Vector2(3.7, 2.4)
 
 var _rules := PoolRules.new()
+## Quem escolhe a tacada da máquina, numa thread.
+var _bot := Bot.new()
 
 var _view: PoolView = null
 var _bar := TextureRect.new()
@@ -82,6 +84,7 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	_bot.abandon()
 	Orientation.reset(get_tree())
 
 
@@ -398,18 +401,21 @@ func _announce(seat: int, before: int) -> void:
 # --- bot ----------------------------------------------------------------------
 
 
+## Pensa numa thread, e a mesa continua viva enquanto isso. Uma partida nova no meio
+## da conta tem outra mesa e outra chamada desta função: a antiga só sai.
 func _run_bot() -> void:
 	_bot_pending = true
+	var table := _state
+	_bot.think(Game.POOL, table, Game.bot_level)
 	await _wait(BOT_THINK)
-	if not is_inside_tree() or _busy:
-		_bot_pending = false
+	while is_inside_tree() and _state == table and _bot.thinking():
+		await get_tree().process_frame
+	if not is_inside_tree() or _state != table:
 		return
-	var seat := PoolRules.turn_of(_state)
-	if not _is_bot(seat) or not _drives_bots() or PoolRules.winner_of(_state) >= 0:
-		_bot_pending = false
-		return
-	var choice := _rules.best_move(_state, _rules.generate_moves(_state))
+	var choice := _bot.take_move()
 	_bot_pending = false
+	if not _bot_is_due():
+		return
 	if choice != null and _submit(choice, true) and not _busy:
 		# Só pôs a branca: a vez continua dele.
 		_refresh()
@@ -442,7 +448,10 @@ func _play_remote(move: Move) -> void:
 		await _wait(AFTER_SHOT)
 
 
+## Outra mesa no lugar da de agora: a revanche, ou a volta de uma queda.
 func _clear_view() -> void:
+	_bot.abandon()
+	_bot_pending = false
 	_view.enabled = false
 	_view.play([], [])
 	for player in _seats:
@@ -583,7 +592,6 @@ func _restart() -> void:
 	Game.restart_match()
 	_state = _rules.initial_state()
 	_busy = false
-	_bot_pending = false
 	_clear_view()
 	_overlay.visible = false
 	_refresh()

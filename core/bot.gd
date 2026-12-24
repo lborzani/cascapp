@@ -38,7 +38,8 @@ const MATE := 1_000_000.0
 ## lista ordenada, não um lance aleatório, então nunca vira palhaçada.
 ##
 ## São os níveis das damas, e a base da busca própria no xadrez (ver
-## `CHESS_LEVELS`).
+## `CHESS_LEVELS`). A sinuca não busca em árvore: daqui ela usa os nomes e a
+## thread, e quem escolhe a tacada é o [PoolBot], com os números dele.
 const LEVELS := [
 	{"label": "Fácil", "depth": 2, "ms": 250, "slip": 0.5, "spread": 4},
 	{"label": "Médio", "depth": 4, "ms": 900, "slip": 0.15, "spread": 2},
@@ -136,6 +137,7 @@ func think(game_id: StringName, state: MatchState, level: int, budget_ms := 0) -
 		settings["elo"] = chess["elo"]
 	else:
 		settings = (LEVELS[clampi(level, 0, LEVELS.size() - 1)] as Dictionary).duplicate()
+	settings["level"] = level
 	if budget_ms > 0 and budget_ms < int(settings["ms"]):
 		settings["ms"] = budget_ms
 	# O clone não leva o histórico, e o Stockfish precisa dele para ver repetição.
@@ -254,6 +256,8 @@ func _decide(game_id: StringName, state: MatchState, settings: Dictionary) -> Mo
 		var engine_move := _ask_engine(state, settings)
 		if engine_move != null:
 			return engine_move
+	if game_id == &"pool":
+		return PoolBot.choose(state, int(settings["level"]), null, func() -> bool: return _abandoned)
 	_ruleset = _make_ruleset(game_id)
 	_deadline = Time.get_ticks_msec() + int(settings["ms"])
 	_ticks = 0

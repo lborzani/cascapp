@@ -38,7 +38,6 @@ func _initialize() -> void:
 	_test_replay()
 	_test_spin()
 	_test_trophies()
-	_test_bot()
 
 	if _failures == 0:
 		print("OK — sinuca consistente.")
@@ -516,7 +515,7 @@ func _test_eight_ball() -> void:
 
 	# O bot joga a Bola 8 sem falta quando há tacada legal, e canta a caçapa na 8.
 	var bot := _rig(rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 8, 10], groups)
-	var move := rules.best_move(bot, rules.generate_moves(bot))
+	var move := PoolBot.choose(bot, 2)
 	_check(move != null and rules.validate(bot, move.path) != null, "o bot na 8 manda um lance legal")
 	_equals(PoolRules.called_pocket_of(move), up_pocket, "cantando a caçapa em que a 8 cai")
 
@@ -531,7 +530,7 @@ func _test_replay() -> void:
 		for _each in 6:
 			if PoolRules.winner_of(played) >= 0:
 				break
-			var move := rules.best_move(played, rules.generate_moves(played))
+			var move := PoolBot.choose(played, 0)
 			if move == null:
 				break
 			rules.apply_move(played, move)
@@ -664,24 +663,6 @@ func _test_trophies() -> void:
 	state.meta[PoolRules.LIVE] = live
 	_equals(PoolRules.trophies(state, 0), PackedInt32Array([PoolRules.KNOCKOUT_PER_GROUP]), "o assento 0 mostra a do outro que saiu")
 	_equals(PoolRules.trophies(state, 1), PackedInt32Array([0]), "e o 1 a do 0")
-
-func _test_bot() -> void:
-	print("bot")
-	var rules := _rules(PoolRules.Format.KNOCKOUT)
-	var state := _rig(
-		rules, [Vector2(1.0, 0.33), Vector2(1.0, 0.25), Vector2(0.3, 0.8)], [0, 1, 1]
-	)
-	var move := rules.best_move(state, rules.generate_moves(state))
-	_check(move != null, "o bot escolhe alguma tacada")
-	if move == null:
-		return
-	_check(
-		PoolRules.can_shoot_with(state, 0, PoolRules.ball_of(move)),
-		"e ele taca com uma bola dele"
-	)
-	rules.apply_move(state, move)
-	_check(not PoolRules.is_live(state, 1), "e acha a do adversário que está na boca")
-
 
 # --- utilidades ---------------------------------------------------------------
 
