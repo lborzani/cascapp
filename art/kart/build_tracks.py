@@ -451,8 +451,9 @@ class World:
 
     ground = land
 
-    def surface(self, paint, ghost=lambda i: False):
-        """O asfalto: `paint(i, faixa)` dá a cor de cada faixa em cada fatia."""
+    def surface(self, paint, ghost=lambda i: False, lift=lambda i: 0.0):
+        """O asfalto: `paint(i, faixa)` dá a cor de cada faixa em cada fatia. Onde há outro chão
+        na mesma altura, `lift(i)` põe uma cópia pintada por cima, sem colisão."""
         tr = self.track
         for i in range(tr.n):
             j = (i + 1) % tr.n
@@ -465,6 +466,17 @@ class World:
                 continue
             for lane, (a, b) in enumerate(zip(LANES, LANES[1:])):
                 self.road.poly([self.edge(i, a), self.edge(i, b), self.edge(j, b), self.edge(j, a)], paint(i, lane))
+                if lift(i) or lift(j):
+                    self.scenery.poly([self.edge(i, a, lift(i)), self.edge(i, b, lift(i)), self.edge(j, b, lift(j)), self.edge(j, a, lift(j))],
+                                      paint(i, lane))
+
+    def clashes(self):
+        """Quantas faixas do asfalto à vista estão no mesmo plano do cenário: na Godot os dois
+        brigam pelo mesmo pixel."""
+        tree = BVHTree.FromPolygons(self.scenery.verts, self.scenery.faces)
+        middles = [sum((V(self.road.verts[i]) for i in face), V()) / len(face) for face in self.road.faces]
+        hits = [(p, tree.ray_cast(p + V((0, 0, 0.05)), V((0, 0, -1)), 0.06)[0]) for p in middles]
+        return sum(hit is not None and hit.z < p.z + 0.005 for p, hit in hits)
 
     def edge(self, i, side, up=0.0):
         tr = self.track
@@ -1141,7 +1153,11 @@ def salao(track):
             return "f7f3ea"
         return ("3f6fc4", "3967b8")[lane == 3] if (i // 5) % 2 else ("cf4a45", "c1423e")[lane == 3]
 
-    w.surface(paint, lambda i: board[i])
+    # Na borda, o asfalto e as casas do tabuleiro ficam os dois em z 0.
+    def lift(i):
+        return 0.02 if any(abs(z) < 0.02 and inside(x, y) for x, y, z in (w.edge(i, s) for s in (-HALF, 0, HALF))) else 0.0
+
+    w.surface(paint, lambda i: board[i], lift)
 
     def wall(i, s):
         z = zones[i]
@@ -2352,6 +2368,9 @@ def main():
         kit.reset()
         _texts.clear()
         world = spec["build"](track)
+        if world.clashes():
+            print("  %d faixas do asfalto no mesmo plano do cenário" % world.clashes())
+            failed = True
         with open(os.path.join(ASSETS, name + ".json"), "w", encoding="utf-8", newline="\n") as f:
             json.dump(data, f, ensure_ascii=False)
         objs = objects(world)
