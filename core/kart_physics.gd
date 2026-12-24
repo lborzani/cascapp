@@ -67,7 +67,7 @@ const DRIFT_STALL := 4.0
 const SPIN_TIME := 0.9
 const SPIN_BRAKE := 16.0
 const SLOW_SCALE := 0.6
-const QUEEN_SCALE := 1.25
+const QUEEN_SCALE := 1.4
 
 ## O rumo do kart (rad), a velocidade ao longo dele (m/s; negativa é ré) e o
 ## quanto o movimento sai do rumo no drift (rad).

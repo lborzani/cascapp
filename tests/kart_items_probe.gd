@@ -316,13 +316,16 @@ func _race(track: String) -> void:
 	_check(bends.max() < 25.0, "fora das curvas (a pista vira no máximo %.0f° nelas)" % bends.max())
 	var stopped: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var worst := 0.0
+	var helped := false
 	while race.time < RACE_LIMIT and not range(6).all(race.finished):
 		await physics_frame
 		for i in 6:
+			helped = helped or (race.time > 0.0 and scene.karts[i].physics.top_scale != scene.bots[i].top_speed())
 			stopped[i] = stopped[i] + KartPhysics.DT if race.time > 0.0 and not race.finished(i) and absf(scene.karts[i].physics.speed) < 0.5 else 0.0
 			worst = maxf(worst, stopped[i])
 	_check(range(6).all(race.finished), "os seis chegam, em %.0f s" % race.time)
 	_check(worst <= 3.0, "ninguém fica parado mais de 3 s (%.1f)" % worst)
+	_check(not helped, "quem está atrás só tem a ajuda dos itens")
 	var last := {}
 	var closest := INF
 	var hits := 0

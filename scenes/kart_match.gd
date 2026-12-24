@@ -695,7 +695,10 @@ func _physics_process(_delta: float) -> void:
 		if each.global_position.y < frame[0].y - 2.0:
 			each.place(frame[0] + Vector3.UP * 0.5, frame[2])
 		var human := i == player and not autopilot
-		each.physics.top_scale = (1.0 if human else bots[i].top_speed()) * (1.0 + race.assist(i))
+		each.physics.top_scale = 1.0 if human else bots[i].top_speed()
+		# Com itens, são eles que ajudam quem está atrás.
+		if items == null:
+			each.physics.top_scale *= 1.0 + race.assist(i)
 		if human and not race.finished(i):
 			if items != null and pad.take_item():
 				items.use(i)
