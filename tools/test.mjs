@@ -68,7 +68,7 @@ const TELAS = [
 // divergindo, não dá erro: dá duas partidas diferentes, uma em cada aparelho.
 const PARTIDAS = [
   'relay_smoke', 'table_smoke', 'ludo_net_smoke', 'ludo_bots_smoke', 'uno_net_smoke',
-  'truco_net_smoke', 'bowling_net_smoke', 'monopoly_net_smoke',
+  'truco_net_smoke', 'bowling_net_smoke', 'monopoly_net_smoke', 'pool_net_smoke',
 ].map((name) => ({ name }));
 
 // Contra um relay de verdade. O `live_smoke` sobe e derruba o canal UDP na 7777, e

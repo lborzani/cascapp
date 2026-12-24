@@ -945,6 +945,17 @@ func _mark_connected() -> void:
 	_session_started = true
 
 
+## O carimbo das regras, colado no código do `welcome`. Muda quando a mesma
+## tacada passa a dar outra mesa: duas versões na mesma partida divergiriam na
+## primeira bola. A versão sem o carimbo lê "Código incorreto" e sai; a nova diz
+## o que houve (ver [method _on_welcome]).
+##
+## A atualização obrigatória não basta: o app aberto só pergunta de tempos em
+## tempos, e a versão do navegador não pergunta.
+## ponytail: só o convite confere; quem assiste e senta pela fila passa.
+const RULES_STAMP := {&"pool": "/2"}
+
+
 ## Tudo o que os outros precisam para jogar a mesma partida: qual jogo, quantos
 ## são e em que ritmo.
 ##
@@ -955,7 +966,7 @@ func _mark_connected() -> void:
 func _welcome() -> Dictionary:
 	return {
 		"t": "welcome",
-		"code": _expected_code,
+		"code": _expected_code + str(RULES_STAMP.get(game_id, "")),
 		"game": String(game_id),
 		"side": Board.opponent(HOST_SIDE),
 		"seats": seats,
@@ -1181,8 +1192,12 @@ func _adopt_table(message: Dictionary) -> void:
 func _on_welcome(message: Dictionary) -> void:
 	if is_host:
 		return
-	if str(message.get("code", "")) != _expected_code:
-		join_failed.emit("Código incorreto.")
+	var code := str(message.get("code", ""))
+	if code != _expected_code + str(RULES_STAMP.get(StringName(str(message.get("game", ""))), "")):
+		join_failed.emit(
+			"Os dois aparelhos precisam da mesma versão do app." if code.begins_with(_expected_code)
+			else "Código incorreto."
+		)
 		leave()
 		return
 	_adopt_table(message)
