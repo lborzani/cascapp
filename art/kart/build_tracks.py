@@ -211,7 +211,9 @@ def text(soup, body, at, u, v, size, color, keep=1.0):
             bpy.context.scene.collection.objects.link(obj)
             obj.modifiers.new("less", "DECIMATE").ratio = keep
             me = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
-        _texts[body, keep] = ([tuple(p.co) for p in me.vertices], [tuple(f.vertices) for f in me.polygons])
+        # O preenchimento da fonte deixa uns fios de uma letra à outra, que o letreiro grande mostra.
+        thick = lambda f: f.area > 0.002 * max((me.vertices[a].co - me.vertices[b].co).length for a, b in f.edge_keys)  # noqa: E731
+        _texts[body, keep] = ([tuple(p.co) for p in me.vertices], [tuple(f.vertices) for f in me.polygons if thick(f)])
         bpy.data.objects.remove(obj)
     verts, faces = _texts[body, keep]
     at, u, v = V(at), V(u), V(v)
@@ -1799,16 +1801,22 @@ def night_tree(s, g, leaf, lights):
         bulb(g, (r * math.cos(a), r * math.sin(a), z), 0.13, lights[k % len(lights)])
 
 
-def coaster(w, keys, step=3.0):
-    """Montanha-russa fechada por `keys`, com pilares só onde não há pista embaixo."""
+def spline(keys, step, closed=True):
+    """A curva lisa que passa por `keys`, em pontos a uns `step` m."""
     n = len(keys)
     pts = []
-    for i in range(n):
-        p0, p1, p2, p3 = (V(keys[(i + k) % n]) for k in (-1, 0, 1, 2))
+    for i in range(n if closed else n - 1):
+        p0, p1, p2, p3 = (V(keys[(i + k) % n if closed else min(max(i + k, 0), n - 1)]) for k in (-1, 0, 1, 2))
         parts = max(2, round((p2 - p1).length / step))
         for k in range(parts):
             f = k / parts
             pts.append(0.5 * ((2 * p1) + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3))
+    return pts if closed else pts + [V(keys[-1])]
+
+
+def coaster(w, keys, step=3.0):
+    """Montanha-russa fechada por `keys`, com pilares só onde não há pista embaixo."""
+    pts = spline(keys, step)
     tr = w.track
     for i, p in enumerate(pts):
         q, prev = pts[(i + 1) % len(pts)], pts[i - 1]
@@ -2171,45 +2179,305 @@ def check_leaps(track, ramps):
     return errors
 
 
+def pop_bumper(s, g, r, h, color):
+    """O cogumelo do pinball, com o anel e as lâmpadas da aba acesos."""
+    lathe(s, [(r * 0.62, -2), (r * 0.62, h * 0.6)], "e9e6f2", n=12)
+    lathe(g, [(r * 0.65, h * 0.18), (r * 0.65, h * 0.36)], color, n=12)
+    lathe(s, [(r * 0.5, h * 0.56), (r, h * 0.62, "f7f3ea"), (r, h * 0.76, color), (r * 0.72, h * 0.95, color), (r * 0.4, h, "f7f3ea"), (0, h * 1.02, color)], color, n=14)
+    for k in range(14):
+        a = math.tau * (k + 0.5) / 14
+        bulb(g, (r * 1.02 * math.cos(a), r * 1.02 * math.sin(a), h * 0.69), r * 0.07, "fff1c2")
+
+
+def steel(s, r):
+    """A bola de aço: o reflexo da mesa está nas faixas de cor."""
+    tones = ["4a4f63", "4a4f63", "6c7290", "8f96b3", "3f4358", "aeb6cc", "dfe5f2", "ffffff", "dfe5f2", "ffffff"]
+    rings = [(r * math.sin(math.pi * k / 10), r - r * math.cos(math.pi * k / 10)) for k in range(11)]
+    lathe(s, [rings[0]] + [(x, z, tones[k]) for k, (x, z) in enumerate(rings[1:])], tones[0], n=16)
+
+
+def rubber_post(s, g, color):
+    """O pino com borracha que acompanha a pista."""
+    lathe(s, [(0.42, -1.2), (0.42, 0.95), (0.62, 1.0, "f7f3ea"), (0.5, 1.6, "f7f3ea"), (0, 1.75)], color, n=5)
+    bulb(g, (0, 0, 2.0), 0.36, color)
+
+
+def bank(s, g, word, color):
+    """O painel de alvos: uma letra por alvo, com a lâmpada embaixo."""
+    wide = len(word) * 2.6
+    box(s, (-wide / 2 - 0.4, 0.2, -2), (wide / 2 + 0.4, 1.4, 4.6), "3a3470", "6f6aa8")
+    for k, letter in enumerate(word):
+        x = (k - (len(word) - 1) / 2) * 2.6
+        box(s, (x - 1.15, -0.15, 0.9), (x + 1.15, 0.2, 4.3), color, "f7f3ea")
+        text(s, letter, (x, -0.2, 2.6), (1, 0, 0), (0, 0, 1), 2.7, "f7f3ea", keep=0.6)
+        g.poly([(x - 0.6, 0.1, 0.2), (x + 0.6, 0.1, 0.2), (x + 0.6, 0.1, 0.65), (x - 0.6, 0.1, 0.65)], "fff1c2")
+
+
+def slingshot(s, g, color):
+    """O triângulo de borracha, com o lado comprido virado para -y."""
+    corners = [(-9, -4), (9, -4), (-5, 7)]
+    for k, (x, y) in enumerate(corners):
+        (x1, y1) = corners[(k + 1) % 3]
+        s.poly([(x, y, -2), (x1, y1, -2), (x1, y1, 3.2), (x, y, 3.2)], color)
+        g.poly([(x * 1.02, y * 1.02, 1.5), (x1 * 1.02, y1 * 1.02, 1.5), (x1 * 1.02, y1 * 1.02, 2.2), (x * 1.02, y * 1.02, 2.2)], "fff1c2")
+        lathe(s, [(1.1, -2), (1.1, 3.6), (1.4, 3.7, "f7f3ea"), (1.4, 4.4, "f7f3ea"), (0, 4.8, "f7f3ea")], "8d89a6", n=8, at=(x, y, 0))
+    s.poly([(x, y, 3.2) for x, y in corners], "f7f3ea")
+    s.poly([(x * 0.7, y * 0.7, 3.25) for x, y in corners], color)
+
+
+def flipper(s, g, color, length=42.0):
+    """A palheta: gira na origem e aponta para +x."""
+    big, small, high = 7.0, 3.4, 7.0
+    rim = [(big * math.cos(a), big * math.sin(a)) for a in np.linspace(math.pi / 2, math.pi * 1.5, 9)]
+    rim += [(length + small * math.cos(a), small * math.sin(a)) for a in np.linspace(-math.pi / 2, math.pi / 2, 7)]
+    for k, (x, y) in enumerate(rim):
+        x1, y1 = rim[(k + 1) % len(rim)]
+        for lo, hi, shade in ((0, 2, "f7f3ea"), (2, 5, color), (5, high, "f7f3ea")):
+            s.poly([(x, y, lo), (x1, y1, lo), (x1, y1, hi), (x, y, hi)], shade)
+    s.poly([(x, y, high) for x, y in rim], "f7f3ea")
+    s.poly([(x * 0.93 + 1, y * 0.7, high + 0.1) for x, y in rim], color)
+    lathe(s, [(4, high), (4, high + 2), (0, high + 2.6)], "8d89a6", n=12)
+    lathe(g, [(4.1, high + 0.5), (4.1, high + 1.3)], "fff1c2", n=12)
+
+
+def plunger(s, g):
+    """O lançador: a mola, a haste e o puxador, de pé para +y."""
+    for k in range(9):
+        c = V((0, -k * 2.6, 6))
+        ring = [c + V((4 * math.cos(a), 0.18 * 2.6 * a / math.pi, 4 * math.sin(a))) for a in (math.tau * j / 10 for j in range(11))]
+        for p, q in zip(ring, ring[1:]):
+            beam(s, p, q, 0.55, "c9ced8", n=4)
+    beam(s, (0, 5, 6), (0, -34, 6), 1.3, "8d89a6", n=8)
+    box(s, (-5, 3, -1), (5, 6, 11.5), "e94b3c")
+    ball_at = made(ball, 5.0, "e94b3c", "f7f3ea")
+    s.add(ball_at, (0, -37, 1))
+    for x in (-8, 8):
+        box(s, (x - 0.6, -32, -1), (x + 0.6, 34, 4), "6f6aa8", "8d89a6")
+        g.poly([(x - 0.4, -32, 4.1), (x + 0.4, -32, 4.1), (x + 0.4, 34, 4.1), (x - 0.4, 34, 4.1)], "4cc9f0")
+
+
+def cabinet(s, g, color, screen):
+    """Outra máquina do salão, ao fundo, de frente para -y."""
+    box(s, (-22, 0, -60), (22, 40, 60), "2b2760")
+    box(s, (-24, -6, 60), (24, 40, 78), "322d6b")
+    g.poly([(-21, -6.2, 63), (21, -6.2, 63), (21, -6.2, 75), (-21, -6.2, 75)], color)
+    g.poly([(-17, -0.2, 22), (17, -0.2, 22), (17, -0.2, 52), (-17, -0.2, 52)], screen)
+    for x in (-23, 23):
+        g.poly([(x - 0.6, -0.4, -40), (x + 0.6, -0.4, -40), (x + 0.6, -0.4, 60), (x - 0.6, -0.4, 60)], color)
+
+
+def wire_ramp(w, keys, color, balls=()):
+    """O trilho de arame por cima da mesa, com as bolas que descem por ele."""
+    pts = spline(keys, 3.4, False)
+    tr = w.track
+    for i, p in enumerate(pts[:-1]):
+        q = pts[i + 1]
+        side = (q - p).cross(V((0, 0, 1))).normalized()
+        near, away = int(np.argmin(np.hypot(tr.p[:, 0] - p.x, tr.p[:, 1] - p.y))), tr.distance(p.x, p.y)
+        assert away > EDGE + 1.5 or p.z - tr.p[near, 2] > 9, "o trilho passa a %.1f m da pista em %s" % (p.z - tr.p[near, 2], p)
+        after = (pts[min(i + 2, len(pts) - 1)] - q).cross(V((0, 0, 1)))
+        after = after.normalized() if after.length > 1e-6 else side
+        for x, z in ((-1.5, 1.6), (-0.9, 0), (0.9, 0), (1.5, 1.6)):
+            beam(w.scenery, p + side * x + V((0, 0, z)), q + after * x + V((0, 0, z)), 0.14, "c9ced8" if z else color, n=3)
+        if i % 2 == 0:
+            hoop = [p + side * x + V((0, 0, z)) for x, z in ((-1.5, 1.6), (-0.9, 0), (0.9, 0), (1.5, 1.6))]
+            for a, b in zip(hoop, hoop[1:]):
+                beam(w.scenery, a, b, 0.12, "8d89a6", n=3)
+            bulb(w.glow, p - V((0, 0, 0.5)), 0.34, color)
+        if i % 5 == 0 and away > EDGE + 1.2:
+            beam(w.scenery, p, (p.x, p.y, w.ground(p.x, p.y) - 1.5), 0.3, "6f6aa8", n=5)
+    for f in balls:
+        w.scenery.add(made(steel, 1.5), pts[int(f * (len(pts) - 1))])
+
+
 def fliperama(track):
-    """Por enquanto no cinza, só para dirigir: a arte vem depois do traçado aprovado."""
+    """Uma mesa de pinball por dentro. O que se usa ou se evita na pista tem cor só dele:
+    laranja é rampa, verde é turbo, rosa é bumper e a faixa de perigo é onde a bola cruza."""
     w = World(track, 53)
-    pieces = fliperama_pieces(track)
-    w.surface(lambda i, lane: w.zebra(i, "ff5d8f", "f4f1ea") if lane in (0, 6) else "e9e6f2" if lane in (1, 3, 5) else ("5b5870", "565369")[i // 4 % 2])
-    w.walls(lambda i, s: ("8d89a6", "4cc9f0" if i % 4 < 2 else "c77dff"), lambda i: [(-6.0, "3b3850")])
+    pieces, m, L = fliperama_pieces(track), track.mark, track.length
+    up = V((0, 0, 1))
+
+    def paint(i, lane):
+        if lane in (0, 6):
+            return w.zebra(i, "ff4f7b", "f4f1ea") if abs(track.bend[i]) > 1 / 40 else "5a4fa0"
+        if lane in (1, 5):
+            return "f4f1ea"
+        return "9a93d6" if lane == 3 and i % 4 < 2 else ("454270", "413e6a")[i // 4 % 2]
+
+    w.surface(paint)
+    w.walls(lambda i, s: ("8d89a6" if i % 2 else "817d9c", "c9ced8"), lambda i: [(-1.6, "3a3470")])
+    for i in range(track.n):
+        for s, color in ((-1, "4cc9f0"), (1, "c77dff")):
+            a, b, low, high = s * (HALF - 0.12), s * (HALF + 0.1), WALL_H - 0.06, WALL_H + 0.1
+            w.glow.poly([w.edge(i, a, low), w.edge(i + 1, a, low), w.edge(i + 1, b, high), w.edge(i, b, high)], color)
+
+    # As rampas: a cunha, as setas acesas, a borda e o vidro que segura quem salta.
     for i0, length, height in pieces["ramps"]:
         n = 10
-        base, along = track.p[i0], V((*track.t[i0], 0))
-        spot = lambda d, side, up: V((base[0], base[1], base[2] + up)) + along * d + V((*track.r[i0], 0)) * side  # noqa: E731
+        base, along, right = track.p[i0], V((*track.t[i0], 0)), V((*track.r[i0], 0))
+        spot = lambda d, side, z: V(base) + up * z + along * d + right * side  # noqa: E731
+        rise = lambda d: height * (d / length) ** 2 + 0.01  # noqa: E731
         for k in range(n):
             a, b = length * k / n, length * (k + 1) / n
-            za, zb = (height * (d / length) ** 2 + 0.01 for d in (a, b))
+            za, zb = rise(a), rise(b)
             for c in range(7):
                 x0, x1 = -HALF + 2 * HALF * c / 7, -HALF + 2 * HALF * (c + 1) / 7
-                w.road.poly([spot(a, x0, za), spot(a, x1, za), spot(b, x1, zb), spot(b, x0, zb)], "ffd23f" if (k + c) % 2 else "ff9f1c")
+                w.road.poly([spot(a, x0, za), spot(a, x1, za), spot(b, x1, zb), spot(b, x0, zb)], "ff9f1c" if k % 2 else "f28a12")
             for s in (-1, 1):
-                w.wall.poly([spot(a, s * EDGE, za), spot(b, s * EDGE, zb), spot(b, s * EDGE, 0), spot(a, s * EDGE, 0)], "ff9f1c")
-                w.wall.poly([spot(a, s * HALF, za), spot(b, s * HALF, zb), spot(b, s * EDGE, zb), spot(a, s * EDGE, za)], "ff9f1c")
+                w.wall.poly([spot(a, s * EDGE, za), spot(b, s * EDGE, zb), spot(b, s * EDGE, 0), spot(a, s * EDGE, 0)], "c96a10")
+                w.wall.poly([spot(a, s * HALF, za), spot(b, s * HALF, zb), spot(b, s * EDGE, zb), spot(a, s * EDGE, za)], "ffd23f")
         w.road.poly([spot(length, -EDGE, 0), spot(length, EDGE, 0), spot(length, EDGE, height), spot(length, -EDGE, height)], "b5541f")
-        # O vidro dos dois lados, da subida ao fim do pouso.
+        for d in (2.2, 4.8, 7.4):
+            for x in (-4.4, 0, 4.4):
+                for s in (-1, 1):
+                    q = [(d - 0.7, s * 1.5), (d - 0.1, s * 1.5), (d + 0.9, 0), (d + 0.3, 0)]
+                    w.glow.poly([spot(e, x + y, rise(e) + 0.05) for e, y in q], "fff1c2")
+        w.glow.poly([spot(length - 0.5, -HALF, rise(length - 0.5) + 0.05), spot(length - 0.5, HALF, rise(length - 0.5) + 0.05),
+                     spot(length, HALF, height + 0.05), spot(length, -HALF, height + 0.05)], "ffffff")
         for s in (-1, 1):
             far = length + LANDING
             w.glass.poly([spot(0, s * HALF, 0), spot(far, s * HALF, 0), spot(far, s * HALF, GLASS_H), spot(0, s * HALF, GLASS_H)], "ffffff")
+            # A placa com a seta para cima, que se vê antes da rampa.
+            q = spot(4, s * (EDGE + 1.6), 0)
+            beam(w.scenery, q - up * 2, q + up * 3.4, 0.2, "8d89a6", n=4)
+            w.scenery.poly([q + right * x * 1.1 + up * z - along * 0.05 for x, z in ((-1, 3.0), (1, 3.0), (1, 5.6), (-1, 5.6))], "23203f")
+            for z in (3.3, 4.25):
+                for e in (-1, 1):
+                    w.glow.poly([q - along * 0.12 + right * x * e + up * (z + y) for x, y in ((0.85, 0), (0.85, 0.5), (0, 1.2), (0, 0.7))], "ff9f1c")
+
     for i, side in pieces["pads"]:
         at, along, right = track.at(track.s[i], side, 0.04), V((*track.t[i], 0)), V((*track.r[i], 0))
-        rise = (track.p[(i + 1) % track.n, 2] - track.p[i - 1, 2]) / (2 * track.length / track.n)
-        spot = lambda d, x, up=0.0: at + along * d + right * x + V((0, 0, d * rise + up))  # noqa: E731
-        w.scenery.poly([spot(-1.5, -1.6), spot(-1.5, 1.6), spot(1.5, 1.6), spot(1.5, -1.6)], "1f7a5c")
-        for d in (-1.1, -0.2, 0.7):
+        climb = (track.p[(i + 1) % track.n, 2] - track.p[i - 1, 2]) / (2 * track.length / track.n)
+        spot = lambda d, x, z=0.0: at + along * d + right * x + up * (d * climb + z)  # noqa: E731
+        w.scenery.poly([spot(-1.6, -1.7), spot(-1.6, 1.7), spot(1.6, 1.7), spot(1.6, -1.7)], "145a44")
+        for d in (-1.2, -0.3, 0.6):
             for x in (-1, 1):
-                w.scenery.poly([spot(d, x * 1.2, 0.02), spot(d + 0.4, x * 1.2, 0.02), spot(d + 0.9, 0, 0.02), spot(d + 0.5, 0, 0.02)], "3ddc97")
+                w.glow.poly([spot(d, x * 1.4, 0.02), spot(d + 0.45, x * 1.4, 0.02), spot(d + 0.95, 0, 0.02), spot(d + 0.5, 0, 0.02)], "3dffa8")
+
     for i, side, r in pieces["bumpers"]:
         at = track.at(track.s[i], side)
-        lathe(w.wall, [(r, -0.3), (r, 0.7), (r * 1.15, 0.8), (r * 1.15, 1.1), (r * 0.7, 1.35), (0.01, 1.4)], "ff5d8f", 14, at)
-    # A mesa embaixo de tudo.
-    lo, hi = track.p[:, :2].min(axis=0) - 40, track.p[:, :2].max(axis=0) + 40
-    w.scenery.poly([(lo[0], lo[1], -6), (hi[0], lo[1], -6), (hi[0], hi[1], -6), (lo[0], hi[1], -6)], "2a2740")
-    w.chevrons("23222a", "ffd23f")
+        lathe(w.wall, [(r, -0.3), (r, 0.7), (r * 1.15, 0.8, "f7f3ea"), (r * 1.15, 1.1), (r * 0.7, 1.35), (0.01, 1.4, "f7f3ea")], "ff4f7b", 14, at)
+        lathe(w.glow, [(r * 1.03, 0.2), (r * 1.03, 0.55)], "ffd1df", 14, at)
+        lathe(w.glow, [(r * 1.18, 0.86), (r * 1.18, 1.04)], "ff8fb0", 14, at)
+
+    # Onde a bola de aço cruza: a canaleta, a faixa de perigo e um sinal vermelho de cada lado.
+    for i, *_ in pieces["balls"]:
+        along, right = V((*track.t[i], 0)), V((*track.r[i], 0))
+        climb = (track.p[(i + 1) % track.n, 2] - track.p[i - 1, 2]) / (2 * track.length / track.n)
+        spot = lambda d, x, z=0.04: V(track.p[i]) + along * d + right * x + up * (d * climb + z)  # noqa: E731
+        w.scenery.poly([spot(-1, -HALF), spot(-1, HALF), spot(1, HALF), spot(1, -HALF)], "2a2748")
+        for d in (-1.9, 1.0):
+            for k in range(10):
+                x, wide = -HALF + k * HALF / 5, HALF / 5
+                w.glow.poly([spot(d, x), spot(d, x + wide), spot(d + 0.9, x + wide), spot(d + 0.9, x)], "ffd23f" if k % 2 else "23222a")
+        for s in (-1, 1):
+            q = spot(0, s * (EDGE + 1.0), 0)
+            lathe(w.scenery, [(0.7, -1.5), (0.7, 2.4), (1.0, 2.5, "f7f3ea"), (1.0, 2.8, "f7f3ea")], "8d89a6", 8, q)
+            lathe(w.glow, [(0.85, 2.8), (0.7, 3.6), (0, 3.9)], "ff3b30", 8, q)
+
+    # O tampo pintado: anéis em volta dos cogumelos grandes e raios que saem do ralo.
+    towers = [(31, 74, 8, "ff5d8f"), (18, 42, 6, "4cc9f0"), (43, 40, 6, "ffd23f"), (92, 62, 8, "4cc9f0"), (79, 100, 6.5, "ff5d8f"), (106, 104, 6.5, "ffd23f"),
+              (156, 74, 8, "c77dff"), (147, 20, 6.5, "ff5d8f"), (166, -58, 7, "4cc9f0")]
+
+    def colour(x, y, z):
+        near = min(math.hypot(x - a, y - b) - r for a, b, r, _ in towers)
+        if near < 24:
+            return ("5b3f9c", "3a3488", "7a3f92")[int(max(near, 0) // 6) % 3]
+        ray = math.atan2(y + 185, x - 92) / math.tau * 44
+        return "2f2b6e" if int(ray) % 2 else "292560"
+    w.terrain(colour, cell=6.0)
+
+    for x, y, r, color in towers:
+        solid, lit = both(pop_bumper, r, r * 1.35, color)
+        assert w.put(solid, x, y, 0, (2 * r, 2 * r), lit=lit), "o cogumelo em %d, %d não coube" % (x, y)
+    for x, y, turn, color in ((30, 8, 0.2, "3ddc97"), (92, 24, math.pi, "ff9f1c"), (152, -20, 1.2, "3ddc97"), (92, -78, 0, "ff5d8f")):
+        solid, lit = both(slingshot, color)
+        assert w.put(solid, x, y, turn, (20, 14), lit=lit), "o triângulo em %d, %d não coube" % (x, y)
+    for x, y, r in ((44, 92, 4.5), (172, 40, 5), (24, -22, 5), (150, -88, 4.5), (-32, -66, 6)):
+        assert w.put(made(steel, r), x, y, 0, (2 * r, 2 * r)), "a bola em %d, %d não coube" % (x, y)
+    solid, lit = both(plunger)
+    assert w.put(solid, -32, -112, 0, (18, 78), lit=lit), "o lançador não coube"
+    solid, lit = both(flipper, "ff4f7b")
+    w.scenery.add(solid, (34, -168, -4), 0.42)
+    w.glow.add(lit, (34, -168, -4), 0.42)
+    w.scenery.add(solid, (150, -168, -4), math.pi - 0.42)
+    w.glow.add(lit, (150, -168, -4), math.pi - 0.42)
+
+    wire_ramp(w, [(-34, 20, 6), (-32, 52, 12), (-14, 78, 16), (14, 84, 16), (34, 98, 13), (50, 70, 9), (33, 56, 5)], "4cc9f0", (0.3, 0.62))
+    wire_ramp(w, [(178, -20, 5), (160, 4, 10), (172, 40 + 14, 14), (150, 48, 16), (122, 44, 17), (96, 40, 14), (78, 60, 10), (74, 84, 6)], "ff9f1c", (0.35, 0.75))
+    wire_ramp(w, [(214, 40, 6), (216, 0, 12), (204, -40, 15), (176, -34, 14), (160, -40, 9), (146, -56, 5)], "ff5d8f", (0.5,))
+
+    # Os painéis de alvos ao longo da pista e os pinos de borracha entre eles.
+    banks = [both(bank, word, color) + (len(word) * 2.6 + 0.8,) for word, color in (
+        ("TURBO", "e0457a"), ("CASCAPP", "2f8fc4"), ("BONUS", "2f9a6c"), ("JACKPOT", "8a52c9"), ("TILT", "d9482f"), ("MULTIBOLA", "c98a1c"))]
+    turns = [0]
+
+    def pick():
+        turns[0] += 1
+        solid, lit, wide = banks[turns[0] % len(banks)]
+        return solid, wide * 1.7, 1.8, 1.0, lit
+    for a, b, sides in ((6, m[1] - 20, (1, -1)), (m[0] + 16, L - 4, (-1,)), (m[2] + 14, m[3] - 16, (1, -1)), (m[4] + 16, m[5] - 18, (1, -1)),
+                        (m[6] + 16, m[7] - 20, (1, -1)), (m[8] + 14, m[9] - 14, (1,)), (m[10] + 10, m[11] - 10, (-1,))):
+        for side in sides:
+            w.row(a, b, side, pick, 4.0, 2.6)
+    posts = [both(rubber_post, color) for color in NEON]
+    for k, s in enumerate(np.arange(3, L, 7.5)):
+        for side in (1, -1):
+            x, y, turn = w.beside(s, side, 1.7)
+            solid, lit = posts[(k // 2 + (side > 0) * 2) % 6]
+            w.put(solid, x, y, turn, (1.3, 1.3), margin=0.5, lit=lit)
+    # As lâmpadas do tampo.
+    for k in range(220):
+        x, y = w.rnd.uniform(-52, 242), w.rnd.uniform(-150, 165)
+        dome = Soup()
+        r = w.rnd.uniform(0.9, 1.7)
+        lathe(dome, [(r, -0.1), (0, 0.6)], NEON[k % 6], n=8)
+        if w.free(x, y, 0, 2 * r, 2 * r, 3.0):
+            w.boxes.append((x, y, 0, 2 * r, 2 * r))
+            w.glow.add(dome.shape(), (x, y, w.ground(x, y)))
+
+    # A caixa da mesa: as laterais de madeira, o avental das palhetas e o placar.
+    for x, s in ((-62, 1), (252, -1)):
+        box(w.scenery, (min(x, x - s * 8), -205, -12), (max(x, x - s * 8), 205, 15), "7a3b2e", "a65a3f")
+        w.glow.poly([(x + s * 0.2, -205, 10), (x + s * 0.2, 205, 10), (x + s * 0.2, 205, 11.4), (x + s * 0.2, -205, 11.4)], "ff5d8f")
+    box(w.scenery, (-62, -213, -12), (252, -192, 13), "3a2f7d", "4b3f96")
+    text(w.scenery, "CASCAPP", (95, -191.7, 4), (-1, 0, 0), up, 13, "ffd23f")
+    for x in (-10, 200):
+        w.scenery.poly([(x - 26, -191.7, -4), (x + 26, -191.7, -4), (x + 26, -191.7, 11), (x - 26, -191.7, 11)], "f7f3ea")
+        for z in (8, 5, 2, -1):
+            w.scenery.poly([(x - 21, -191.4, z - 0.5), (x + 21 - z, -191.4, z - 0.5), (x + 21 - z, -191.4, z + 0.5), (x - 21, -191.4, z + 0.5)], "8d89a6")
+    y, x0, x1, z0, z1 = 210, -62, 252, -12, 128
+    box(w.scenery, (x0 - 6, y + 0.5, z0), (x1 + 6, y + 14, z1 + 6), "23203f")
+    # Os raios do placar, que saem de trás do nome.
+    c = V((95, y, 78))
+    rim = [(x0 + (x1 - x0) * k / 12, z1) for k in range(12)] + [(x1, z1 - (z1 - 26) * k / 6) for k in range(6)]
+    rim += [(x1 - (x1 - x0) * k / 12, 26) for k in range(12)] + [(x0, 26 + (z1 - 26) * k / 6) for k in range(6)]
+    for k, (x, z) in enumerate(rim):
+        xn, zn = rim[(k + 1) % len(rim)]
+        w.glow.poly([c, (x, y, z), (xn, y, zn)], "6a2f8f" if k % 2 else "4a2a86")
+    for r, color in ((62, "c23a78"), (55, "3a2378")):
+        y -= 0.5
+        w.glow.poly([(95 + r * 2.0 * math.cos(math.tau * k / 28), y, 78 + r * 0.62 * math.sin(math.tau * k / 28)) for k in range(28)], color)
+    text(w.glow, "FLIPERAMA", (95 + 1.6, y - 0.5, 76.4), (1, 0, 0), up, 36, "ff4f7b")
+    text(w.glow, "FLIPERAMA", (95, y - 1.0, 78), (1, 0, 0), up, 36, "ffe066")
+    w.scenery.poly([(x0, 209, z0), (x1, 209, z0), (x1, 209, 26), (x0, 209, 26)], "1a1730")
+    text(w.glow, "JOGADOR 1", (0, 208.5, 14), (1, 0, 0), up, 13, "ff9f1c")
+    text(w.glow, "8.250.300", (100, 208.5, 14), (1, 0, 0), up, 19, "ff9f1c")
+    text(w.glow, "BOLA 3", (208, 208.5, 14), (1, 0, 0), up, 13, "ff9f1c")
+    for k in range(40):
+        for z in (27.5, z1 + 2):
+            bulb(w.glow, (x0 + (x1 - x0) * (k + 0.5) / 40, 207.5, z), 1.5, "fff1c2" if k % 2 else "ff9f1c")
+    # O salão de fliperamas em volta, só silhueta e tela acesa.
+    screens = ["3ddc97", "4cc9f0", "ff9f1c", "ff5d8f"]
+    for k in range(18):
+        a = math.tau * (k + 0.5) / 18
+        if abs(a - math.pi / 2) < 0.5:
+            continue
+        x, y = 95 + 390 * math.cos(a), 400 * math.sin(a)
+        solid, lit = both(cabinet, NEON[k % 6], screens[k % 4])
+        w.scenery.add(solid, (x, y, 0), a - math.pi / 2, 1.2)
+        w.glow.add(lit, (x, y, 0), a - math.pi / 2, 1.2)
+    w.chevrons("23203f", "ffd23f")
     w.start("8d89a6", "c77dff", "f7f3ea", "FLIPERAMA")
     return w
 

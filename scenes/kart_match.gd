@@ -1230,7 +1230,9 @@ func _build_balls() -> void:
 	mesh.radial_segments = 20
 	mesh.rings = 10
 	var steel := StandardMaterial3D.new()
-	steel.albedo_color = Color("c9ced8")
+	steel.albedo_color = Color("e6ebf5")
+	steel.emission_enabled = true
+	steel.emission = Color("4a4f63")
 	steel.metallic_specular = 0.9
 	steel.roughness = 0.25
 	mesh.material = steel

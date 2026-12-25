@@ -7,6 +7,15 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.12
+
+- Kart na pista nova, o Fliperama: uma mesa de pinball gigante, com rampas de salto, placas de turbo, bumpers que rebatem e bolas de aço cruzando o caminho. Entra também no campeonato.
+- Troque o visual sem sair da sala: o botão "Trocar visual" fica na sala de espera de todos os jogos online, e os outros veem na hora.
+- No fim da partida em rede de Xadrez, Damas, Batalha naval, Kart e Vôlei, dá para trocar o visual antes da próxima.
+- Itens do kart mais equilibrados: Peão, Bola 8 e Carta +4 mais fracos, e o Cafezinho sai mais para quem está atrás.
+- Na pista Salão, o asfalto não aparece mais cortado pelas casas do tabuleiro.
+- Para correr juntos, todos precisam desta versão.
+
 ## 1.99.11
 
 - Kart com itens: passe pelas caixas e use o que sair. São oito, tirados dos jogos do app: Cafezinho, Dominó, Bola de boliche, Torre, Carta +4, Bola 8, Dado e Peão.
