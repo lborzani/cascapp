@@ -29,16 +29,17 @@ const NAMES := ["coffee", "domino", "bowl", "rook", "card", "eight", "dice", "pa
 const LABELS := ["Cafezinho", "Dominó", "Bola de boliche", "Torre", "Carta +4", "Bola 8", "Dado", "Peão"]
 
 ## A chance de cada item (linha) por posição (coluna, do 1º ao 6º): o que atrapalha quem
-## vem atrás e o que protege saem na frente; o que derruba os da frente, atrás.
+## vem atrás e o que protege saem na frente; o que acelera e o que derruba os da
+## frente, atrás. Mudou um peso? Meça de novo com `kart_items_probe.gd -- rende` e `-- caos`.
 const WEIGHTS := [
-	[4, 4, 3, 3, 3, 3],
+	[1, 2, 3, 4, 5, 6],
 	[6, 4, 2, 1, 0, 0],
 	[1, 3, 4, 4, 2, 1],
 	[3, 3, 3, 2, 0, 0],
 	[0, 0, 1, 2, 3, 3],
-	[0, 1, 2, 4, 4, 4],
+	[0, 0, 1, 3, 3, 3],
 	[1, 3, 4, 4, 2, 1],
-	[0, 0, 0, 2, 5, 6],
+	[0, 0, 0, 2, 3, 4],
 ]
 
 ## As fileiras de caixas: de quanto em quanto (m), o lugar de cada caixa nela (o lado, em
@@ -54,8 +55,8 @@ const BOX_BACK := 3.0
 const GUARD := 2.0
 const SHIELD_TIME := 8.0
 const COFFEE_TIME := 1.6
-const CARD_TIME := 2.5
-const QUEEN_TIME := 6.0
+const CARD_TIME := 2.0
+const QUEEN_TIME := 3.0
 ## O alcance do que derruba encostando: ao longo da pista e de lado (m).
 const REACH := Vector2(1.5, 1.2)
 const QUEEN_REACH := Vector2(2.1, 1.5)

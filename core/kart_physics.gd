@@ -63,11 +63,12 @@ const BOOST_TIME := [0.0, 0.6, 1.1]
 const DRIFT_STALL := 4.0
 
 ## Os itens (`KartItems`): quem é derrubado roda sem comando por `SPIN_TIME` s, freando;
-## a Carta +4 e a rainha mudam a velocidade máxima. O golpe custa perto de 1 s.
+## a Carta +4 e a rainha mudam a velocidade máxima. Rodar custa perto de 1 s; a
+## carta, pouco mais de meio.
 const SPIN_TIME := 0.9
 const SPIN_BRAKE := 16.0
-const SLOW_SCALE := 0.6
-const QUEEN_SCALE := 1.4
+const SLOW_SCALE := 0.7
+const QUEEN_SCALE := 1.25
 
 ## O rumo do kart (rad), a velocidade ao longo dele (m/s; negativa é ré) e o
 ## quanto o movimento sai do rumo no drift (rad).

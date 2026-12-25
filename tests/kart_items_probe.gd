@@ -11,8 +11,17 @@ extends SceneTree
 ## A medida do caos não roda sozinha, porque leva minutos: `-- caos <pista> <semente>
 ## <corridas> [sem]` conta quantas vezes quem lidera na metade vence. Nas seis pistas, com
 ## 10 corridas em cada, a meta é de 25% a 50%.
+##
+## Nem a do balanço: `-- rende <pista> <semente> [item...]` dá um item só a um kart no meio de uma
+## corrida sem caixas, e compara com a mesma corrida sem ele. Uma linha por item e lugar:
+## quanto tempo quem o usou ganhou, quanto cada um dos outros perdeu e quantos lugares
+## rendeu. A Torre e o Dado ficam de fora: um só vale contra os outros, e o Dado é a média
+## deles.
 
 const RACE_LIMIT := 300.0
+## A medida do balanço: quando o item chega à mão e até quando se compara (s de prova).
+const GIVE_AT := 25.0
+const WORTH_UNTIL := 50.0
 const K := KartItems.Kind
 
 var _failures := 0
@@ -80,6 +89,8 @@ func _initialize() -> void:
 	var words := OS.get_cmdline_user_args()
 	if words.size() > 3 and words[0] == "caos":
 		await _chaos(words[1], int(words[2]), int(words[3]), not "sem" in words)
+	elif words.size() > 2 and words[0] == "rende":
+		await _worth(words[1], int(words[2]), words.slice(3))
 	elif words.is_empty():
 		_draws()
 		_boxes()
@@ -283,7 +294,8 @@ func _cost() -> void:
 			struck.step(0.0, true, false, false)
 			lost += (plain.speed - struck.speed) * KartPhysics.DT
 		var cost := lost / KartPhysics.MAX_SPEED
-		_check(cost > 0.8 and cost < 1.2, "%s custa %.2f s" % ["rodar" if kind == &"spin" else "a Carta +4", cost])
+		var fair := Vector2(0.8, 1.2) if kind == &"spin" else Vector2(0.4, 0.8)
+		_check(cost > fair.x and cost < fair.y, "%s custa %.2f s" % ["rodar" if kind == &"spin" else "a Carta +4", cost])
 
 
 ## Dois aparelhos com a mesma corrida: o primeiro calcula os karts 0 a 2, e o outro, o resto.
@@ -450,10 +462,46 @@ func _race(track: String) -> void:
 	await process_frame
 
 
+func _worth(track: String, race_seed: int, only: PackedStringArray) -> void:
+	var base := await _stretch(track, race_seed, KartItems.NONE, 1)
+	_check(await _stretch(track, race_seed, KartItems.NONE, 1) == base, "sem item, a mesma corrida duas vezes")
+	for kind: int in [K.COFFEE, K.DOMINO, K.BOWL, K.CARD, K.EIGHT, K.PAWN]:
+		for place in range(1, 7):
+			if KartItems.weight(kind, place, 6) == 0 or not (only.is_empty() or KartItems.NAMES[kind] in only):
+				continue
+			var with := await _stretch(track, race_seed, kind, place)
+			var user: int = with[0]
+			var gains := range(6).map(func(i: int) -> float: return (with[1][i] - base[1][i]) / KartPhysics.MAX_SPEED)
+			var others: float = (gains.reduce(func(a: float, b: float) -> float: return a + b) - gains[user]) / 5.0
+			print("RENDE %d %d %d %.3f %.3f %d" % [kind, place, KartItems.weight(kind, place, 6), gains[user], -others, base[2].find(user) - with[2].find(user)])
+
+
+## Corre até [constant WORTH_UNTIL] com `kind` na mão de quem está em `place` aos
+## [constant GIVE_AT], que o usa quando quiser. Devolve quem foi, a distância de cada um e
+## a ordem.
+func _stretch(track: String, race_seed: int, kind: int, place: int) -> Array:
+	var scene := _open(track, race_seed)
+	await process_frame
+	for box: KartItems.Box in scene.items.boxes:
+		box.wait = INF
+	var race: KartRace = scene.race
+	var user := -1
+	while race.time < WORTH_UNTIL:
+		await physics_frame
+		if user < 0 and race.time >= GIVE_AT:
+			user = race.order()[place - 1]
+			scene.items.held[user] = kind
+	var result := [user, race.racers.map(func(racer: KartRace.Racer) -> float: return racer.distance), race.order()]
+	scene.queue_free()
+	await process_frame
+	return result
+
+
 func _chaos(track: String, first: int, races: int, with_items: bool) -> void:
 	var won := 0
 	var used := {}
 	var hits := {}
+	var blocks := {}
 	for race_seed in range(first, first + races):
 		var scene := _open(track, race_seed, with_items)
 		await process_frame
@@ -468,12 +516,12 @@ func _chaos(track: String, first: int, races: int, with_items: bool) -> void:
 					leader = first_now
 		won += int(race.order()[0] == leader)
 		for event: Array in log.seen if log != null else []:
-			var count: Dictionary = {&"use": used, &"hit": hits}.get(event[0], {})
+			var count: Dictionary = {&"use": used, &"hit": hits, &"block": blocks}.get(event[0], {})
 			var label: String = "azar" if event[2] == KartItems.NONE else KartItems.LABELS[event[2]]
 			count[label] = count.get(label, 0) + 1
 		scene.queue_free()
 		await process_frame
-	print("CAOS %s: quem liderava na metade venceu %d de %d; usados %s; golpes %s" % [track, won, races, used, hits])
+	print("CAOS %s: quem liderava na metade venceu %d de %d; usados %s; golpes %s; a Torre segurou %s" % [track, won, races, used, hits, blocks])
 
 
 func _check(condition: bool, label: String) -> void:
