@@ -284,9 +284,30 @@ func _probe_return(url: String) -> void:
 	_check(not _games[0]._again_button.disabled, "e começa a próxima")
 	_check(_games[1]._again_button.disabled and _games[1]._again_button.text == "Esperando Ana", "os outros esperam por ele")
 	_check(Prefs.history().size() == 1, "uma linha no histórico (%d)" % Prefs.history().size())
+
+	# Trocado no resultado: a corrida que acabou não muda, a próxima abre com ele.
+	var shops: Array[Control] = []
+	for each in _games:
+		var dress: Button = each._result.find_child("Dress", true, false)
+		_check(dress != null and dress.is_visible_in_tree(), "o resultado oferece trocar o visual")
+		dress.pressed.emit()
+		shops.append(get_tree().get_nodes_in_group(&"back_layer").back())
+	_links[0].wear({"kart": "kart_formula", "kart_parts": "001"})
+	_links[2].wear({"kart": "kart_tubarao", "kart_parts": "100"})
+	await _until(func() -> bool: return _links.all(func(l: Node) -> bool: return l.look_of(0).get("kart") == "kart_formula" and l.look_of(2).get("kart") == "kart_tubarao"))
+	await get_tree().process_frame
+	_check_parts()
 	var first := Game.match_started_at
 	_games[0]._again()
 	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._number == 2))
+	await _wait(0.2)
+	_check(shops.all(func(shop: Variant) -> bool: return not is_instance_valid(shop)), "a loja aberta fecha quando a próxima começa")
+	_check(range(SEATS).all(func(d: int) -> bool: return _tune(d, 0) == _tune_of("001") and _tune(d, 1) == _tune_of("") and _tune(d, 2) == _tune_of("100")), "com as peças novas em todas as telas")
+	_check(_same(func(r: Node3D) -> Variant: return r._dressed) and _games[1]._dressed[0]["kart"] == "kart_formula", "e os karts novos")
+	# A troca que ainda subia para a conta quando a corrida foi chamada.
+	_links[1].wear({"kart_parts": "222"})
+	await _wait(0.4)
+	_check(_games[1]._count > 0.0 and range(SEATS).all(func(d: int) -> bool: return _tune(d, 1) == _tune_of("222")), "na contagem a troca ainda vale, para todos")
 	var starts := _games.map(func(r: Node3D) -> int: return r._start_at)
 	_check(starts.max() - starts.min() < 150, "todos largam juntos (%d ms)" % (starts.max() - starts.min()))
 	_check(_same(func(r: Node3D) -> Variant: return [r.race_seed, r._grid_order(), r._result.visible]), "na mesma grade, com o resultado fora da tela")

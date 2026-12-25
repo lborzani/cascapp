@@ -715,12 +715,18 @@ func _test_rematch() -> void:
 
 	var button: Button = _node(scene, "%RematchButton")
 	var decline: Button = _node(scene, "%RematchDeclineButton")
+	var dress: Button = scene.get_node("%ResultLayer").find_child("Dress", true, false)
 	scene._on_opponent_left()
 	_equals(button.visible, false, "sem revanche contra quem saiu")
+	_equals(dress.visible, false, "nem visual para trocar")
 
 	# Nós pedimos: o botão vira espera, e a partida não recomeça sozinha.
 	scene._new_game()
 	scene._show_overlay("Fim", "", true)
+	_equals(dress.is_visible_in_tree(), true, "com revanche, dá para trocar o visual")
+	dress.pressed.emit()
+	var shop: Node = get_tree().get_first_node_in_group(&"back_layer")
+	_check(shop is ShopPanel and shop.over_game == Game.CHESS, "que abre a loja do xadrez")
 	scene._request_rematch()
 	_equals(scene._rematch, scene.Rematch.ASKED, "o pedido fica pendente")
 	_check(button.disabled, "o botão espera a resposta")
@@ -732,6 +738,7 @@ func _test_rematch() -> void:
 	_equals(scene._rematch, scene.Rematch.IDLE, "o convite se resolve")
 	_equals(Game.local_side, Board.Side.BLACK, "quem era brancas joga de pretas")
 	_equals(scene._board.flipped, true, "e o tabuleiro vira junto")
+	_check(shop.is_queued_for_deletion(), "a loja aberta fecha com a partida nova")
 
 	# Na revanche quem abriu (assento 0) joga de pretas, e o primeiro lance de
 	# brancas vem do assento 1. Com a conta fixa "assento 0 é brancas" ele era
@@ -3614,6 +3621,7 @@ func _test_battleship() -> void:
 	# convites seguidos derrubavam o jogo, e depois de uma revanche aceita o botão
 	# ficava preso no tratador de "aceitar".
 	var button: Button = _bs_node(scene, "%RematchButton")
+	_check((_bs_node(scene, "%OverlayLayer").find_child("Dress", true, false) as Button).is_visible_in_tree(), "o resultado oferece trocar o visual")
 	scene._on_rematch_requested()
 	_equals(button.text, "Aceitar revanche", "o convite recebido muda o botão")
 	scene._on_rematch_requested()

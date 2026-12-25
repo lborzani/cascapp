@@ -16,6 +16,7 @@ const WING := 2
 
 var _picks: Array[int] = []
 var _stage: AvatarStage = null
+var _scroll: ScrollContainer = null
 ## Por encaixe, `{atributo: [barra, rótulo do número]}`.
 var _bars: Array[Dictionary] = []
 var _turning: Tween = null
@@ -57,19 +58,35 @@ func _init() -> void:
 	_stage.look = Account.look
 	body.add_child(_stage)
 
-	var scroll := ScrollContainer.new()
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	body.add_child(scroll)
+	_scroll = ScrollContainer.new()
+	_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	body.add_child(_scroll)
 	var column := VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", AppTheme.SPACE_M)
-	scroll.add_child(column)
+	_scroll.add_child(column)
 	for slot in KartTune.SLOTS.size():
 		column.add_child(_slot(slot))
 	var hint := _label("Peças grátis: cada uma dá de um lado e tira do outro.", &"Hint")
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(hint)
+
+
+## Deitada, por cima da corrida que acabou, o kart fica ao lado das peças.
+func _ready() -> void:
+	var screen := get_viewport_rect().size
+	if screen.x > screen.y:
+		max_width = 860.0
+		var halves := HBoxContainer.new()
+		halves.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		halves.add_theme_constant_override("separation", AppTheme.SPACE_L)
+		body.add_child(halves)
+		for half: Control in [_stage, _scroll]:
+			half.reparent(halves, false)
+			half.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	super()
 
 
 ## Um encaixe: o nome, as peças e uma barra por atributo que elas mexem.

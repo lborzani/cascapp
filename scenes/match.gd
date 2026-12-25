@@ -203,6 +203,8 @@ func _ready() -> void:
 	%Bar.leave_confirmed.connect(_exit)
 	%Bar.leave.extras = _end_options
 	%RematchButton.pressed.connect(_request_rematch)
+	if Game.mode == Game.Mode.ONLINE:
+		%RematchDeclineButton.add_sibling(ShopPanel.offer(%RematchButton, self))
 	Account.games_changed.connect(_refresh_rematch)
 	Account.games_changed.connect(_refresh_next_up)
 	%RematchDeclineButton.pressed.connect(_decline_rematch)

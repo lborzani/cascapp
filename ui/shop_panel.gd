@@ -96,6 +96,25 @@ static func open_over(host: Node, game: StringName) -> ShopPanel:
 	return shop
 
 
+## O "Trocar visual" do fim de uma partida em rede, para quem monta o cartão pôr nele.
+## Segue `again`, o botão da próxima partida na sala: some com ele. A loja aberta por
+## cima de `host` fecha junto, porque a próxima começou ou não vem mais.
+static func offer(again: Button, host: Node) -> Button:
+	var dress := Button.new()
+	dress.name = "Dress"
+	dress.text = "Trocar visual"
+	dress.theme_type_variation = &"GhostButton"
+	dress.custom_minimum_size.y = 48
+	dress.visible = again.visible
+	var opened: Array = [null]
+	dress.pressed.connect(func() -> void: opened[0] = open_over(host, Game.game_id))
+	again.visibility_changed.connect(func() -> void:
+		dress.visible = again.visible
+		if not again.is_visible_in_tree() and is_instance_valid(opened[0]):
+			opened[0].queue_free())
+	return dress
+
+
 ## As abas do que aparece em `game`, as do próprio jogo na frente.
 static func tabs_for(game: StringName) -> Array:
 	var own := []
@@ -246,19 +265,34 @@ func _open_item(slot: String, id: String) -> void:
 	elif slot == Cosmetics.KART:
 		preview = _kart_stage(Account.look.merged({slot: id}, true))
 	preview.size_flags_horizontal = SIZE_SHRINK_CENTER
-	sheet.body.add_child(preview)
+	var words := sheet.body
+	if _wide():
+		# Deitada, a tela não tem altura para a amostra em cima do texto e dos botões.
+		var line := HBoxContainer.new()
+		line.add_theme_constant_override("separation", AppTheme.SPACE_L)
+		sheet.body.add_child(line)
+		sheet.max_width = 640.0
+		preview.size_flags_vertical = SIZE_SHRINK_CENTER
+		line.add_child(preview)
+		words = VBoxContainer.new()
+		words.alignment = BoxContainer.ALIGNMENT_CENTER
+		words.size_flags_horizontal = SIZE_EXPAND_FILL
+		words.add_theme_constant_override("separation", AppTheme.SPACE_M)
+		line.add_child(words)
+	else:
+		words.add_child(preview)
 	var name := Label.new()
 	name.text = _item_name(slot, id)
 	name.theme_type_variation = &"Title"
 	name.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sheet.body.add_child(name)
+	words.add_child(name)
 	var kind := Label.new()
 	for tab: Array in TABS:
 		if slot in tab[0]:
 			kind.text = SECTIONS[slot][0] if SECTIONS.has(slot) else tab[1]
 	kind.theme_type_variation = &"Hint"
 	kind.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	sheet.body.add_child(kind)
+	words.add_child(kind)
 
 	var using := str(Account.look.get(slot, "")) == id
 	var owned := id.is_empty() or Account.owns(id)
@@ -291,7 +325,7 @@ func _open_item(slot: String, id: String) -> void:
 			_buy(slot, id)
 		)
 	main.disabled = main.disabled or _busy or not Account.signed_in()
-	sheet.body.add_child(main)
+	words.add_child(main)
 	# Presentear só o que está à venda, e só quem tem amigo.
 	if Account.prices.has(id) and not Friends.list.is_empty():
 		var gift := Button.new()
@@ -304,8 +338,14 @@ func _open_item(slot: String, id: String) -> void:
 			sheet.close()
 			_pick_friend(id)
 		)
-		sheet.body.add_child(gift)
+		words.add_child(gift)
 	add_child(sheet)
+
+
+## Tela deitada: a loja aberta por cima de uma partida de kart ou de vôlei.
+func _wide() -> bool:
+	var screen := get_viewport_rect().size
+	return screen.x > screen.y
 
 
 ## Abre a aba `index` na primeira categoria dela.
@@ -363,12 +403,23 @@ func _fill() -> void:
 	for child in _rows.get_children():
 		_rows.remove_child(child)
 		child.queue_free()
+	# O que mostra o visual de agora: em cima dos itens ou, deitada, ao lado deles.
+	var lead: BoxContainer = _rows
+	var list: BoxContainer = _rows
+	if _wide():
+		list = HBoxContainer.new()
+		list.add_theme_constant_override("separation", AppTheme.SPACE_L)
+		_rows.add_child(list)
+		lead = VBoxContainer.new()
+		lead.custom_minimum_size.x = 300
+		lead.add_theme_constant_override("separation", 10)
+		list.add_child(lead)
 	if _slot in PROFILE_SLOTS:
-		_rows.add_child(_profile_card(Account.look))
+		lead.add_child(_profile_card(Account.look))
 	if _slot in Cosmetics.AVATAR_SLOTS:
-		_rows.add_child(_avatar_header())
+		lead.add_child(_avatar_header())
 	if _slot == Cosmetics.KART:
-		_rows.add_child(_kart_stage(Account.look))
+		lead.add_child(_kart_stage(Account.look))
 		if not over_game.is_empty():
 			var garage := Button.new()
 			garage.name = "Garage"
@@ -377,13 +428,14 @@ func _fill() -> void:
 			garage.custom_minimum_size.y = 48
 			garage.focus_mode = FOCUS_NONE
 			garage.pressed.connect(func() -> void: KartGarage.open(self).closed.connect(_fill))
-			_rows.add_child(garage)
+			lead.add_child(garage)
 	# Três por linha: com o estado num selo, o card não precisa mais de botão.
 	var grid := GridContainer.new()
 	grid.columns = 3
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
-	_rows.add_child(grid)
+	grid.size_flags_horizontal = SIZE_EXPAND_FILL
+	list.add_child(grid)
 	grid.add_child(_card(_slot, ""))
 	# Os exclusivos aparecem trancados: a vitrine do que as missões dão. Os de
 	# testador (`testers`) não: só quem ganhou vê.

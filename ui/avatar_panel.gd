@@ -70,12 +70,22 @@ func _ready() -> void:
 	_preview.size_flags_horizontal = SIZE_SHRINK_CENTER
 	_preview.fill = AppTheme.SURFACE_HIGH
 	_preview.player_name = Prefs.player_name()
-	column.add_child(_preview)
+	var screen := get_viewport_rect().size
+	var halves: BoxContainer = column
+	if screen.x > screen.y:
+		# Deitada, por cima de uma partida: o busto ao lado das cores.
+		halves = HBoxContainer.new()
+		halves.size_flags_vertical = SIZE_EXPAND_FILL
+		halves.add_theme_constant_override("separation", AppTheme.SPACE_L)
+		_preview.size_flags_vertical = SIZE_SHRINK_CENTER
+		column.add_child(halves)
+	halves.add_child(_preview)
 
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = SIZE_EXPAND_FILL
+	scroll.size_flags_horizontal = SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	column.add_child(scroll)
+	halves.add_child(scroll)
 	var rows := VBoxContainer.new()
 	rows.size_flags_horizontal = SIZE_EXPAND_FILL
 	rows.add_theme_constant_override("separation", 16)

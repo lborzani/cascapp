@@ -845,6 +845,8 @@ func _build_result(root: Control) -> void:
 	_again_button.pressed.connect(_again)
 	GameLock.guard(_again_button, Game.VOLLEY)
 	buttons.add_child(_again_button)
+	if link != null:
+		column.add_child(ShopPanel.offer(_again_button, root))
 
 
 func _show_result(winner: int) -> void:

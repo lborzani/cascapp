@@ -561,10 +561,13 @@ func _on_link_over() -> void:
 	_banner.show_message("A conexão não voltou. Os bots terminam a corrida com você.", Banner.Kind.DANGER)
 
 
-## Veste quem sentou depois da largada. Quem caiu continua com o visual dele.
+## Veste quem sentou depois da largada, e quem trocou o visual em cima dela. Quem caiu
+## continua com o visual dele, e o que se troca depois da chegada vale na próxima corrida.
 func _dress_people() -> void:
 	for i in racers:
-		if i == player or link.bot_seats.has(i) or _dressed.get(i) == link.look_of(i):
+		if link.bot_seats.has(i) or race.finished(i) or _dressed.get(i) == link.look_of(i):
+			continue
+		if i == player and _count <= 0.0:
 			continue
 		_dressed[i] = link.look_of(i)
 		karts[i].dress(_dressed[i], COLORS[i])
@@ -1310,8 +1313,11 @@ func _build_result(root: Control) -> void:
 	_result_rows = GridContainer.new()
 	_result_rows.add_theme_constant_override("h_separation", AppTheme.SPACE_M)
 	_result_rows.add_theme_constant_override("v_separation", 0)
-	_result_rows.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	halves.add_child(_result_rows)
+	var right := VBoxContainer.new()
+	right.alignment = BoxContainer.ALIGNMENT_CENTER
+	right.add_theme_constant_override("separation", AppTheme.SPACE_M)
+	right.add_child(_result_rows)
+	halves.add_child(right)
 	_result_header = ResultHeader.attach(_result_title, _result_title, _result)
 	var buttons := HBoxContainer.new()
 	buttons.add_theme_constant_override("separation", AppTheme.SPACE_S)
@@ -1329,3 +1335,6 @@ func _build_result(root: Control) -> void:
 	GameLock.guard(again, Game.KART)
 	_again_button = again
 	buttons.add_child(again)
+	if link != null:
+		# Embaixo da tabela: do outro lado o pódio já ocupa a altura toda.
+		right.add_child(ShopPanel.offer(again, root))

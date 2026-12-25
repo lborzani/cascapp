@@ -76,6 +76,7 @@ func _ready() -> void:
 	%Bar.leave_confirmed.connect(_exit)
 	%LeaveButton.pressed.connect(_exit)
 	%RematchButton.pressed.connect(_on_rematch_button)
+	%RematchDeclineButton.add_sibling(ShopPanel.offer(%RematchButton, self))
 	%RematchDeclineButton.pressed.connect(_decline_rematch)
 
 	Net.move_received.connect(_on_remote_move)

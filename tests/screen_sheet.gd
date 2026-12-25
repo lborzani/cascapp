@@ -108,6 +108,17 @@ const SHOTS := [
 	["res://scenes/kart_match.tscn", "36c_kart_corrida"],
 	["res://scenes/kart_match.tscn", "36d_kart_resultado"],
 	["res://scenes/kart_match.tscn", "36e_kart_podio"],
+	["res://scenes/kart_match.tscn", "38_fim_kart"],
+	["res://scenes/kart_match.tscn", "38b_fim_loja"],
+	["res://scenes/kart_match.tscn", "38c_fim_loja_item"],
+	["res://scenes/kart_match.tscn", "38d_fim_garagem"],
+	["res://scenes/kart_match.tscn", "38e_fim_loja_avatar"],
+	["res://scenes/kart_match.tscn", "38f_fim_cores"],
+	["res://scenes/kart_match.tscn", "38g_fim_loja_perfil"],
+	["res://scenes/kart_match.tscn", "38h_fim_avatar_item"],
+	["res://scenes/volley_match.tscn", "38i_fim_volei"],
+	["res://scenes/battleship_match.tscn", "38j_fim_naval"],
+	["res://scenes/kart_match.tscn", "38k_fim_podio"],
 	["res://scenes/shop.tscn", "36f_loja_kart"],
 	["res://scenes/shop.tscn", "36g_loja_kart_item"],
 	["res://scenes/kart_match.tscn", "36h_kart_da_loja"],
@@ -180,6 +191,7 @@ const LANDSCAPE_SHOTS := [
 	"26c_conversa_aviso", "26d_conversa_deitada", "26f_reacao_ludo",
 	"36b_kart_largada", "36c_kart_corrida", "36d_kart_resultado", "36e_kart_podio", "36h_kart_da_loja", "36k_campeonato_tabela", "36l_campeonato_podio", "36p_kart_com_pecas", "36q_entre_corridas", "36r_kart_itens",
 	"36t_kart_bola_8",
+	"38_fim_kart", "38b_fim_loja", "38c_fim_loja_item", "38d_fim_garagem", "38e_fim_loja_avatar", "38f_fim_cores", "38g_fim_loja_perfil", "38h_fim_avatar_item", "38i_fim_volei", "38k_fim_podio",
 ]
 const PORTRAIT_WINDOW := Vector2i(432, 768)
 ## Deitado num formato de celular de verdade, e **não** em 16:9.
@@ -596,7 +608,19 @@ func _next() -> void:
 			Game.bot_level = 1
 			Game.bot_side = Board.Side.BLACK
 			Game.start_solo(Game.CHESS)
-		"15_frota", "16_naval":
+		"38_fim_kart", "38b_fim_loja", "38c_fim_loja_item", "38d_fim_garagem", "38e_fim_loja_avatar", "38f_fim_cores", "38g_fim_loja_perfil", "38h_fim_avatar_item", "38i_fim_volei", "38k_fim_podio":
+			Game.start_solo(Game.VOLLEY if shot == "38i_fim_volei" else Game.KART)
+			Game.mode = Game.Mode.ONLINE
+			Net.connected = true
+			Net.local_seat = 0
+			Net.option = Game.kart_option(Game.KART_CUP if shot == "38k_fim_podio" else 1, 1, 7, false)
+			Net.player_names = {0: "Você", 1: "Bia"}
+			Account.look = {"kart": "kart_tubarao", "kart_parts": "120", "frame": "frame_gold", "name_color": "name_gold", "banner": "banner_sunset"}
+			Net.looks = {0: Account.look}
+			Account.owned = ["kart_tubarao"]
+			Account.prices = {"kart_tubarao": 900, "kart_formula": 900, "kart_calhambeque": 900, "hat_crown": 800, "frame_neon": 300}
+			Account.coins = 420
+		"15_frota", "16_naval", "38j_fim_naval":
 			# Batalha naval só existe em rede, então o print precisa do modo e do
 			# lado que o aperto de mão daria.
 			Game.mode = Game.Mode.ONLINE
@@ -882,6 +906,8 @@ func _next() -> void:
 		_scene.autopilot = true
 	elif shot in ["36r_kart_itens", "36t_kart_bola_8"]:
 		_stage_kart_items(_scene, shot)
+	elif shot.begins_with("38"):
+		_stage_dress(_scene, shot)
 	elif shot in ["36d_kart_resultado", "36e_kart_podio"]:
 		_stage_kart_finish(_scene, 0 if shot == "36d_kart_resultado" else 2)
 	elif shot in ["36k_campeonato_tabela", "36l_campeonato_podio"]:
@@ -1098,6 +1124,44 @@ func _setup_check(scene: Node) -> void:
 	scene._board.last_move = PackedInt32Array([5, 33])
 	scene._recompute()
 	scene._on_square_tapped(Board.square(2, 7))
+
+## O fim de uma partida em rede e, por cima dele, a loja deitada.
+func _stage_dress(scene: Node, shot: String) -> void:
+	if shot == "38j_fim_naval":
+		scene._show_result("Você venceu", "A frota inimiga foi a pique.", true, ResultHeader.Mood.WIN)
+		return
+	if shot == "38i_fim_volei":
+		scene._show_result(scene.me.team)
+		return
+	if shot == "38k_fim_podio":
+		scene.cup.rounds.assign([[2, 5, 0, 1, 3, 4], [5, 0, 2, 4, 1, 3], [0, 5, 2, 1, 4, 3]])
+	_stage_kart_finish(scene, 0)
+	if shot == "38_fim_kart":
+		return
+	if shot == "38k_fim_podio":
+		scene.cup.finish(scene._finish_order())
+		scene._close()
+		scene._bonus.text = "+50 moedas de bônus"
+		scene._again()
+		return
+	(scene._result.find_child("Dress", true, false) as Button).pressed.emit()
+	var shop: ShopPanel = get_tree().get_first_node_in_group(&"back_layer")
+	match shot:
+		"38c_fim_loja_item":
+			shop._open_item(Cosmetics.KART, "kart_formula")
+		"38d_fim_garagem":
+			KartGarage.open(shop)
+		"38e_fim_loja_avatar", "38h_fim_avatar_item":
+			shop._tabs.selected.emit(2)
+			shop._tabs.set_current(2)
+			if shot == "38h_fim_avatar_item":
+				shop._open_item(Cosmetics.HAT, "hat_crown")
+		"38f_fim_cores":
+			shop.add_child(AvatarPanel.new())
+		"38g_fim_loja_perfil":
+			shop._tabs.selected.emit(1)
+			shop._tabs.set_current(1)
+
 
 ## Sala de boliche com mais duas contas, como o relay as confirmaria. Tarde, e
 ## não no `_next`: abrir a sala limpa os nomes e visuais da mesa anterior.

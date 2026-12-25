@@ -184,9 +184,15 @@ func _probe_return(url: String) -> void:
 	_check(Prefs.history().size() == 1, "uma linha no histórico (%d)" % Prefs.history().size())
 	var first := Game.match_started_at
 	var place: String = _games[0]._place.scene_file_path
+	(_games[1]._result.find_child("Dress", true, false) as Button).pressed.emit()
+	var shop: Node = get_tree().get_first_node_in_group(&"back_layer")
+	_check(shop is ShopPanel, "o resultado abre a loja")
+	_links[1].wear({"top": "top_hoodie"})
 	_games[0]._again()
 	await _until(func() -> bool: return _games.all(func(m: Node3D) -> bool: return m._number == 2 and (m._judging() or m._net.confirmed >= 0)))
 	await get_tree().process_frame
+	_check(not is_instance_valid(shop), "que fecha quando a próxima começa")
+	_check(_games.all(func(m: Node3D) -> bool: return m._dressed[m.places.find(1)] == {"top": "top_hoodie"}), "com o visual novo em todas as telas")
 	_check(_judges() == [0, 0, 0], "e é o juiz dela")
 	_check(_same(func(m: Node3D) -> Variant: return [m.match_seed, m.places, m._result.visible, m._scores[0].text, m._scores[1].text]) and _shown(1) == 0 and not _games[1]._result.visible, "do zero a zero, sem o resultado na tela")
 	_check(_same(func(m: Node3D) -> Variant: return m._place.scene_file_path) and _games[0]._place.scene_file_path != place, "em outro cenário, o mesmo em todas")
