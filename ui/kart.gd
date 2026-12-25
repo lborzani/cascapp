@@ -36,6 +36,11 @@ var drift := false
 
 ## Quem calcula este kart é outro aparelho: ele só vai para onde [method follow] manda.
 var remote := false
+## A pista tem rampas de salto. Nas outras o kart não sabe voar: a lombada que o tira do chão
+## por um tick não muda a conta.
+var leaps := false
+## O quanto a rampa embaixo dele sobe por metro (`KartHazards.slope`), a cada tick.
+var slope := 0.0
 
 var physics := KartPhysics.new()
 var pilot: AvatarModel = null
@@ -64,6 +69,8 @@ var _hop := 0.0
 var _grown := 1.0
 var _was_drifting := false
 var _against_wall := false
+## A velocidade para cima com que ele deixaria a rampa agora.
+var _rise := 0.0
 ## A normal do chão de um kart remoto, que não encosta em nada.
 var _remote_up := Vector3.UP
 ## O corpo nos dois últimos ticks de física, para [method smooth].
@@ -212,6 +219,7 @@ func pilot_shadow(on: bool) -> void:
 func place(at: Vector3, facing: Vector3) -> void:
 	physics = KartPhysics.new(physics.tune)
 	physics.yaw = atan2(-facing.x, -facing.z)
+	_rise = 0.0
 	global_position = at
 	rotation = Vector3(0.0, physics.yaw, 0.0)
 	velocity = Vector3.ZERO
@@ -255,11 +263,22 @@ func smooth() -> Transform3D:
 func _physics_process(delta: float) -> void:
 	if remote:
 		return
+	var grounded := is_on_floor()
+	if leaps:
+		if grounded and slope > 0.0:
+			_rise = KartPhysics.leap(slope, physics.speed)
+		elif _rise > 0.0:
+			# O meio do kart passou do fim da rampa: ele sai voando, mesmo com a traseira ainda nela.
+			grounded = false
+			velocity.y = _rise
+			_rise = 0.0
+		physics.airborne = not grounded
 	physics.step(steer, gas, brake, drift)
 	rotation.y = physics.yaw
-	var fall: float = velocity.y - ProjectSettings.get_setting("physics/3d/default_gravity", 9.8) * delta
+	var gravity: float = KartPhysics.FALL if leaps else ProjectSettings.get_setting("physics/3d/default_gravity", 9.8)
+	var fall: float = velocity.y - gravity * delta
 	velocity = physics.velocity()
-	velocity.y = 0.0 if is_on_floor() else fall
+	velocity.y = 0.0 if grounded else fall
 	move_and_slide()
 	# A mureta: a batida mais de frente do tick volta para a conta.
 	var worst: KinematicCollision3D = null
@@ -300,6 +319,9 @@ func _process(delta: float) -> void:
 	# O kart inclina com o chão e escorrega de lado no drift (o corpo aponta
 	# para dentro da curva; a conta já anda com o rumo menos o escorregão).
 	var up := _remote_up if remote else (get_floor_normal() if is_on_floor() else Vector3.UP)
+	if physics.airborne:
+		# No ar o nariz acompanha o arco.
+		up = (Vector3.UP - physics.forward() * clampf(velocity.y / maxf(physics.speed, 4.0), -0.4, 0.4)).normalized()
 	# Subindo em outro kart, o motor diz "no chão" e devolve uma normal zerada.
 	if up.is_zero_approx():
 		up = Vector3.UP

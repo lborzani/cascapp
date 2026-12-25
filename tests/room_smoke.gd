@@ -45,7 +45,7 @@ func _run(url: String) -> void:
 	await get_tree().process_frame
 	# Uma sala por jeito de rodar: eles usam o mesmo relay ao mesmo tempo. Código não tem O.
 	var words := OS.get_cmdline_user_args()
-	_code = String(game).to_upper().replace("O", "X").substr(0, 4) + ("VT" if "volta" in words else ("CP" if "campeonato" in words else ("IT" if "itens" in words else "NT")))
+	_code = String(game).to_upper().replace("O", "X").substr(0, 4) + ("VT" if "volta" in words else ("CP" if "campeonato" in words else ("IT" if "itens" in words else ("SL" if "saltos" in words else "NT"))))
 	Game.mode = Game.Mode.ONLINE
 	Game.game_id = game
 	var ready := {}

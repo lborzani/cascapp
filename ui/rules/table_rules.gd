@@ -44,6 +44,7 @@ static func for_game(id: StringName, options: Dictionary) -> Array[Dictionary]:
 			return [
 				_row("Voltas", "3, ou 2 nas pistas grandes"),
 				_row("Na pista", "6 karts, com bots nas vagas"),
+				_row("No Fliperama", "rampas, turbo e obstáculos"),
 				_row("Quem está atrás", "corre até %d%% mais" % roundi(KartRace.ASSIST_MAX * 100.0)),
 				_row("Moedas", "mais para o 1º, depois 2º e 3º"),
 			]

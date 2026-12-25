@@ -35,9 +35,9 @@ const UDP_SECRET = 'segredo-de-teste-sem-valor-nenhum-fora-daqui';
 const TELAS = [
   { name: 'kart_tune_probe', fps: true },
   { name: 'kart_cup_probe', fps: true },
-  ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao'].map((track) => (
+  ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao', 'fliperama'].map((track) => (
     { name: 'kart_race_probe', as: `kart_race_${track}`, fps: true, args: ['--', track] })),
-  ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao'].map((track) => (
+  ...['serra', 'parque', 'vila', 'metropole', 'orla', 'salao', 'fliperama'].map((track) => (
     { name: 'kart_items_probe', as: `kart_itens_${track}`, fps: true, args: ['--', track] })),
   { name: 'scene_probe', tscn: true },
   { name: 'resync_probe', tscn: true },
@@ -60,6 +60,7 @@ const TELAS = [
   { name: 'bowling_physics_probe', fps: true },
   { name: 'bowling_scene_probe', fps: true, tscn: true },
   { name: 'kart_physics_probe', fps: true },
+  { name: 'kart_hazards_probe', fps: true },
   { name: 'kart_items_probe', fps: true },
   { name: 'kart_scene_probe', fps: true },
   { name: 'kart_net_probe', fps: true },
@@ -95,6 +96,8 @@ const REDE = [
   { name: 'kart_net_smoke', as: 'kart_net_volta_udp', tscn: true, needs: 'udp', args: ['--', 'volta'] },
   { name: 'kart_net_smoke', as: 'kart_net_campeonato', tscn: true, args: ['--', 'campeonato'] },
   { name: 'kart_net_smoke', as: 'kart_net_campeonato_udp', tscn: true, needs: 'udp', args: ['--', 'campeonato'] },
+  { name: 'kart_net_smoke', as: 'kart_net_saltos', tscn: true, args: ['--', 'saltos'] },
+  { name: 'kart_net_smoke', as: 'kart_net_saltos_udp', tscn: true, needs: 'udp', args: ['--', 'saltos'] },
   { name: 'kart_net_smoke', as: 'kart_net_itens', tscn: true, args: ['--', 'itens'] },
   { name: 'kart_net_smoke', as: 'kart_net_itens_udp', tscn: true, needs: 'udp', args: ['--', 'itens'] },
   { name: 'volley_net_smoke', tscn: true },

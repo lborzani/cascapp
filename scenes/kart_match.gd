@@ -109,6 +109,9 @@ var camera: Camera3D = null
 ## O que muda com a pista: o céu, o sol, o modelo e a colisão.
 var _stage: Node3D = null
 var _items_view: KartItemView = null
+## As rampas e os obstáculos da pista, ou nulo nas que não têm.
+var hazards: KartHazards = null
+var _balls: Array[MeshInstance3D] = []
 ## O tick da última notícia dos itens que saiu daqui.
 var _news_at := 0
 ## A tinta das pistas e a das luzes acesas. São da cena, e não da pista: soltas na troca,
@@ -255,6 +258,11 @@ func _open_track() -> void:
 	curve = Curve3D.new()
 	_build_world(data)
 	_build_track(data)
+	hazards = null
+	_balls.clear()
+	if data.has("pieces"):
+		hazards = KartHazards.new(data, curve, racers)
+		_build_balls()
 
 
 ## Põe todos na grade e começa a contagem. Cada corrida sorteia outras faixas para os
@@ -281,6 +289,8 @@ func start_race() -> void:
 		karts[i].place(spot[0], spot[1])
 		# Já na contagem o placar mostra o lugar na grade.
 		race.update(i, curve.get_closest_offset(spot[0]))
+		karts[i].leaps = hazards != null
+		karts[i].slope = 0.0
 		_drive(karts[i], 0.0, false, false, false)
 		_dressed[i] = _look_of(i, seed_value if cup == null else cup.seed_value * 31 + i)
 		karts[i].dress(_dressed[i], COLORS[i + RACERS - racers])
@@ -311,8 +321,8 @@ func _open_items() -> void:
 	pad.item = KartPad.NO_ITEMS
 	if not with_items:
 		return
-	items = KartItems.new(race, curve, road_width * 0.5, race_seed)
-	_items_view = KartItemView.new(items, curve, karts, _paint)
+	items = KartItems.new(race, curve, road_width * 0.5, race_seed, hazards)
+	_items_view = KartItemView.new(items, curve, karts, _paint, hazards)
 	add_child(_items_view)
 	pad.item = KartItems.NONE
 
@@ -624,9 +634,17 @@ func _follow(i: int) -> void:
 	var aside := (at - (frame[0] as Vector3)).dot(side)
 	var limit := road_width * 0.5 - 0.5
 	at += side * (clampf(aside, -limit, limit) - aside)
-	at.y += (frame[0] as Vector3).y - (_frame(offset - pose["ahead"])[0] as Vector3).y
+	var up := side.cross(frame[2]).normalized()
+	var was: float = (_frame(offset - pose["ahead"])[0] as Vector3).y
+	if hazards == null:
+		at.y += (frame[0] as Vector3).y - was
+	else:
+		at.y = (frame[0] as Vector3).y + hazards.fly(offset - pose["ahead"], at.y - was, pose["ahead"], pose["speed"])
+		# O nariz segue a rampa e o arco: o quanto ele subiu desde o tick anterior.
+		var run := maxf(absf(pose["speed"]) * KartPhysics.DT, 0.05)
+		up = (Vector3.UP - (frame[2] as Vector3) * clampf((at.y - karts[i].global_position.y) / run, -0.4, 0.4)).normalized()
 	pose["at"] = at
-	karts[i].follow(pose, side.cross(frame[2]).normalized())
+	karts[i].follow(pose, up)
 
 
 ## As poses dos karts daqui. A da chegada vai pelo relay, que não perde.
@@ -706,9 +724,12 @@ func _physics_process(_delta: float) -> void:
 	if link != null and not _resync and (arrived or _tick % KartNet.EVERY == 0):
 		_send_poses(arrived)
 	var traps: Array[Vector3] = []
+	if hazards != null:
+		_step_hazards(offsets, spots)
+		traps = hazards.posts(race.time)
 	if items != null:
 		_step_items(offsets, spots)
-		traps = items.traps()
+		traps.append_array(items.traps())
 	for i in racers:
 		var each := karts[i]
 		if each.remote:
@@ -753,6 +774,8 @@ func _physics_process(_delta: float) -> void:
 
 func _process(delta: float) -> void:
 	_place_camera(delta)
+	if hazards != null:
+		_show_balls()
 	var time := race.finish_time(player) if race.finished(player) else race.time
 	if link != null:
 		for i in racers:
@@ -764,6 +787,39 @@ func _process(delta: float) -> void:
 		spots.append(each.smooth().origin)
 	map.show_racers(spots)
 	hud.show_race(race.place_of(player), racers, race.lap_of(player), laps, time, kart.physics.speed)
+
+
+## Um tick das rampas e dos obstáculos, nos karts daqui.
+func _step_hazards(offsets: Array[float], spots: Array[Vector3]) -> void:
+	for i in racers:
+		var frame := _frame(offsets[i])
+		var height: float = spots[i].y - (frame[0] as Vector3).y - hazards.climb(offsets[i])
+		if items != null:
+			items.aloft[i] = height > KartHazards.ALOFT
+		if karts[i].remote:
+			continue
+		karts[i].slope = hazards.slope(offsets[i])
+		if race.finished(i):
+			continue
+		var body := karts[i].physics
+		match hazards.step(i, body, offsets[i], (spots[i] - (frame[0] as Vector3)).dot(frame[1]), height, race.time):
+			&"pad":
+				bots[i].rush(body.boost_time)
+				if i == player:
+					Sound.play(Sound.Cue.SMASH, 0.6)
+			&"bump":
+				if i == player:
+					Sound.play(Sound.Cue.RAIL)
+			&"ball":
+				# Com itens, a Torre e a rainha também seguram a bola.
+				if items != null:
+					items.strike(i, KartItems.NONE, i)
+				else:
+					body.knock()
+					if i == player:
+						Sound.play(Sound.Cue.CAPTURE)
+				if i == player:
+					hud.show_note("Bola de aço!")
 
 
 ## Um tick dos itens, com o lugar de cada kart na pista.
@@ -1148,8 +1204,8 @@ func _build_track(data: Dictionary) -> void:
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if node.name.begins_with("road") or node.name.begins_with("wall"):
 			faces.append_array(node.mesh.get_faces())
-		# Onde o tampo do tabuleiro já é o chão, o asfalto só tem colisão.
-		if node.name == "road_ghost":
+		# Onde o tampo do tabuleiro já é o chão, o asfalto só tem colisão; e o vidro dos saltos.
+		if node.name.ends_with("_ghost"):
 			node.visible = false
 		if node.name.begins_with("detail_"):
 			var far: MeshInstance3D = model.find_child(node.name.replace("detail_", "simple_"), true, false)
@@ -1165,6 +1221,32 @@ func _build_track(data: Dictionary) -> void:
 	shape.shape = trimesh
 	body.add_child(shape)
 	_stage.add_child(body)
+
+
+func _build_balls() -> void:
+	var mesh := SphereMesh.new()
+	mesh.radius = KartHazards.BALL_R
+	mesh.height = KartHazards.BALL_R * 2.0
+	mesh.radial_segments = 20
+	mesh.rings = 10
+	var steel := StandardMaterial3D.new()
+	steel.albedo_color = Color("c9ced8")
+	steel.metallic_specular = 0.9
+	steel.roughness = 0.25
+	mesh.material = steel
+	for ball in hazards.balls:
+		var node := MeshInstance3D.new()
+		node.mesh = mesh
+		_stage.add_child(node)
+		_balls.append(node)
+
+
+func _show_balls() -> void:
+	# O tick de física e o quadro não casam, como nos itens.
+	var time := maxf(0.0, race.time + (Engine.get_physics_interpolation_fraction() - 1.0) * KartPhysics.DT)
+	for k in _balls.size():
+		var ball := hazards.balls[k]
+		_balls[k].position = hazards.point(ball.offset, hazards.ball_side(ball, time)) + Vector3.UP * KartHazards.BALL_R
 
 
 ## O ponto da linha central em `offset`, o lado (para a direita de quem corre, no

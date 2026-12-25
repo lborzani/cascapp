@@ -115,6 +115,8 @@ var things: Array[Thing] = []
 var events: Array[Array] = []
 ## Os karts que este aparelho calcula. Fora de rede, todos.
 var mine: Array[bool] = []
+## Quem está no ar, num salto: passa por cima do dominó e da bola de boliche.
+var aloft: Array[bool] = []
 ## O que contar aos outros aparelhos e o que eles contaram, em ordem:
 ## `[News, assento, item, de quem, número, from, side, pace, aside]`. O número é o da caixa
 ## ou o do que foi lançado.
@@ -129,7 +131,7 @@ var _offsets: Array[float] = []
 var _sides: Array[float] = []
 
 
-func _init(of_race: KartRace, curve: Curve3D, half_width: float, seed_value: int) -> void:
+func _init(of_race: KartRace, curve: Curve3D, half_width: float, seed_value: int, hazards: KartHazards = null) -> void:
 	race = of_race
 	_curve = curve
 	_half = half_width
@@ -141,7 +143,8 @@ func _init(of_race: KartRace, curve: Curve3D, half_width: float, seed_value: int
 	guard.resize(count)
 	mine.resize(count)
 	mine.fill(true)
-	for at in rows(curve):
+	aloft.resize(count)
+	for at in rows(curve, hazards):
 		for spot_of: Array in BOX_SPOTS:
 			var box := Box.new()
 			box.offset = fposmod(at + spot_of[1], race.length)
@@ -149,8 +152,9 @@ func _init(of_race: KartRace, curve: Curve3D, half_width: float, seed_value: int
 			boxes.append(box)
 
 
-## Onde ficam as fileiras: espalhadas por igual, cada uma no trecho mais reto por perto.
-static func rows(curve: Curve3D) -> Array[float]:
+## Onde ficam as fileiras: espalhadas por igual, cada uma no trecho mais reto por perto, longe
+## das peças da pista.
+static func rows(curve: Curve3D, hazards: KartHazards = null) -> Array[float]:
 	var length := curve.get_baked_length()
 	var every := length / roundi(length / ROW_EVERY)
 	var all: Array[float] = []
@@ -161,6 +165,8 @@ static func rows(curve: Curve3D) -> Array[float]:
 			# Do meio para fora: no empate fica a mais perto do lugar certo.
 			var at := (k + 0.5) * every + (step + 1) / 2 * (1 if step % 2 else -1) * every * 0.05
 			var bend := KartBot._bend(curve, fposmod(at - 12.0, length), 36.0)
+			if hazards != null and not hazards.clear(at):
+				bend += 10.0
 			if bend < least - 0.01:
 				least = bend
 				best = at
@@ -385,7 +391,7 @@ func _run(thing: Thing) -> bool:
 	var at := spot(thing)
 	for i in _touching(at.x, at.y, REACH):
 		# Quem lançou não leva a própria bola; no dominó dele, uma volta depois, cai.
-		if not mine[i] or guard[i] > 0.0 or (i == thing.owner and thing.kind == Kind.BOWL):
+		if not mine[i] or aloft[i] or guard[i] > 0.0 or (i == thing.owner and thing.kind == Kind.BOWL):
 			continue
 		strike(i, thing.kind, thing.owner)
 		_report(News.GONE, i, thing.kind, thing.owner, thing.id)

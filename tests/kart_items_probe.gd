@@ -429,7 +429,7 @@ func _race(track: String) -> void:
 	await process_frame
 	var log := _log_of(scene)
 	var race: KartRace = scene.race
-	var rows := KartItems.rows(scene.curve)
+	var rows := KartItems.rows(scene.curve, scene.hazards)
 	_check(rows.size() == roundi(race.length / KartItems.ROW_EVERY) and scene.items.boxes.size() == rows.size() * KartItems.BOX_SPOTS.size(), "%d fileiras em %.0f m" % [rows.size(), race.length])
 	var bends := rows.map(func(at: float) -> float: return rad_to_deg(KartBot._bend(scene.curve, at - 8.0, 20.0)))
 	_check(bends.max() < 25.0, "fora das curvas (a pista vira no máximo %.0f° nelas)" % bends.max())

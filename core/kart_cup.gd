@@ -13,7 +13,9 @@ const POINTS := [10, 7, 5, 3, 2, 1]
 ## As pistas curtas e as grandes, pelo `value` de `Game.KART_TRACKS`. O campeonato tem
 ## duas de cada, na ordem curta, grande, curta, grande.
 const SHORT := [0, 1, 2]
-const BIG := [3, 4, 5]
+const BIG := [3, 4, 5, 6]
+## As grandes de até a 1.99.11, que guardava só a semente do campeonato.
+const BIG_BEFORE := [3, 4, 5]
 
 var seed_value := 0
 ## O nível dos bots, o mesmo nas quatro corridas.
@@ -23,12 +25,12 @@ var tracks: Array[int] = []
 var rounds: Array = []
 
 
-func _init(cup_seed: int, bot_level: int) -> void:
+func _init(cup_seed: int, bot_level: int, big := BIG) -> void:
 	seed_value = cup_seed
 	level = bot_level
 	var rng := RandomNumberGenerator.new()
 	rng.seed = cup_seed
-	var pools := [SHORT.duplicate(), BIG.duplicate()]
+	var pools := [SHORT.duplicate(), big.duplicate()]
 	for i in RACES:
 		var pool: Array = pools[i % 2]
 		tracks.append(pool.pop_at(rng.randi_range(0, pool.size() - 1)))
@@ -41,13 +43,19 @@ static func restore(data: Dictionary) -> KartCup:
 		return null
 	if not done.all(_fair):
 		return null
-	var cup := KartCup.new(data["seed"], clampi(data["level"], 0, KartBot.LEVELS.size() - 1))
+	var cup := KartCup.new(data["seed"], clampi(data["level"], 0, KartBot.LEVELS.size() - 1), BIG if data.has("tracks") else BIG_BEFORE)
+	# O sorteio muda quando entra pista nova; o campeonato começado continua com as dele.
+	if data.has("tracks"):
+		var kept: Variant = data["tracks"]
+		if not kept is Array or kept.size() != RACES or not kept.all(func(value: Variant) -> bool: return value is int and (value in SHORT or value in BIG)):
+			return null
+		cup.tracks.assign(kept)
 	cup.rounds = done.duplicate(true)
 	return cup
 
 
 func save() -> Dictionary:
-	return {"seed": seed_value, "level": level, "rounds": rounds.duplicate(true)}
+	return {"seed": seed_value, "level": level, "tracks": tracks.duplicate(), "rounds": rounds.duplicate(true)}
 
 
 ## [member rounds] para a rede: quantas são e, de cada uma, os seis assentos.

@@ -70,6 +70,18 @@ const SPIN_BRAKE := 16.0
 const SLOW_SCALE := 0.7
 const QUEEN_SCALE := 1.25
 
+## O salto e o bumper, só na pista que os tem (`KartHazards`). No ar o motor não empurra e o
+## volante vira `AIR_TURN` rad/s; o kart cai com `FALL` m/s² e sai da rampa a no máximo
+## `LEAP_MAX` m/s para cima, para o maior salto ainda pousar na reta.
+const AIR_TURN := 0.4
+const FALL := 16.0
+const LEAP_MAX := 8.0
+## O bumper empurra a `SHOVE` m/s, que somem com `SHOVE_FADE` por s, e de frente come esta
+## fração da velocidade.
+const SHOVE := 10.0
+const SHOVE_FADE := 20.0
+const BOUNCE_LOSS := 0.7
+
 ## O rumo do kart (rad), a velocidade ao longo dele (m/s; negativa é ré) e o
 ## quanto o movimento sai do rumo no drift (rad).
 var yaw := 0.0
@@ -84,6 +96,9 @@ var boost_time := 0.0
 var spin_time := 0.0
 var slow_time := 0.0
 var queen_time := 0.0
+## No ar, depois de uma rampa; e o empurrão de um bumper, em m/s no chão.
+var airborne := false
+var shove := Vector3.ZERO
 ## A velocidade máxima e a do turbo multiplicadas por isto: o nível do bot e a
 ## ajuda a quem está atrás (`KartRace.assist`). Quem corre manda a cada tick.
 var top_scale := 1.0
@@ -100,10 +115,15 @@ func step(steer: float, gas: bool, brake: bool, drift: bool) -> void:
 	steer = clampf(steer, -1.0, 1.0)
 	slow_time = maxf(0.0, slow_time - DT)
 	queen_time = maxf(0.0, queen_time - DT)
+	shove = shove.move_toward(Vector3.ZERO, SHOVE_FADE * DT)
 	if spin_time > 0.0:
 		spin_time = maxf(0.0, spin_time - DT)
 		speed = move_toward(speed, 0.0, SPIN_BRAKE * DT)
 		slip = move_toward(slip, 0.0, SLIP_RATE * DT)
+		return
+	if airborne:
+		boost_time = maxf(0.0, boost_time - DT)
+		yaw += AIR_TURN * steer * DT
 		return
 	_throttle(gas, brake)
 	_drift(steer, drift)
@@ -174,10 +194,24 @@ func forward() -> Vector3:
 	return Vector3(-sin(yaw), 0.0, -cos(yaw))
 
 
-## A velocidade no chão: ao longo do rumo, menos o escorregão do drift.
+## A velocidade no chão: ao longo do rumo, menos o escorregão do drift, e o empurrão do
+## bumper.
 func velocity() -> Vector3:
 	var travel := yaw - slip
-	return Vector3(-sin(travel), 0.0, -cos(travel)) * speed
+	return Vector3(-sin(travel), 0.0, -cos(travel)) * speed + shove
+
+
+## A velocidade para cima (m/s) de quem deixa a `speed` uma rampa que sobe `slope` por metro.
+static func leap(slope: float, speed: float) -> float:
+	return clampf(slope * speed, 0.0, LEAP_MAX)
+
+
+## Um bumper: joga o kart para `away` (no chão, comprimento 1), sem rodar.
+func bounce(away: Vector3) -> void:
+	speed *= 1.0 - BOUNCE_LOSS * maxf(0.0, -forward().dot(away))
+	shove = away * SHOVE
+	drift_dir = 0
+	drift_time = 0.0
 
 
 ## A batida na mureta, com a normal dela no chão: de frente para, de raspão
@@ -208,4 +242,4 @@ func knock() -> void:
 
 ## O estado inteiro, para comparar e para mandar pela rede depois.
 func snapshot() -> Array:
-	return [yaw, speed, slip, drift_dir, drift_time, boost_time, top_scale, spin_time, slow_time, queen_time]
+	return [yaw, speed, slip, drift_dir, drift_time, boost_time, top_scale, spin_time, slow_time, queen_time, airborne, shove]

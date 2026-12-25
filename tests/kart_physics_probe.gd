@@ -51,8 +51,8 @@ func _test_determinism() -> void:
 	for i in 900:
 		kart.step(0.6 if (i / 150) % 2 == 0 else -1.0, i % 400 < 380, i % 400 >= 390, i % 150 > 20 and i % 150 < (90 if i < 450 else 149))
 		trace.append(kart.snapshot())
-	# Sem os três tempos dos itens, que vieram depois e aqui ficam em zero.
-	_check(trace.all(func(state: Array) -> bool: return state.slice(7) == [0.0, 0.0, 0.0]), "sem itens, nada deles aparece na conta")
+	# Sem os três tempos dos itens, o salto e o empurrão, que vieram depois e aqui ficam em zero.
+	_check(trace.all(func(state: Array) -> bool: return state.slice(7) == [0.0, 0.0, 0.0, false, Vector3.ZERO]), "sem itens nem obstáculos, nada deles aparece na conta")
 	var found := var_to_bytes(trace.map(func(state: Array) -> Array: return state.slice(0, 7))).hex_encode().sha256_text()
 	_check(found == TRACE, "com as peças Padrão e sem itens, a conta é a de sempre (%s)" % found.left(8))
 

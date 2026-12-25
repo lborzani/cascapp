@@ -49,7 +49,7 @@ func _probe_draw() -> void:
 		good = good and tracks.size() == 4 and tracks[0] != tracks[2] and tracks[1] != tracks[3]
 		good = good and tracks[0] in KartCup.SHORT and tracks[2] in KartCup.SHORT and tracks[1] in KartCup.BIG and tracks[3] in KartCup.BIG
 	_check(good, "curta, grande, curta, grande, sem repetir")
-	_equals(seen.size(), 36, "e saem todas as combinações")
+	_equals(seen.size(), 72, "e saem todas as combinações")
 
 
 func _probe_points() -> void:
@@ -84,8 +84,16 @@ func _probe_disk() -> void:
 	Prefs.forget()
 	var back := KartCup.restore(Prefs.kart_cup())
 	_check(back != null, "o app fechado e aberto acha o campeonato")
+	var older := cup.save()
+	older.erase("tracks")
+	var then := KartCup.restore(older).tracks
+	_check(range(1, 200).all(func(s: int) -> bool:
+		return not 6 in KartCup.restore({"seed": s, "level": 1, "rounds": []}).tracks), "o começado antes do Fliperama continua sem ele")
+	_equals(then, KartCup.new(99, 2, KartCup.BIG_BEFORE).tracks, "nas pistas que ele já tinha")
+	older["tracks"] = [0, 6, 1, 3]
+	_equals(KartCup.restore(older).tracks, [0, 6, 1, 3] as Array[int], "e o novo guarda as próprias pistas")
 	_equals([back.tracks, back.rounds, back.level, back.standings(), back.track()], [cup.tracks, cup.rounds, 2, cup.standings(), cup.tracks[2]], "igual, na terceira corrida")
-	for bad: Dictionary in [{}, {"seed": 1}, {"seed": 1, "level": 1, "rounds": [[0, 1]]}, {"seed": 1, "level": 1, "rounds": [[0, 0, 1, 2, 3, 4]]},
+	for bad: Dictionary in [{}, {"seed": 1, "level": 1, "rounds": [], "tracks": [0, 9, 1, 3]}, {"seed": 1, "level": 1, "rounds": [], "tracks": [0, 3]}, {"seed": 1}, {"seed": 1, "level": 1, "rounds": [[0, 1]]}, {"seed": 1, "level": 1, "rounds": [[0, 0, 1, 2, 3, 4]]},
 			{"seed": "1", "level": 1, "rounds": []}, {"seed": 1, "level": 1, "rounds": [range(6), range(6), range(6), range(6)]}]:
 		_check(KartCup.restore(bad) == null, "não continua de %s" % str(bad).left(60))
 

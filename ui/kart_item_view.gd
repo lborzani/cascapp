@@ -21,6 +21,7 @@ var _items: KartItems = null
 var _curve: Curve3D = null
 var _karts: Array[Kart] = []
 var _paint: Material = null
+var _hazards: KartHazards = null
 var _shapes := {}
 var _boxes: Array[MeshInstance3D] = []
 ## O que foi lançado -> o nó dele.
@@ -29,7 +30,8 @@ var _rings: Array[Node3D] = []
 var _time := 0.0
 
 
-func _init(items: KartItems, curve: Curve3D, karts: Array[Kart], paint: Material) -> void:
+func _init(items: KartItems, curve: Curve3D, karts: Array[Kart], paint: Material, hazards: KartHazards = null) -> void:
+	_hazards = hazards
 	_items = items
 	_curve = curve
 	_karts = karts
@@ -90,6 +92,8 @@ func _show_things() -> void:
 		var node: MeshInstance3D = _flying[thing]
 		var at := _items.spot(thing, lead)
 		node.position = KartBot._point(_curve, at.x, at.y)
+		if _hazards != null:
+			node.position.y += _hazards.climb(at.x)
 		if thing.kind == KartItems.Kind.DOMINO:
 			node.look_at_from_position(node.position, node.position + KartBot._heading(_curve, at.x))
 			continue

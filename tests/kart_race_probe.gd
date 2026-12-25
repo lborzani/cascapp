@@ -17,6 +17,7 @@ extends SceneTree
 const TRACKS := {
 	"metropole": [3, 40.0, 60.0], "orla": [3, 40.0, 60.0], "salao": [3, 40.0, 60.0],
 	"serra": [2, 80.0, 105.0], "parque": [2, 80.0, 105.0], "vila": [2, 80.0, 105.0],
+	"fliperama": [2, 70.0, 105.0],
 }
 
 ## Uma corrida que passa disto (s de prova) não terminou.

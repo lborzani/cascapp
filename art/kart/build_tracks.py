@@ -1,5 +1,5 @@
 """Gera as pistas do kart do Cascapp: três curtas (ruas da Metrópole, orla e salão
-gigante) e três grandes (serra com túnel, parque à noite e vila nevada).
+gigante) e quatro grandes (serra com túnel, parque à noite, vila nevada e o fliperama).
 
     "C:/Program Files/Blender Foundation/Blender 5.2/blender.exe" --background --python art/kart/build_tracks.py
     ... build_tracks.py -- orla            só uma pista
@@ -10,13 +10,16 @@ kart campeonato, peças e itens" (Fases 1 e 2) no vault. Saídas:
 - art/kart/renders/pista_<nome>.png   a folha: o traçado visto de cima e três
   pontos na câmera do jogo;
 - assets/kart/tracks/<nome>.glb       `road*` e `wall*` têm colisão (`road_ghost`
-  só colisão, sem desenho: ali quem aparece é o tampo do tabuleiro); `scenery_*`
+  só colisão, sem desenho: ali quem aparece é o tampo do tabuleiro; `wall_ghost` é o vidro
+  que segura quem salta); `scenery_*`
   é o cenário, em blocos de CHUNK m para a câmera descartar o que não vê;
   `detail_*` e `simple_*` são os mesmos prédios, inteiros e só com as faces
   grandes: a Godot troca um pelo outro com a distância; `glow_*` é o que brilha,
   sem luz nem sombra;
 - assets/kart/tracks/<nome>.json      a linha central (eixos da Godot), a largura, as
-  voltas da corrida, o céu e, na pista noturna, a força do sol (`sun`).
+  voltas da corrida, o céu e, na pista noturna, a força do sol (`sun`). No fliperama,
+  também as peças (`pieces`): rampas, placas de turbo, bumpers e bolas de aço, cada uma
+  pela amostra da linha central em que fica.
 
 O traçado é uma volta de retas ligadas por arcos (vértice e raio), amostrada a
 cada STEP m; a altura vem de pontos-chave ao longo da volta. A cor vai nos
@@ -437,6 +440,7 @@ class World:
     def __init__(self, track, seed):
         self.track = track
         self.road, self.ghost, self.wall, self.scenery, self.glow = Soup(), Soup(), Soup(), Soup(), Soup()
+        self.glass = Soup()  # segura quem salta; só colisão
         self.rnd = random.Random(seed)
         self.boxes = []
         self.blocks = {}  # {bloco: (prédios inteiros, prédios simples)}
@@ -2120,7 +2124,7 @@ def vila(track):
     return w
 
 
-# --- as seis --------------------------------------------------------------------
+# --- as sete --------------------------------------------------------------------
 #
 # `corners` é [(x, y, raio)], `start` os metros da largada depois da curva 0 (a
 # grade precisa de 23 m de reta atrás), `heights(m, L)` os pontos-chave da altura
@@ -2128,7 +2132,99 @@ def vila(track):
 
 # `half` é a meia largura (m), `laps` as voltas da corrida e `shine` a força do sol na
 # Godot e nas fotos (1 de dia).
+# --- fliperama ------------------------------------------------------------------
+
+# A rampa é uma cunha por cima do asfalto, da largura toda: sobe numa parábola e acaba no
+# ar, e a pista continua embaixo. `KartHazards` tem a mesma conta. O pouso precisa de
+# `LANDING` m de reta plana depois dela: é o maior salto, de rainha e com turbo.
+RAMP_L = 10.0
+RAMP_H = 2.0
+LANDING = 42.0
+GLASS_H = 14.0
+
+
+def fliperama_pieces(track):
+    """As peças, cada uma pela amostra da linha central: rampas `[amostra, comprimento, altura]`,
+    placas `[amostra, lado]`, bumpers `[amostra, lado, raio]` e bolas de aço
+    `[amostra, segundos de um lado ao outro, fase]`."""
+    m, k = track.mark, lambda s: track.index(s)  # noqa: E731
+    down = m[2] + 20   # a reta que desce, depois do primeiro U
+    back = m[6] + 20   # a reta comprida da direita
+    return {
+        "ramps": [[k(s), RAMP_L, RAMP_H] for s in (52, down + 4, back + 6, back + 82)],
+        "pads": [[k(s), side] for s, side in ((30, -3.5), (30, 3.5), (m[3] + 24, 0.0), (m[4] + 24, -4.0), (back + 62, 4.0), (m[8] + 20, 0.0),
+                                              (m[10] + 22, -3.5))],
+        "bumpers": [[k(s), side, 1.1] for s, side in ((m[4] + 40, 3.0), (m[4] + 50, -2.5), (m[4] + 60, 2.0), (m[5] + 34, -3.0), (m[5] + 42, 3.0),
+                                                      (m[9] + 26, 0.0), (m[9] + 36, -4.0), (m[9] + 36, 4.0), (m[7] + 32, 2.5))],
+        "balls": [[k(s), every, phase] for s, every, phase in ((122, 2.6, 0.0), (back + 142, 2.2, 0.5), (m[8] + 34, 2.4, 0.2), (m[11] + 28, 2.8, 0.7))],
+    }
+
+
+def check_leaps(track, ramps):
+    """Da subida ao fim do pouso, a pista tem de ser reta e plana."""
+    errors = []
+    for i, length, _ in ramps:
+        run = [(i + k) % track.n for k in range(int((length + LANDING) / STEP) + 1)]
+        if max(abs(track.bend[k]) for k in run) > 1e-3 or np.ptp(track.p[run, 2]) > 0.05:
+            errors.append("a rampa a %d m não tem pouso reto e plano" % track.s[i])
+    print("  %d rampas: %s" % (len(ramps), "; ".join(errors) or "ok"))
+    return errors
+
+
+def fliperama(track):
+    """Por enquanto no cinza, só para dirigir: a arte vem depois do traçado aprovado."""
+    w = World(track, 53)
+    pieces = fliperama_pieces(track)
+    w.surface(lambda i, lane: w.zebra(i, "ff5d8f", "f4f1ea") if lane in (0, 6) else "e9e6f2" if lane in (1, 3, 5) else ("5b5870", "565369")[i // 4 % 2])
+    w.walls(lambda i, s: ("8d89a6", "4cc9f0" if i % 4 < 2 else "c77dff"), lambda i: [(-6.0, "3b3850")])
+    for i0, length, height in pieces["ramps"]:
+        n = 10
+        base, along = track.p[i0], V((*track.t[i0], 0))
+        spot = lambda d, side, up: V((base[0], base[1], base[2] + up)) + along * d + V((*track.r[i0], 0)) * side  # noqa: E731
+        for k in range(n):
+            a, b = length * k / n, length * (k + 1) / n
+            za, zb = (height * (d / length) ** 2 + 0.01 for d in (a, b))
+            for c in range(7):
+                x0, x1 = -HALF + 2 * HALF * c / 7, -HALF + 2 * HALF * (c + 1) / 7
+                w.road.poly([spot(a, x0, za), spot(a, x1, za), spot(b, x1, zb), spot(b, x0, zb)], "ffd23f" if (k + c) % 2 else "ff9f1c")
+            for s in (-1, 1):
+                w.wall.poly([spot(a, s * EDGE, za), spot(b, s * EDGE, zb), spot(b, s * EDGE, 0), spot(a, s * EDGE, 0)], "ff9f1c")
+                w.wall.poly([spot(a, s * HALF, za), spot(b, s * HALF, zb), spot(b, s * EDGE, zb), spot(a, s * EDGE, za)], "ff9f1c")
+        w.road.poly([spot(length, -EDGE, 0), spot(length, EDGE, 0), spot(length, EDGE, height), spot(length, -EDGE, height)], "b5541f")
+        # O vidro dos dois lados, da subida ao fim do pouso.
+        for s in (-1, 1):
+            far = length + LANDING
+            w.glass.poly([spot(0, s * HALF, 0), spot(far, s * HALF, 0), spot(far, s * HALF, GLASS_H), spot(0, s * HALF, GLASS_H)], "ffffff")
+    for i, side in pieces["pads"]:
+        at, along, right = track.at(track.s[i], side, 0.04), V((*track.t[i], 0)), V((*track.r[i], 0))
+        rise = (track.p[(i + 1) % track.n, 2] - track.p[i - 1, 2]) / (2 * track.length / track.n)
+        spot = lambda d, x, up=0.0: at + along * d + right * x + V((0, 0, d * rise + up))  # noqa: E731
+        w.scenery.poly([spot(-1.5, -1.6), spot(-1.5, 1.6), spot(1.5, 1.6), spot(1.5, -1.6)], "1f7a5c")
+        for d in (-1.1, -0.2, 0.7):
+            for x in (-1, 1):
+                w.scenery.poly([spot(d, x * 1.2, 0.02), spot(d + 0.4, x * 1.2, 0.02), spot(d + 0.9, 0, 0.02), spot(d + 0.5, 0, 0.02)], "3ddc97")
+    for i, side, r in pieces["bumpers"]:
+        at = track.at(track.s[i], side)
+        lathe(w.wall, [(r, -0.3), (r, 0.7), (r * 1.15, 0.8), (r * 1.15, 1.1), (r * 0.7, 1.35), (0.01, 1.4)], "ff5d8f", 14, at)
+    # A mesa embaixo de tudo.
+    lo, hi = track.p[:, :2].min(axis=0) - 40, track.p[:, :2].max(axis=0) + 40
+    w.scenery.poly([(lo[0], lo[1], -6), (hi[0], lo[1], -6), (hi[0], hi[1], -6), (lo[0], hi[1], -6)], "2a2740")
+    w.chevrons("23222a", "ffd23f")
+    w.start("8d89a6", "c77dff", "f7f3ea", "FLIPERAMA")
+    return w
+
+
 TRACKS = {
+    "fliperama": {
+        "title": "Fliperama gigante", "sky": "1b1838", "ambient": ("b9b4dc", 0.6), "sun": 3.0, "shine": 0.7, "build": fliperama,
+        "pieces": fliperama_pieces, "half": 7.0, "laps": 2,
+        # A mesa do pinball: a reta do lançador, dois U com salto e o fundo cheio de bumpers.
+        "corners": [(0, -112, 22), (0, 112, 23), (62, 112, 23), (62, -8, 20), (122, 4, 20), (122, 118, 22), (190, 118, 24), (190, -112, 23),
+                    (128, -104, 20), (120, -46, 18), (62, -52, 18), (54, -112, 18)],
+        "start": 32,
+        "heights": lambda m, L: [(m[1], 0), (m[2] - 5, 4), (m[3] - 12, 4), (m[4], 0), (m[5], 5), (m[7] - 14, 5), (m[9], 0), (m[0], 0)],
+        "shots": lambda m, L: [40, m[2] + 16, m[4] + 30],
+    },
     "serra": {
         "title": "Serra", "sky": "a9d4ea", "ambient": ("d3dde6", 0.6), "sun": 3.2, "build": serra, "half": 6.0, "laps": 2,
         # Sobe em três rampas ligadas por grampos, cruza o alto (o túnel) e desce em zigue-zague.
@@ -2299,10 +2395,10 @@ def objects(world):
     """A pista, a mureta e o cenário cortado em blocos de CHUNK m."""
     mat = vertex_material()
     out = [to_object("road", world.road, mat), to_object("wall", world.wall, mat)]
-    if world.ghost.faces:
-        ghost = to_object("road_ghost", world.ghost, mat)
-        ghost.hide_render = True
-        out.append(ghost)
+    for name, soup in (("road_ghost", world.ghost), ("wall_ghost", world.glass)):
+        if soup.faces:
+            out.append(to_object(name, soup, mat))
+            out[-1].hide_render = True
     for kind, src, paint in (("scenery", world.scenery, mat), ("glow", world.glow, glow_material())):
         chunks = {}
         for face, color in zip(src.faces, src.colors):
@@ -2360,8 +2456,11 @@ def main():
         set_width(half)
         track = Track(spec["corners"], spec["start"], spec["heights"])
         failed |= bool(track.check(name))
+        if "pieces" in spec:
+            failed |= bool(check_leaps(track, spec["pieces"](track)["ramps"]))
         data = {"title": spec["title"], "sky": spec["sky"], "ambient": spec["ambient"][0],
                 "width": 2 * half, "laps": laps, **({"sun": spec["shine"]} if "shine" in spec else {}),
+                **({"pieces": spec["pieces"](track)} if "pieces" in spec else {}),
                 "points": [[round(float(v), 3) for v in (x, z, -y)] for x, y, z in track.p]}
         if "--layout" in args:
             continue

@@ -321,6 +321,9 @@ const KART_TRACKS := [
 	{"label": "Serra", "value": 3, "track": "serra"},
 	{"label": "Parque", "value": 4, "track": "parque"},
 	{"label": "Vila", "value": 5, "track": "vila"},
+	# Com rampas, placas de turbo e obstáculos (`KartHazards`). É o último número que cabe nos
+	# 3 bits de [method kart_option]: a próxima pista pede outro formato.
+	{"label": "Fliperama", "value": 6, "track": "fliperama"},
 ]
 
 ## Os limites de pontos do vôlei: ganha quem chega primeiro, sem abrir dois.

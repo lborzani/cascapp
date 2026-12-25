@@ -118,6 +118,11 @@ func think(at: Vector3, physics: KartPhysics, curve: Curve3D, offset: float, oth
 	gas = gas or drift
 
 
+## Pegou turbo na pista: por `time` s não freia por estar acima da máxima.
+func rush(time: float) -> void:
+	_rush = maxf(_rush, time)
+
+
 ## É a hora de `i` (este bot) usar o item da mão?
 func wants_item(items: KartItems, i: int, curve: Curve3D, offset: float) -> bool:
 	var kind := items.held[i]

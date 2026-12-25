@@ -23,6 +23,10 @@ extends "res://tests/room_smoke.gd"
 ## cai e volta vê o que está na pista, a corrida solta com 10% das poses perdidas, e quantas
 ## mensagens por segundo saem de quem dirige os bots.
 
+##
+## Com `saltos`, a pista de fliperama: o arco dos saltos visto dos outros aparelhos, e as
+## bolas de aço no mesmo lugar em todos.
+
 const KartMatch := preload("res://scenes/kart_match.gd")
 const K := KartItems.Kind
 
@@ -59,7 +63,7 @@ func _init() -> void:
 	capacity = 6
 	var state := preload("res://autoload/game_state.gd")
 	limit = 150.0 if "campeonato" in OS.get_cmdline_user_args() else 90.0
-	option = state.kart_option(state.KART_CUP if "campeonato" in OS.get_cmdline_user_args() else 3, 2, 12345, limit > 90.0 or "itens" in OS.get_cmdline_user_args())
+	option = state.kart_option(state.KART_CUP if "campeonato" in OS.get_cmdline_user_args() else 6 if "saltos" in OS.get_cmdline_user_args() else 3, 2, 12345, limit > 90.0 or "itens" in OS.get_cmdline_user_args())
 	looks = [{"kart": "kart_wood", "kart_parts": "120"}, {}, {"top": "x", "kart_parts": "212"}]
 
 
@@ -70,6 +74,8 @@ func _probe(url: String) -> void:
 		await _probe_cup(url)
 	elif "itens" in OS.get_cmdline_user_args():
 		await _probe_items(url)
+	elif "saltos" in OS.get_cmdline_user_args():
+		await _probe_leaps()
 	else:
 		await _probe_race()
 
@@ -156,6 +162,53 @@ func _probe_race() -> void:
 	invite["code"] = old_code
 	_links[1]._on_welcome(invite)
 	_check(refusals == ["Os dois aparelhos precisam da mesma versão do app."], "e a nova recusa o convite antigo")
+
+
+func _probe_leaps() -> void:
+	for i in SEATS:
+		_open(i)
+	await _until(func() -> bool: return _games.all(func(r: Node3D) -> bool: return r._start_at != KartMatch.WAITING and r._count <= 0.0))
+	_check(_games.all(func(r: Node3D) -> bool: return r.track == "fliperama" and r.hazards != null), "os três abrem o Fliperama")
+	print("os saltos")
+	var flights := {}
+	var apart: Array[float] = []
+	var sunk := 0.0
+	var jolt := 0.0
+	var balls := 0.0
+	var before := {}
+	for tick in 60 * 22:
+		await get_tree().physics_frame
+		for k in _games[0].hazards.balls.size():
+			var sides: Array = _games.map(func(r: Node3D) -> float: return r.hazards.ball_side(r.hazards.balls[k], r.race.time))
+			balls = maxf(balls, sides.max() - sides.min())
+		for i in 6:
+			var owner: int = i if i < SEATS else 0
+			for device in SEATS:
+				if device == owner:
+					continue
+				var race: Node3D = _games[device]
+				var kart: Kart = race.karts[i]
+				var offset: float = race.curve.get_closest_offset(kart.global_position)
+				var floor_y: float = (race._frame(offset)[0] as Vector3).y + race.hazards.climb(offset)
+				var height := kart.global_position.y - floor_y
+				sunk = minf(sunk, height)
+				var key := device * 10 + i
+				if height > KartHazards.ALOFT:
+					flights[key] = true
+					# O dono no mesmo ponto da pista: o atraso ao longo dela a outra prova já cobra.
+					apart.append(absf(kart.global_position.y - _games[owner].karts[i].global_position.y))
+				# A velocidade para cima não muda de repente no meio do arco.
+				var y := kart.global_position.y
+				var was: Array = before.get(key, [])
+				if was.size() == 2 and height > KartHazards.ALOFT and was[1] != INF:
+					jolt = maxf(jolt, absf((y - was[0]) - was[1]))
+				before[key] = [y, y - was[0] if was.size() > 0 and height > KartHazards.ALOFT else INF]
+	apart.sort()
+	_check(flights.size() == 12, "todos saltam, em todas as telas (%d de 12)" % flights.size())
+	_check(apart[apart.size() / 2] < 0.4, "à altura em que o dono os vê: %.2f m de diferença (mediana), %.2f no pior 5%%" % [apart[apart.size() / 2], apart[int(apart.size() * 0.95)]])
+	_check(sunk > -0.15, "nenhum afunda no chão (%.2f m)" % sunk)
+	_check(jolt < 0.25, "nem treme no ar: a subida muda no máximo %.2f m de um tick para o outro" % jolt)
+	_check(balls < 0.5, "as bolas de aço no mesmo lugar em todas as telas (%.2f m)" % balls)
 
 
 func _probe_return(url: String) -> void:

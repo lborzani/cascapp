@@ -12,10 +12,13 @@ extends SceneTree
 ## Todos levam uma batida a cada meia volta, nos mesmos pontos: sem ela, arrancar e aguentar
 ## batida não valeriam nada.
 ##
+## No Fliperama valem as rampas e os bumpers, e os pilotos desviam deles. As placas e as
+## bolas de aço ficam de fora: acertar uma é sorte, não peça.
+##
 ## Sem argumento, corre a Padrão e as seis peças sozinhas. Depois de `--`, `todas` corre as
 ## 27 montagens, e nomes de pistas mostram só a tabela delas.
 
-const TRACKS := ["metropole", "orla", "salao", "serra", "parque", "vila"]
+const TRACKS := ["metropole", "orla", "salao", "serra", "parque", "vila", "fliperama"]
 ## O quanto a média das pistas pode fugir da Padrão (%).
 const BAND := 0.75
 ## Uma montagem não pode ser a mais rápida em mais pistas que isto.
@@ -41,7 +44,7 @@ class Pilot:
 	var bumps := 0
 	var _lane := 0.0
 
-	func drive(kart: Kart, curve: Curve3D) -> void:
+	func drive(kart: Kart, curve: Curve3D, hazards: KartHazards) -> void:
 		var length := curve.get_baked_length()
 		var physics := kart.physics
 		var heading := func(ahead: float) -> Vector3: return KartBot._heading(curve, fposmod(offset + ahead, length))
@@ -52,6 +55,13 @@ class Pilot:
 		var bend: float = heading.call(4.0).signed_angle_to(heading.call(12.0 + physics.speed * 0.6), Vector3.UP)
 		if absf(bend) > 0.25:
 			_lane = move_toward(_lane, -signf(bend) * cut, 5.0 * KartPhysics.DT)
+		if hazards != null:
+			for post in hazards.bumpers:
+				var gap := hazards._gap(post.x, offset)
+				if gap > -2.0 and gap < 25.0 and absf(_lane - post.y) < 3.2:
+					# Pelo lado de dentro da pista: o bumper da beira não deixa vão do outro.
+					var way := -signf(post.y) if absf(post.y) > 1.0 else signf(_lane - post.y + 0.01)
+					_lane = move_toward(_lane, post.y + way * 3.2, 12.0 * KartPhysics.DT)
 		var to := KartBot._point(curve, offset + 4.0 + physics.speed * 0.35, _lane) - kart.global_position
 		to.y = 0.0
 		# No drift ele anda para fora de onde aponta.
@@ -107,6 +117,11 @@ func _measure(track: String, builds: Array) -> Array:
 	scene.kart.collision_layer = 0
 	scene.kart.hold(true)
 	var curve: Curve3D = scene.curve
+	var hazards: KartHazards = scene.hazards
+	if hazards != null:
+		hazards.pads.clear()
+		hazards.balls.clear()
+		hazards.guard.resize(builds.size() * PILOTS.size())
 	var length := curve.get_baked_length()
 	var spot: Array = scene._grid(0)
 	var karts: Array[Kart] = []
@@ -117,6 +132,7 @@ func _measure(track: String, builds: Array) -> Array:
 			scene.add_child(kart)
 			kart.physics.tune = KartTune.of(build)
 			kart.place(spot[0], spot[1])
+			kart.leaps = hazards != null
 			karts.append(kart)
 			var pilot := Pilot.new()
 			pilot.cut = style[0] * scene.road_width * 0.5
@@ -135,7 +151,12 @@ func _measure(track: String, builds: Array) -> Array:
 			if race.racers[i].distance - length > at:
 				pilots[i].bumps += 1
 				karts[i].physics.bump(-karts[i].physics.forward().rotated(Vector3.UP, PI / 4.0))
-			pilots[i].drive(karts[i], curve)
+			pilots[i].drive(karts[i], curve, hazards)
+			if hazards != null:
+				var frame: Array = scene._frame(pilots[i].offset)
+				var rel := karts[i].global_position - (frame[0] as Vector3)
+				karts[i].slope = hazards.slope(pilots[i].offset)
+				hazards.step(i, karts[i].physics, pilots[i].offset, rel.dot(frame[1]), rel.y - hazards.climb(pilots[i].offset), 0.0)
 			if race.finished(i):
 				karts[i].hold(true)
 		running = running.filter(func(i: int) -> bool: return not race.finished(i))
