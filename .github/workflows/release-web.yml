@@ -1,0 +1,76 @@
+name: Release web
+
+# Gera a versão do navegador (`app.cascapp.com.br`) da mesma tag do APK e a anexa à
+# release. Quem a põe no ar é o `tools/deploy_web.sh`.
+#
+# Esteira à parte, e não uma tarefa da `release.yml`, por dois motivos: mexer
+# naquele arquivo muda a base do pacote OTA (`tools/ota_base.sh`), e todo celular
+# teria de baixar o APK inteiro; e uma falha aqui não segura o APK.
+#
+# Roda quando a Release de uma tag termina bem, que é quando há release para
+# receber o anexo. À mão, com a tag, refaz a web de uma versão já publicada.
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag já publicada, por exemplo v1.99.13."
+        required: true
+
+env:
+  GODOT_VERSION: 4.7.1-stable
+  # No disparo pela Release, a "branch" de um push de tag é o nome da tag.
+  TAG: ${{ inputs.tag || github.event.workflow_run.head_branch }}
+
+permissions:
+  contents: write
+
+jobs:
+  web:
+    name: Versão web
+    # A Release disparada à mão roda numa branch e não publica nada.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: refs/tags/${{ env.TAG }}
+
+      - name: Instalar o Godot
+        uses: ./.github/actions/godot
+        with:
+          version: ${{ env.GODOT_VERSION }}
+
+      - name: Importar
+        run: godot --headless --path . --import
+
+      - name: Exportar
+        run: |
+          mkdir -p build/web
+          touch build/web/.gdignore
+          # Mesmo laço do APK: o Godot em headless pode não encerrar sozinho.
+          godot --headless --path . --export-release "Web" build/web/index.html > web.log 2>&1 &
+          pid=$!
+          for _ in $(seq 1 60); do
+            kill -0 "$pid" 2>/dev/null || break
+            grep -q "DONE.*savepack" web.log && { sleep 10; break; }
+            sleep 5
+          done
+          kill "$pid" 2>/dev/null || true
+          if ! grep -qxF "VersionStamp: $TAG" web.log; then
+            echo "::error::a versão web não foi gerada como $TAG"
+            tail -30 web.log
+            exit 1
+          fi
+          tools/pack_web.sh "${TAG#v}"
+
+      - name: Anexar à release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" "build/cascapp-web-${TAG#v}.tar" --clobber

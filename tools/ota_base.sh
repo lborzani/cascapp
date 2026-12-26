@@ -38,12 +38,15 @@ native=(
 	assets/icon
 )
 
-# Muda a cada release só no número da versão; qualquer outra linha é nativa.
+# O preset Android de uma tag, sem o número da versão, que muda a cada release. O
+# da web (`preset.1` em diante) fica de fora: não entra no APK.
+android_preset() {
+	git show "$1:export_presets.cfg" | awk '/^\[preset\.1\]/{exit} !/^version\/(name|code)=/'
+}
+
 native_changed() {
 	git diff --quiet "$1" "$2" -- "${native[@]}" || return 0
-	git diff -U0 "$1" "$2" -- export_presets.cfg |
-		grep -E '^[+-]' | grep -vE '^(\+\+\+|---)' |
-		grep -qvE '^[+-]version/(name|code)='
+	[ "$(android_preset "$1")" != "$(android_preset "$2")" ]
 }
 
 older() { # a é mais velha que b

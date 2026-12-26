@@ -18,7 +18,7 @@ e análise de partidas de xadrez.
 | `live/` | canal UDP (Go): repassa a posição do que se move, fora do relay |
 | `pocketbase/` | contas, amigos, loja e missões (hooks e migrações) |
 | `tests/` | testes e sondas de cena, rodados no CI |
-| `tools/` | release, deploy do relay e geradores de assets |
+| `tools/` | release, deploy do relay e da web, e geradores de assets |
 
 Acrescentar um jogo é acrescentar uma entrada em `Game.GAMES`.
 
@@ -54,6 +54,14 @@ git push origin HEAD v1.73
 
 O push da tag dispara `.github/workflows/release.yml`. As novidades de cada
 versão ficam em `CHANGELOG.md`.
+
+A release também traz a versão do navegador. Para pôr no ar em
+`app.cascapp.com.br`, e para desfazer:
+
+```sh
+tools/deploy_web.sh 1.73
+tools/deploy_web.sh --voltar
+```
 
 A assinatura do APK usa três segredos do repositório no GitHub. O keystore
 nunca entra no repositório.

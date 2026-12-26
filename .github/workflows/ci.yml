@@ -53,6 +53,10 @@ jobs:
       - run: npm test
         working-directory: relay
 
+      # Aqui por ser a tarefa mais curta: publica e volta atrás numa pasta temporária.
+      - name: Deploy da web
+        run: tools/deploy_web.test.sh
+
   # O canal UDP. O detector de corrida só roda aqui: no Windows ele pede um
   # compilador de C.
   live:
