@@ -7,6 +7,11 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.13
+
+- Relatar um problema na partida ajuda mais: o relato agora leva os tempos da rede e do jogo, e fica mais fácil achar a causa de um atraso.
+- Ajustes internos. Nada muda no jeito de jogar.
+
 ## 1.99.12
 
 - Kart na pista nova, o Fliperama: uma mesa de pinball gigante, com rampas de salto, placas de turbo, bumpers que rebatem e bolas de aço cruzando o caminho. Entra também no campeonato.
