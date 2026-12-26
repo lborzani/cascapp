@@ -16,7 +16,14 @@ extends Control
 ## Duas colunas resolvem os dois: o nome cabe inteiro, e cada jogo tem cor e
 ## tamanho de coisa que se quer tocar (`GameTile`).
 ##
+## Na tela larga (computador, navegador, tablet deitado: `AppTabs.is_wide`) a
+## grade tem quatro colunas. Com duas, cada bloco teria 500 px de largura para 112
+## de altura: uma faixa de cor com o nome perdido num canto.
+##
 ## Os favoritos vêm na frente da grade, e a estrela mora no canto do bloco.
+##
+## Na tela larga, à direita do catálogo, ficam os amigos e as missões de hoje
+## (`MenuAside`): o que no celular são as gavetas da barra de cima.
 ##
 ## ## Para onde esta tela leva
 ##
@@ -36,12 +43,19 @@ const CHAT_WAIT_SECONDS := 10.0
 ## três deles num celular de 432 px voltariam ao problema da grade.
 ## Altura do bloco de destaque, o primeiro da grade quando a conta é ímpar.
 const FEATURED_HEIGHT := 116.0
+## Colunas da grade no celular e na tela larga.
+const COLUMNS := 2
+const WIDE_COLUMNS := 4
 
 var _leaving := false
 ## A tela de versão nova obrigatória, enquanto está na tela.
 var _gate: UpdateGate = null
 ## Os presentes que o menu já avisou nesta sessão (ver `_show_gifts`).
 static var _gifts_seen: Array = []
+## Com quantas colunas a grade foi montada, para remontar só quando isso muda.
+var _columns := 0
+## A coluna da direita, enquanto a tela está larga.
+var _aside: MenuAside = null
 var _missions: MissionsPanel = null
 var _toast: Banner = null
 ## O convite para proteger a conta, e o `EmailPanel` que ele abre.
@@ -87,9 +101,15 @@ func _ready() -> void:
 	if not Net.relay_available():
 		%Tabs.disabled = [AppTabs.ONLINE] as Array[StringName]
 	%Tabs.picked.connect(_go_tab)
+	%Tabs.docked.connect(_dock_aside)
 
 	_fill_games()
 	Account.games_changed.connect(_fill_games)
+	# A janela do computador muda de largura com o app aberto: a grade acompanha.
+	get_viewport().size_changed.connect(func() -> void:
+		if is_inside_tree() and grid_columns(get_viewport_rect().size) != _columns:
+			_fill_games()
+	)
 	_offer_rejoin()
 	_greet()
 	# O bônus do dia chega pela entrada na conta, antes ou depois do menu abrir.
@@ -131,25 +151,47 @@ func _fill_games() -> void:
 		_add_hint("Nenhum jogo disponível neste aparelho.")
 		return
 
-	# Com a conta ímpar, o primeiro ocupa a largura toda: a grade de duas colunas
-	# fecha sem buraco, e o jogo mais querido ganha o bloco maior.
-	if ids.size() % 2 == 1:
-		var featured := _tile(ids.pop_front())
-		featured.custom_minimum_size.y = FEATURED_HEIGHT
-		# O destaque diz por que é destaque, e no xadrez o Elo de quem joga.
-		if featured.favorite:
-			featured.tag = "Seu favorito"
-			if featured.game_id == Game.CHESS and Account.elo > 0:
-				featured.tag += " · Elo %d" % Account.elo
-		%GameList.add_child(featured)
+	_columns = grid_columns(get_viewport_rect().size)
+	var lead := featured_count(ids.size(), _columns)
+	if lead > 0:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", AppTheme.SPACE_M)
+		%GameList.add_child(row)
+		for index in lead:
+			var featured := _tile(ids.pop_front())
+			featured.custom_minimum_size.y = FEATURED_HEIGHT
+			# O destaque diz por que é destaque, e no xadrez o Elo de quem joga.
+			if featured.favorite:
+				featured.tag = "Seu favorito"
+				if featured.game_id == Game.CHESS and Account.elo > 0:
+					featured.tag += " · Elo %d" % Account.elo
+			row.add_child(featured)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = _columns
 	grid.add_theme_constant_override("h_separation", AppTheme.SPACE_M)
 	grid.add_theme_constant_override("v_separation", AppTheme.SPACE_M)
 	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	%GameList.add_child(grid)
 	for id in ids:
 		grid.add_child(_tile(id))
+
+
+## Quantos blocos vão para a linha de destaque em cima da grade.
+##
+## No celular, com a conta ímpar, o primeiro ocupa a largura toda: a grade de duas
+## colunas fecha sem buraco, e o jogo mais querido ganha o bloco maior.
+##
+## Na tela larga, nenhum. Um bloco só na largura toda virava uma faixa de 800 px
+## por 116, e com duas ou três sobras a linha de cima tinha blocos de três
+## larguras diferentes das de baixo. Numa grade de computador a última linha pela
+## metade é o normal, e é o que fica.
+static func featured_count(games: int, columns: int) -> int:
+	return games % columns if columns <= COLUMNS else 0
+
+
+## Duas colunas no celular, quatro na tela larga.
+static func grid_columns(viewport: Vector2) -> int:
+	return WIDE_COLUMNS if AppTabs.is_wide(viewport) else COLUMNS
 
 
 ## "7 na mesa", à direita do título, como no protótipo.
@@ -331,14 +373,41 @@ func _open_shop() -> void:
 	get_tree().change_scene_to_file(SHOP_SCENE)
 
 
-func _open_friends() -> void:
+func _open_friends() -> FriendsDrawer:
 	if _leaving or _drawer() != null:
-		return
+		return null
 	Sound.play(Sound.Cue.TAP)
 	var drawer := FriendsDrawer.new()
 	drawer.watch_requested.connect(_watch_friend)
 	drawer.invite_requested.connect(_invite_friend)
 	add_child(drawer)
+	return drawer
+
+
+## Um amigo da coluna da direita: a gaveta abre já na conversa com ele, como
+## tocar nele dentro da gaveta.
+func _open_friend(id: String) -> void:
+	var drawer := _open_friends()
+	if drawer != null:
+		drawer.open_chat(id)
+
+
+## A barra de abas foi para a esquerda ou voltou: a coluna da direita entra na
+## mesma linha (`AppTabs.docked`), à direita do conteúdo, ou sai com ela.
+func _dock_aside(side: bool) -> void:
+	%AppBar.show_shortcuts(not side)
+	if not side:
+		if _aside != null:
+			_aside.queue_free()
+			_aside = null
+		return
+	if _aside != null:
+		return
+	_aside = MenuAside.new()
+	_aside.friend_pressed.connect(_open_friend)
+	_aside.friends_pressed.connect(_open_friends)
+	_aside.missions_pressed.connect(_open_missions)
+	%Tabs.get_parent().add_child(_aside)
 
 
 ## Pela tela de entrar, como a partida guardada: é ela que sabe esperar a sala
@@ -471,6 +540,11 @@ func _show_daily() -> void:
 ## API ou de JSON é silêncio — e não conta como consultada, então a próxima volta
 ## ao menu tenta de novo.
 func _check_update() -> void:
+	# No navegador a versão é a da página: recarregar já traz a nova. A tela de
+	# versão nova ofereceria um APK, e o pacote por OTA nem baixa (o GitHub não
+	# libera o download para outra origem).
+	if OS.has_feature("web"):
+		return
 	var from_notice := _watch_updates()
 	var pending := Prefs.pending_update()
 	if not pending.is_empty():

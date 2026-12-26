@@ -113,11 +113,24 @@ services:
       timeout: 5s
       retries: 3
 
+  # A versão web do jogo (`app.cascapp.com.br` -> `http://web:8080` no túnel).
+  # Só arquivos: `tools/deploy_web.sh` põe cada versão em `web/<versão>/` e
+  # aponta o link `web/current` para ela. A pasta inteira é montada, e não a
+  # `current`, para a troca do link valer sem recriar o container.
+  web:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8096:8080"
+    volumes:
+      - ./web.Caddyfile:/etc/caddy/Caddyfile:ro
+      - ./web:/srv:ro
+
   # Túnel do Cloudflare, e não o Funnel: o ingresso do Funnel fica
   # em Nova York e um lance levava ~280 ms; a borda do Cloudflare fica em São
   # Paulo. As rotas (`relay.cascapp.com.br` -> `http://relay:8080`;
   # `api.cascapp.com.br` `^/api/` -> `http://pocketbase:8090` e `^/search$` ->
-  # `http://search:8093`) ficam
+  # `http://search:8093`; `app.cascapp.com.br` -> `http://web:8080`) ficam
   # no painel do Cloudflare (Zero Trust > Tunnels). O token mora no
   # `.env` (`CLOUDFLARE_TUNNEL_TOKEN`).
   tunnel:

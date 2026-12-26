@@ -32,6 +32,7 @@ func _ready() -> void:
 		get_tree().quit()
 		return
 	await _probe_game_picker()
+	await _probe_match_wide()
 	await _probe_favorite()
 	await _probe_tile_star()
 	await _probe_rejoin_offer()
@@ -317,6 +318,23 @@ func _probe_game_picker() -> void:
 			"com a conta par, a grade não tem destaque"
 		)
 
+	# Quatro colunas só na tela larga; o celular em pé e o tablet em pé ficam com duas.
+	_equals(menu.grid_columns(Vector2(432, 768)), 2, "celular: duas colunas")
+	_equals(menu.grid_columns(Vector2(600, 900)), 2, "tablet em pé: duas colunas")
+	_equals(menu.grid_columns(Vector2(1229, 768)), 4, "computador: quatro colunas")
+	_equals(menu._columns, 2, "a janela do teste é de celular, e a grade montou com duas")
+	_equals(menu.featured_count(9, 2), 1, "celular com conta ímpar: um destaque")
+	_equals(menu.featured_count(8, 2), 0, "celular com conta par: nenhum")
+	_equals(menu.featured_count(9, 4), 0, "tela larga: nenhum destaque, a última linha fica pela metade")
+
+	_probe_aside()
+	menu._dock_aside(true)
+	_check(not menu.find_child("FriendsButton", true, false).visible, "tela larga: sem a pílula de amigos em cima")
+	_check(not menu.find_child("MissionsButton", true, false).visible, "nem o alvo das missões")
+	_check(menu.find_child("CoinsButton", true, false).visible, "as moedas ficam")
+	menu._dock_aside(false)
+	_check(menu.find_child("FriendsButton", true, false).visible, "de volta ao celular, a pílula volta")
+
 	# A estrela é um segundo alvo dentro do bloco: guarda o jogo sem abrir a página e
 	# sem refazer a grade debaixo do dedo que acabou de tocar.
 	tiles[1].favorite_toggled.emit()
@@ -467,6 +485,17 @@ func _probe_game_page() -> void:
 	_equals(setup.mode, Game.Mode.HOTSEAT, "a página reabre no último modo do jogo")
 	setup.setup(Game.CHECKERS)
 	_equals(setup.mode, GameSetup.modes_for(Game.CHECKERS)[0], "e o outro jogo não herda a escolha")
+
+	# No computador não há "mesmo aparelho": a página não oferece, e quem jogou
+	# assim no celular reabre no primeiro modo.
+	Game.desktop = true
+	_check(Game.Mode.HOTSEAT not in GameSetup.modes_for(Game.CHESS), "no computador o xadrez não oferece o mesmo aparelho")
+	for entry: Dictionary in Game.GAMES:
+		if Game.Mode.HOTSEAT in entry.get("modes", []):
+			_check(Game.playable(entry["id"]), "e %s continua jogável" % entry["id"])
+	setup.setup(Game.CHESS)
+	_equals(setup.mode, GameSetup.modes_for(Game.CHESS)[0], "e a página reabre no primeiro modo")
+	Game.desktop = false
 	Prefs.forget_modes()
 	setup.setup(Game.CHESS)
 	var rhythms := setup._clock.find_children("*", "Button", true, false)
@@ -1184,3 +1213,159 @@ func _check(condition: bool, label: String) -> void:
 	else:
 		_failures += 1
 		printerr("  FAIL %s" % label)
+
+
+## A coluna da direita do menu na tela larga. Sem conta, um aviso em cada seção;
+## com conta, quem está online primeiro, até `MAX_FRIENDS`, e só as missões do dia.
+## O token é trocado e devolvido sem esperar quadro: nada chega a usá-lo na rede.
+func _probe_aside() -> void:
+	var saved_token := Account.token
+	var saved_list := Friends.list
+	var saved_online := Friends.online
+	var saved_missions := Account.missions
+	var aside := MenuAside.new()
+	add_child(aside)
+	Account.token = ""
+	aside.fill_friends()
+	aside.fill_missions()
+	_check(aside._friends.get_child(0) is Label, "sem conta, a coluna diz por que não há amigos")
+	_check(aside._missions.get_child(0) is Label, "e por que não há missões")
+
+	Account.token = "falso"
+	Friends.list = []
+	for index in 7:
+		Friends.list.append({"id": "f%d" % index, "name": "Amigo %d" % index, "look": {}})
+	Friends.online = {"f5": {}}
+	Account.missions = [
+		{"key": "d1", "track": "daily", "kind": "win", "target": 2, "progress": 2, "reward_coins": 40},
+		{"key": "d2", "track": "daily", "kind": "play", "target": 1, "progress": 0, "reward_coins": 25},
+		{"key": "p1", "track": "perm", "kind": "win", "target": 50, "progress": 3, "reward_coins": 100},
+	]
+	aside.fill_friends()
+	aside.fill_missions()
+	var rows := aside._friends.get_children()
+	_equals(rows.size(), MenuAside.MAX_FRIENDS, "no máximo cinco amigos")
+	_equals(rows[0].get_meta(&"friend_id"), "f5", "quem está online vem primeiro")
+	_equals(aside._online.text, "1 online", "e a conta de online no título")
+	var opened: Array[String] = []
+	aside.friend_pressed.connect(func(id: String) -> void: opened.append(id))
+	(rows[0] as Button).pressed.emit()
+	_equals(opened, ["f5"] as Array[String], "tocar no amigo pede a conversa com ele")
+	var cards := aside._missions.get_children()
+	_equals(cards.size(), 2, "só as missões do dia")
+	_check(cards[0].find_child("Claim", true, false) != null, "a completa tem o botão de resgatar")
+	_check(cards[1].find_child("Claim", true, false) == null, "a em andamento não")
+	_equals(aside._ready_count.text, "1 pronta", "e o título conta as prontas")
+	_equals(aside._all_friends.text, "Ver todos", "sem pedido, só \"Ver todos\"")
+	var saved_requests := Friends.requests
+	Friends.requests = {"incoming": [{"id": "r1"}, {"id": "r2"}], "outgoing": []}
+	aside.fill_friends()
+	_equals(aside._all_friends.text, "Ver todos · 2 pedidos", "os pedidos recebidos vão para o botão da gaveta")
+	Friends.requests = saved_requests
+
+	Account.token = saved_token
+	Friends.list = saved_list
+	Friends.online = saved_online
+	Account.missions = saved_missions
+	aside.free()
+
+
+## A partida de xadrez na tela larga: os lances e a fileira de encerrar vão para a
+## coluna da direita (`MatchAside`), e a faixa de baixo some. Estreitando, tudo
+## volta para baixo do tabuleiro. Num `SubViewport` porque quem decide é o tamanho
+## do viewport, e a janela do teste é de celular.
+func _key(code: Key) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	return event
+
+
+func _probe_match_wide() -> void:
+	Game.bot_level = 1
+	Game.bot_side = Board.Side.BLACK
+	Game.start_solo(Game.CHESS)
+	var stage := SubViewport.new()
+	stage.size = Vector2i(1280, 800)
+	add_child(stage)
+	var game: Node = load("res://scenes/match.tscn").instantiate()
+	stage.add_child(game)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+	_check(game._wide, "1280 de largura: a partida está na tela larga")
+	var aside: MatchAside = game._aside
+	_check(aside != null and aside.is_inside_tree(), "com a coluna da direita")
+	_check(aside.is_ancestor_of(game._end_row), "e a fileira de encerrar dentro dela")
+	_check(not game._moves_strip.visible, "a faixa de lances de baixo some")
+	for san in ["e4", "e5"]:
+		for move in game._ruleset.generate_moves(game._state):
+			if game._ruleset.notation(game._state, move) == san:
+				game._bot_pending = true
+				game._play(move, false)
+				break
+	_equals(aside.moves.moves, PackedStringArray(["e4", "e5"]), "a lista da coluna acompanha os lances")
+	var area: Control = game.get_node("%Board").get_parent()
+	var column: Control = area.get_parent()
+	_equals(column.custom_minimum_size.x, area.custom_minimum_size.y, "os cartões ficam da largura do tabuleiro")
+
+	# As setas andam pela partida sem mexer nela.
+	var board: BoardView = game.get_node("%Board")
+	var live_squares := (game._state.squares as PackedInt32Array).duplicate()
+	game._unhandled_key_input(_key(KEY_LEFT))
+	_equals(game._view_ply, 1, "← volta um lance")
+	_equals(aside.moves.viewing, 1, "e a lista contorna o lance mostrado")
+	_check(aside._viewing_hint.visible, "e avisa que é uma posição passada")
+	_check(board.state != game._state, "o tabuleiro mostra outra posição")
+	_equals(board.last_move, PackedInt32Array(game._state.history[0]["p"]), "com o lance que levou a ela marcado")
+	_equals(game._state.history.size(), 2, "e a partida segue com os dois lances")
+	game._unhandled_key_input(_key(KEY_HOME))
+	_equals(game._view_ply, 0, "Home vai ao começo")
+	_equals(board.last_move, PackedInt32Array(), "sem lance marcado")
+	game._unhandled_key_input(_key(KEY_LEFT))
+	_equals(game._view_ply, 0, "e ← no começo fica no começo")
+	game._unhandled_key_input(_key(KEY_END))
+	_equals(game._view_ply, -1, "End volta à posição de agora")
+	_equals(board.state.squares, live_squares, "com as peças de agora")
+	_check(not aside._viewing_hint.visible, "e sem o aviso")
+	aside.moves.picked.emit(1)
+	_equals(game._view_ply, 1, "tocar num lance da lista vai até ele")
+	game._on_square_tapped(Board.NO_SQUARE)
+	_equals(game._view_ply, -1, "e tocar no tabuleiro traz a posição de agora")
+	game._unhandled_key_input(_key(KEY_LEFT))
+	for move in game._ruleset.generate_moves(game._state):
+		if game._ruleset.notation(game._state, move) == "d4":
+			game._play(move, false)
+			break
+	_equals(game._view_ply, -1, "um lance novo volta à posição de agora")
+	_equals(board.state, game._state, "e o tabuleiro é o da partida")
+	_equals(aside.chat, null, "contra o bot não há conversa na coluna")
+
+	stage.size = Vector2i(432, 768)
+	await get_tree().process_frame
+	_check(not game._wide, "432 de largura: de volta ao celular")
+	_equals(game._aside, null, "sem coluna")
+	_equals(game._end_row.get_parent(), column, "a fileira de encerrar volta para baixo do tabuleiro")
+	_check(game._moves_strip.visible, "e a faixa de lances volta")
+	_equals(column.get_parent().get_parent().name, &"Shell", "e a área volta para o lugar")
+	_equals(game.get_node_or_null(^"%Board"), area.get_child(0), "e o %Board continua achável pelo nome")
+	game.set_process(false)
+	stage.queue_free()
+	await get_tree().process_frame
+
+	# Uma partida no mesmo aparelho que chegue ao computador (retomada) fica de pé.
+	Game.desktop = true
+	Game.start_hotseat(Game.CHECKERS)
+	stage = SubViewport.new()
+	stage.size = Vector2i(1280, 800)
+	add_child(stage)
+	game = load("res://scenes/match.tscn").instantiate()
+	stage.add_child(game)
+	await get_tree().process_frame
+	_check(not game._table_mode, "no computador não há modo mesa")
+	_check(not game.get_node("%TopTag").upside_down, "e o cartão de cima fica de pé")
+	game.set_process(false)
+	stage.queue_free()
+	await get_tree().process_frame
+	Game.desktop = false
+	Game.reset_to_menu()

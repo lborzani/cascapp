@@ -66,6 +66,20 @@ func _test_moves() -> bool:
 	scene._play(rules.generate_moves(scene._state)[0], false)
 	_equals(MatchRecorder.log_moves(scene), 1, "a revanche conta do começo")
 	_equals(MatchRecorder.log_moves(self), 0, "cena sem partida não quebra")
+	# O lance que veio pela rede: a hora da chegada fica guardada até ele entrar,
+	# e sai na linha dele.
+	MatchRecorder._on_move_arrived({"n": scene._state.history.size(), "seat": 1})
+	_check(MatchRecorder._arrivals.has(scene._state.history.size()), "a chegada pela rede fica guardada")
+	scene._play(rules.generate_moves(scene._state)[0], false)
+	_equals(MatchRecorder.log_moves(scene), 1, "o lance que chegou entra no log")
+	_check(MatchRecorder._arrivals.is_empty(), "e leva a hora da chegada junto")
+	var stamp := RegEx.create_from_string("^\\d{2}:\\d{2}:\\d{2}\\.\\d{3}$")
+	_check(stamp.search(MatchRecorder.clock()) != null, "a hora do log tem milissegundos (%s)" % MatchRecorder.clock())
+	MatchRecorder._reset_perf()
+	MatchRecorder._process(0.05)
+	MatchRecorder._process(0.02)
+	_equals(MatchRecorder.perf_line(), "desempenho: 29 quadros/s, o pior levou 50 ms", "a linha de desempenho")
+	MatchRecorder._reset_perf()
 	scene.queue_free()
 	await get_tree().process_frame
 

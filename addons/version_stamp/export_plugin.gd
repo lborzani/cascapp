@@ -40,7 +40,8 @@ func _export_begin(
 	print("VersionStamp: v%s" % version)
 
 
-## A versão do preset, ou a do projeto quando o preset não tem essa opção. O
+## A versão do preset. O da web não tem a opção, e leva a do preset Android: é a
+## mesma release. Sem nenhuma das duas vale a do projeto. O
 ## `has()` vem antes do `get_option()` de propósito: pedir uma opção que a
 ## plataforma não declara vira erro no console a cada exportação.
 func _version() -> String:
@@ -49,4 +50,10 @@ func _version() -> String:
 		var declared := str(get_option(OPTION)).strip_edges()
 		if not declared.is_empty():
 			return declared
+	var presets := ConfigFile.new()
+	if presets.load("res://export_presets.cfg") == OK:
+		for section in presets.get_sections():
+			var android := str(presets.get_value(section, OPTION, "")).strip_edges()
+			if not android.is_empty():
+				return android
 	return str(ProjectSettings.get_setting("application/config/version", ""))

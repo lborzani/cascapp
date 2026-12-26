@@ -36,6 +36,12 @@ var unread := 0:
 		unread = value
 		queue_redraw()
 
+## Na tela larga a conversa mora na coluna da partida (`MatchAside`), e este botão
+## some. Esta chamada diz se ela está à vista (`-> bool`). Com ela definida o
+## botão não conta o que chega — quem conta é a aba —, e com a conversa à vista
+## nada vai ao aviso: já está na lista.
+var docked := Callable()
+
 var _panel: ChatPanel = null
 
 
@@ -67,15 +73,18 @@ func open() -> ChatPanel:
 func _on_chat(entry: Dictionary) -> void:
 	var seat := int(entry["seat"])
 	var mine: bool = entry.get("mine", false)
-	if not mine and not _is_open():
+	var inline: bool = docked.is_valid() and docked.call()
+	if not mine and not _is_open() and not docked.is_valid():
 		unread += 1
 	if int(entry["kind"]) == ChatLog.Kind.EMOTE:
 		if seat == ChatLog.AUDIENCE:
-			_cheer(entry)
+			# O balão sai colado neste botão; escondido (tela larga), não há onde.
+			if is_visible_in_tree():
+				_cheer(entry)
+				return
+		elif _pop(seat, str(entry["text"])):
 			return
-		if _pop(seat, str(entry["text"])):
-			return
-	if _is_open() and not mine:
+	if inline or (_is_open() and not mine):
 		return
 	if notice != null:
 		notice.show_message(
@@ -196,6 +205,12 @@ func _draw() -> void:
 		var font := AppTheme.font(800)
 		var width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11).x
 		draw_string(font, spot + Vector2(-width * 0.5, 4.0), label, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, AppTheme.ACCENT_INK)
+
+
+## Fecha a gaveta, se aberta (a tela alargou e a conversa foi para a coluna).
+func close() -> void:
+	if _is_open():
+		_panel.dismiss()
 
 
 ## Aberta e não fechando: a gaveta que acabou de mandar ainda existe até o fim do

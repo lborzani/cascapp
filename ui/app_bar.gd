@@ -218,6 +218,16 @@ func _build_greeting() -> void:
 	set_online(0)
 
 
+## Mostra ou esconde os atalhos de amigos e de missões da saudação. Na tela larga
+## o menu tem a coluna da direita (`MenuAside`) com os dois à vista, e os atalhos
+## aqui em cima seriam a mesma coisa duas vezes. As moedas ficam: a coluna não
+## mostra o saldo.
+func show_shortcuts(shown: bool) -> void:
+	for button: Button in [_friends, _missions]:
+		if button != null:
+			button.visible = shown
+
+
 ## Quantos amigos estão online agora. Zero mostra só "Amigos": um "0 online" é uma
 ## notícia que não é notícia.
 func set_online(count: int) -> void:

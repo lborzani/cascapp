@@ -184,6 +184,13 @@ export function createRelay(options: RelayOptions = {}): Relay {
     (game) => gameNotice(game) !== null
   );
 
+  /**
+   * As listas são públicas, e a versão web do app as pede de outra origem (a
+   * página não mora no relay). Sem este cabeçalho o navegador recebe a resposta
+   * e a esconde do jogo, e as listas aparecem vazias.
+   */
+  const LIST_HEADERS = { 'content-type': 'application/json', 'access-control-allow-origin': '*' };
+
   const httpServer = http.createServer((request, response) => {
     // Lista pública de salas esperando alguém. Só entra quem pediu para
     // aparecer: uma partida aberta para um amigo continua invisível, e o código
@@ -200,7 +207,7 @@ export function createRelay(options: RelayOptions = {}): Relay {
           seats: room.capacity,
           taken: occupied(room),
         }));
-      response.writeHead(200, { 'content-type': 'application/json' });
+      response.writeHead(200, LIST_HEADERS);
       response.end(JSON.stringify({ rooms }));
       return;
     }
@@ -219,7 +226,7 @@ export function createRelay(options: RelayOptions = {}): Relay {
           taken: occupied(room),
           watchers: watchersOf(room).length,
         }));
-      response.writeHead(200, { 'content-type': 'application/json' });
+      response.writeHead(200, LIST_HEADERS);
       response.end(JSON.stringify({ rooms }));
       return;
     }
