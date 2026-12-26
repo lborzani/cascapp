@@ -166,7 +166,6 @@ func _draw() -> void:
 	draw_circle(c, 12.0, ink)
 
 	var held := _touches.values()
-	var labels := {"gas": "▲", "brake": "▼", "drift": "DRIFT"}
 	var pressed := {"gas": gas, "brake": brake, "drift": drift}
 	var font := get_theme_default_font()
 	for key: String in _buttons():
@@ -179,10 +178,16 @@ func _draw() -> void:
 		var on: bool = pressed[key] or held.has(key)
 		draw_circle(at, r, Color(1, 1, 1, 0.42) if on else shade)
 		draw_arc(at, r - 2.0, 0.0, TAU, 32, ink, 3.0, true)
-		var text: String = labels[key]
-		var font_size := 15 if text.length() > 1 else 26
-		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, font_size).x
-		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		if key == "drift":
+			var width := font.get_string_size("DRIFT", HORIZONTAL_ALIGNMENT_CENTER, -1, 15).x
+			draw_string(font, at + Vector2(-width * 0.5, 5.4), "DRIFT", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+			continue
+		# As setas são desenhadas: as fontes do app não têm ▲ nem ▼, e o navegador não
+		# empresta as do sistema.
+		var tip := -9.0 if key == "gas" else 9.0
+		draw_colored_polygon(
+			PackedVector2Array([at + Vector2(0.0, tip), at + Vector2(11.0, -tip), at + Vector2(-11.0, -tip)]), ink
+		)
 
 
 ## O botão do item: um aro apagado de mão vazia, e o ícone com aro aceso quando há um.

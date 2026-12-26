@@ -389,11 +389,14 @@ func _on_resized() -> void:
 
 ## Pede um quadro novo da mesa. Parada, ela não é redesenhada a cada quadro: a
 ## mesa de quem espera a vez do outro não gasta bateria.
+##
+## No navegador ela é redesenhada sempre: lá, com `UPDATE_ONCE`, a mesa e as bolas
+## não apareciam até alguém tocar na tela.
 func _render() -> void:
 	if _viewport == null:
 		return
 	_shine.visible = enabled and _stroke == null and not bare
-	var live := _playing or not _sinks.is_empty() or not _fingers.is_empty()
+	var live := _playing or not _sinks.is_empty() or not _fingers.is_empty() or OS.has_feature("web")
 	_viewport.render_target_update_mode = (
 		SubViewport.UPDATE_ALWAYS if live else SubViewport.UPDATE_ONCE
 	)
