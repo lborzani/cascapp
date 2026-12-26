@@ -456,7 +456,8 @@ func _race(track: String) -> void:
 			hits += 1
 			closest = minf(closest, event[4] - last.get(event[1], -INF))
 			last[event[1]] = event[4]
-	_check(hits > 3 and closest >= 2.0, "%d golpes, e ninguém leva dois em menos de 2 s (%.1f)" % [hits, closest])
+	# Um tick de folga: depois da Carta +4 a proteção é de 2 s exatos, e a soma dos ticks arredonda.
+	_check(hits > 3 and closest >= KartItems.CARD_TIME - KartPhysics.DT, "%d golpes, e ninguém leva dois em menos de 2 s (%.1f)" % [hits, closest])
 	_check(used.size() >= 6, "os bots usam: %s" % ", ".join(used.keys().map(func(kind: int) -> String: return "%s %d" % [KartItems.LABELS[kind], used[kind]])))
 	scene.queue_free()
 	await process_frame
