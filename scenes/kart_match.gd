@@ -196,6 +196,8 @@ func _ready() -> void:
 	camera = Camera3D.new()
 	camera.fov = FOV
 	camera.far = 700.0
+	# O padrão, 5 cm, gasta a profundidade do celular de perto, e o fundo da pista pisca.
+	camera.near = 0.3
 	add_child(camera)
 	_build_ui()
 	start_race()

@@ -193,6 +193,38 @@ def beam(soup, a, b, r, color, n=5):
 _texts = {}
 
 
+def thicken(obj, offset):
+    """A malha do texto com o traço engrossado. Cada contorno cheio vai sozinho, com os furos
+    dele: a barra do A começa dentro da perna, e a Blender a toma por furo e a afina até sumir."""
+    link = bpy.context.scene.collection.objects.link
+    whole = obj.to_curve(bpy.context.evaluated_depsgraph_get()).copy()
+    rings = [[p.co.to_2d() for p in s.bezier_points] for s in whole.splines]
+    pairs = lambda ring: list(zip(ring, ring[1:] + ring[:1]))  # noqa: E731
+    area = [sum(a.cross(b) for a, b in pairs(ring)) / 2 for ring in rings]
+    inside = lambda p, ring: sum((a.y > p.y) != (b.y > p.y) and p.x < a.x + (b.x - a.x) * (p.y - a.y) / (b.y - a.y) for a, b in pairs(ring)) % 2  # noqa: E731
+    groups = {k: [k] for k in range(len(rings)) if area[k] < 0}
+    for k in range(len(rings)):
+        if area[k] >= 0:
+            groups[min((g for g in groups if inside(rings[k][0], rings[g])), key=lambda g: -area[g])].append(k)
+    verts, faces = [], []
+    for group in groups.values():
+        part = whole.copy()
+        for k, s in reversed(list(enumerate(part.splines))):
+            if k not in group:
+                part.splines.remove(s)
+        part.offset = offset
+        one = bpy.data.objects.new("txt", part)
+        link(one)
+        me = bpy.data.meshes.new_from_object(one.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        faces += [[len(verts) + i for i in f.vertices] for f in me.polygons]
+        verts += [tuple(p.co) for p in me.vertices]
+        bpy.data.objects.remove(one)
+    bpy.data.objects.remove(obj)
+    me = bpy.data.meshes.new("txt")
+    me.from_pydata(verts, [], faces)
+    return me
+
+
 def text(soup, body, at, u, v, size, color, keep=1.0):
     """Texto plano centrado em `at`, com a linha ao longo de `u` e a altura em `v`. `keep`
     é a fração dos triângulos que fica, para o letreiro que se repete pela pista."""
@@ -201,20 +233,18 @@ def text(soup, body, at, u, v, size, color, keep=1.0):
         curve.body, curve.size, curve.resolution_u = body, 1.0, 1
         curve.align_x = curve.align_y = "CENTER"
         curve.font = bpy.data.fonts.load(FONT, check_existing=True)
-        curve.offset = 0.025  # a fonte variável abre no peso mais fino
         obj = bpy.data.objects.new("txt", curve)
         bpy.context.scene.collection.objects.link(obj)
-        me = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+        me = thicken(obj, 0.025)  # a fonte variável abre no peso mais fino
         if keep < 1:
-            bpy.data.objects.remove(obj)
             obj = bpy.data.objects.new("txt", me)
             bpy.context.scene.collection.objects.link(obj)
             obj.modifiers.new("less", "DECIMATE").ratio = keep
             me = bpy.data.meshes.new_from_object(obj.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+            bpy.data.objects.remove(obj)
         # O preenchimento da fonte deixa uns fios de uma letra à outra, que o letreiro grande mostra.
         thick = lambda f: f.area > 0.002 * max((me.vertices[a].co - me.vertices[b].co).length for a, b in f.edge_keys)  # noqa: E731
         _texts[body, keep] = ([tuple(p.co) for p in me.vertices], [tuple(f.vertices) for f in me.polygons if thick(f)])
-        bpy.data.objects.remove(obj)
     verts, faces = _texts[body, keep]
     at, u, v = V(at), V(u), V(v)
     for face in faces:
@@ -2260,10 +2290,11 @@ def cabinet(s, g, color, screen):
     """Outra máquina do salão, ao fundo, de frente para -y."""
     box(s, (-22, 0, -60), (22, 40, 60), "2b2760")
     box(s, (-24, -6, 60), (24, 40, 78), "322d6b")
-    g.poly([(-21, -6.2, 63), (21, -6.2, 63), (21, -6.2, 75), (-21, -6.2, 75)], color)
-    g.poly([(-17, -0.2, 22), (17, -0.2, 22), (17, -0.2, 52), (-17, -0.2, 52)], screen)
+    # A folga é grande de propósito: a 450 m, a profundidade do celular não separa 20 cm.
+    g.poly([(-21, -7.5, 63), (21, -7.5, 63), (21, -7.5, 75), (-21, -7.5, 75)], color)
+    g.poly([(-17, -1.5, 22), (17, -1.5, 22), (17, -1.5, 52), (-17, -1.5, 52)], screen)
     for x in (-23, 23):
-        g.poly([(x - 0.6, -0.4, -40), (x + 0.6, -0.4, -40), (x + 0.6, -0.4, 60), (x - 0.6, -0.4, 60)], color)
+        g.poly([(x - 0.6, -1.5, -40), (x + 0.6, -1.5, -40), (x + 0.6, -1.5, 60), (x - 0.6, -1.5, 60)], color)
 
 
 def wire_ramp(w, keys, color, balls=()):
