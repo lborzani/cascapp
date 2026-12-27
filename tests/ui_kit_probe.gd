@@ -73,6 +73,15 @@ func _probe_fonts() -> void:
 	)
 	_check(AppTheme.legacy_font(700) is SystemFont, "a fonte antiga continua disponível para o que é protegido")
 	_check(AppTheme.font(700) == AppTheme.font(700), "fontes em cache: a mesma instância a cada chamada")
+	var spare := AppTheme.symbols()
+	var signs := "".join(ChatLog.EMOTES) + "".join(TrucoRules.SUIT_SYMBOLS) + "→↔⇄▲▴▼▾★✓"
+	for signal_shown: Array in TrucoRules.SIGNALS:
+		signs += str(signal_shown[0])
+	for sign_used: String in signs:
+		_check(
+			spare.any(func(one: Font) -> bool: return one.has_char(sign_used.unicode_at(0))),
+			"a fonte reserva do navegador tem '%s'" % sign_used
+		)
 	for letter: String in ["ç", "ã", "é", "ô", "Ú"]:
 		var code := letter.unicode_at(0)
 		_check(

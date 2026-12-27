@@ -184,6 +184,9 @@ const FONT_BODY := "res://assets/fonts/Nunito-Variable.ttf"
 const FONT_DISPLAY := "res://assets/fonts/Fredoka-Variable.ttf"
 const FONT_MONO := "res://assets/fonts/IBMPlexMono-Medium.ttf"
 const FONT_MONO_BOLD := "res://assets/fonts/IBMPlexMono-SemiBold.ttf"
+## Recortes da Noto com os símbolos e emojis que as de cima não têm. Saem de
+## `tools/symbols_font.py`. O traço vem antes: o naipe da carta não é o do emoji.
+const FONT_SYMBOLS := ["res://assets/fonts/NotoSymbols-Subset.ttf", "res://assets/fonts/NotoColorEmoji-Subset.ttf"]
 
 
 static var _theme: Theme = null
@@ -238,6 +241,7 @@ static func font(weight: int, role := Role.BODY) -> Font:
 		# Corpo nunca abaixo de 600: a Nunito fina some sobre fundo escuro.
 		_:
 			result = _variable(FONT_BODY, clampi(weight + 200, 600, 900))
+	_add_symbols(result)
 	_fonts[key] = result
 	return result
 
@@ -248,6 +252,21 @@ static func _variable(path: String, weight: int) -> FontVariation:
 	var tag := TextServerManager.get_primary_interface().name_to_tag("wght")
 	variation.variation_opentype = {tag: weight}
 	return variation
+
+
+## No navegador não há fonte do sistema: o caractere que falta na fonte do app sai
+## como um quadrado com o código. Nos aparelhos o sistema já cobre, com os emojis
+## que a pessoa conhece, e por isso lá nada muda.
+static func _add_symbols(font_used: Font) -> void:
+	if OS.has_feature("web"):
+		font_used.fallbacks = symbols()
+
+
+static func symbols() -> Array[Font]:
+	var fonts: Array[Font] = []
+	for path: String in FONT_SYMBOLS:
+		fonts.append(load(path))
+	return fonts
 
 
 static func display(weight := 900) -> Font:
@@ -271,6 +290,7 @@ static func legacy_font(weight: int) -> Font:
 	system.font_weight = weight
 	system.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
 	system.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+	_add_symbols(system)
 	_legacy_fonts[weight] = system
 	return system
 
