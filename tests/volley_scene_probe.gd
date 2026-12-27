@@ -183,7 +183,7 @@ func _probe_match() -> bool:
 
 
 ## No quadro do golpe, o braço está na bola: do centro dela (raio 0,2 m) ao antebraço ou à
-## mão mais perto. Os bots jogam uma partida inteira.
+## mão mais perto. Os bots jogam uma partida inteira. E ninguém de pé enterra o pé.
 func _probe_contact() -> bool:
 	print("a mão na bola")
 	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
@@ -196,6 +196,7 @@ func _probe_contact() -> bool:
 	var before: Array = Prefs.history()
 	var gaps := {}
 	var hits := []
+	var lowest := 0.0
 	for i in 60 * 60 * 8:
 		# O sinal vem depois da conta e antes do desenho: o golpe visto aqui só está na tela
 		# no sinal seguinte.
@@ -203,6 +204,9 @@ func _probe_contact() -> bool:
 		for hit: Array in hits:
 			gaps.get_or_add(hit[0], []).append(_arm_gap(scene.players[hit[1]].avatar, hit[2]))
 		hits.clear()
+		for player: VolleyPlayer in scene.players:
+			if not player._was_lying:
+				lowest = minf(lowest, _sole(player.avatar))
 		for event in sim.events:
 			if event["type"] == "hit":
 				hits.append(["MERGULHO" if event["dive"] else VolleySim.Kind.keys()[event["kind"]], event["who"], sim.ball])
@@ -220,10 +224,23 @@ func _probe_contact() -> bool:
 		near += close
 		all += list.size()
 		print("      %-9s %3d golpes, %3d%% na mão, mediana %.2f m, pior %.2f m" % [name, list.size(), 100 * close / list.size(), list[list.size() / 2], list[-1]])
+	_check(lowest > -0.03, "os pés ficam em cima do chão (o mais fundo, %.3f m)" % lowest)
 	_check(all > 50 and near >= all * 0.9, "%d de %d golpes com o braço na bola" % [near, all])
 	scene.queue_free()
 	await process_frame
 	return true
+
+
+## A altura do ponto mais baixo dos pés: o calcanhar, embaixo do tornozelo, e o bico.
+func _sole(avatar: AvatarModel) -> float:
+	var low := 99.0
+	for side: String in ["l", "r"]:
+		var bone := avatar.skeleton.find_bone("foot_" + side)
+		var turned := avatar.skeleton.get_bone_global_pose(bone) * avatar.skeleton.get_bone_global_rest(bone).affine_inverse()
+		var ankle := avatar.skeleton.get_bone_global_rest(bone).origin
+		for spot: Vector3 in [Vector3(ankle.x, 0.0, 0.03), Vector3(ankle.x, 0.0, -0.12)]:
+			low = minf(low, (avatar.skeleton.global_transform * (turned * spot)).y)
+	return low
 
 
 func _arm_gap(avatar: AvatarModel, ball: Vector3) -> float:

@@ -14,9 +14,9 @@ const COLUMNS := 10
 ## As folhas: em cada uma, as jogadas de cima para baixo e de quantos em quantos ticks sai
 ## uma foto.
 const SHEETS := {
-	"andar": {"espera": 9, "corrida": 3, "recuo": 3, "pulo": 5},
+	"andar": {"espera": 9, "corrida": 3, "lado": 3, "recuo": 3, "pulo": 7},
 	"golpes": {"passe": 3, "levantamento": 3, "para_la": 3, "cortada": 4},
-	"extremos": {"bloqueio": 3, "mergulho": 4, "saque": 6},
+	"extremos": {"bloqueio": 3, "mergulho": 7, "saque": 6},
 	"ponto": {"comemora": 5, "lamenta": 8},
 }
 
@@ -124,6 +124,8 @@ func _drive(scene: Node3D, move: String, tick: int) -> void:
 	match move:
 		"corrida":
 			scene.pad.stick = Vector2(1.0, 0.0) if tick < 20 else Vector2.ZERO
+		"lado":
+			scene.pad.stick = Vector2(0.0, -1.0) if tick < 20 else Vector2.ZERO
 		"recuo":
 			scene.pad.stick = Vector2(-1.0, 0.0) if tick < 20 else Vector2.ZERO
 		"passe", "levantamento", "para_la":
