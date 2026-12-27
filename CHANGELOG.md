@@ -7,6 +7,14 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.14
+
+- Vôlei com movimentos novos: a mão vai até a bola, e cada golpe se prepara antes. Cortada, bloqueio, saque e mergulho têm cada um o seu gesto.
+- Os jogadores correm, pulam, caem e levantam com peso, e acompanham a bola com a cabeça.
+- Depois do ponto, cada um reage de um jeito: quem ganha pula, gira ou dança, e quem perde lamenta.
+- A bola achata na pancada e na areia.
+- A força, os tempos e as regras do vôlei continuam iguais.
+
 ## 1.99.13
 
 - Relatar um problema na partida ajuda mais: o relato agora leva os tempos da rede e do jogo, e fica mais fácil achar a causa de um atraso.
