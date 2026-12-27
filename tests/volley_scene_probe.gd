@@ -132,8 +132,25 @@ func _probe_play() -> bool:
 	await _frames(3)
 	_equals(me.swing, VolleySim.Kind.SPIKE, "BATER no ar corta")
 	_check(scene._fx._flash.visible and scene._fx._shake_left > 0.0, "a cortada estala e a câmera treme")
-	await _frames(30)
+	_check(_roundness(scene._ball) < 0.9, "e a bola achata (%.2f)" % _roundness(scene._ball))
+	await _frames(9)
+	_check(_roundness(scene._ball) > 0.99, "e em 0,15 s está redonda")
+	await _frames(21)
 	_check(is_zero_approx(scene.camera.h_offset) and not scene._fx._flash.visible, "e a câmera volta ao lugar")
+	var cheers := {}
+	var laments := {}
+	for turn in 12:
+		sim.score = [turn, 0]
+		scene._moods(0)
+		for team in 2:
+			var pair: Array = scene.players.filter(func(p: VolleyPlayer) -> bool: return sim.athletes[scene.players.find(p)].team == team)
+			if pair[0].act == pair[1].act:
+				_check(false, "a dupla não repete a reação (placar %d)" % turn)
+			for p: VolleyPlayer in pair:
+				(cheers if team == 0 else laments)[p.act] = true
+	_check(cheers.size() >= 3 and laments.size() >= 2, "%d comemorações e %d lamentos, sem a dupla repetir" % [cheers.size(), laments.size()])
+	sim.score = [0, 0]
+	scene._moods(-1)
 	scene.go_back()
 	await _frames(2)
 	var held := sim.ball
@@ -145,6 +162,17 @@ func _probe_play() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
+
+## O lado mais curto da bola sobre o mais comprido: 1 é redonda.
+func _roundness(ball: Node3D) -> float:
+	var low := 99.0
+	var high := 0.0
+	for k in 200:
+		var tip := (ball.basis * Vector3.UP.rotated(Vector3.RIGHT, k * 2.399).rotated(Vector3.UP, k * 0.71)).length()
+		low = minf(low, tip)
+		high = maxf(high, tip)
+	return low / high
 
 
 func _probe_match() -> bool:

@@ -39,14 +39,20 @@ const TURN_AWAY := 0.4
 ## Quanto dura o amortecer da queda (s).
 const CUSHION := 0.34
 
+## As reações ao ponto: pular, puxar o punho, girar de braços abertos e dançar; ou baixar a
+## cabeça, levar as mãos a ela e apoiá-las nos joelhos.
+enum Cheer {HOP, PUMP, SPIN, DANCE}
+enum Lament {SLUMP, HEAD, KNEES}
+
 ## Maior que a vida: na quadra inteira vista de longe, o avatar de 1,5 m sumia.
 const SIZE := 1.3
 
 var avatar: AvatarModel = null
 ## O nome de quem joga, em cima do avatar. Vazio some.
 var tag := NameTag.new()
-## Depois do ponto: 1 comemora, -1 lamenta, 0 joga.
+## Depois do ponto: 1 comemora, -1 lamenta, 0 joga; e qual das reações (`Cheer` ou `Lament`).
 var mood := 0
+var act := 0
 
 ## O avatar deita no mergulho em volta dos pés; este nó é quem inclina.
 var _tilt: Node3D = null
@@ -99,6 +105,12 @@ func _ready() -> void:
 
 func dress(look: Dictionary, color: Color) -> void:
 	avatar.dress(look, color)
+
+
+## O ponto acabou: `turn` escolhe a reação, e vizinhos dão reações diferentes.
+func react(to: int, turn := 0) -> void:
+	mood = to
+	act = posmod(turn, Cheer.size() if to > 0 else Lament.size())
 
 
 ## O golpe acertou a bola, que estava em `ball`.
@@ -282,6 +294,11 @@ func _face(a: VolleySim.Athlete, at: Vector3, flat: Vector3, lying: bool, touchi
 			facing = facing.rotated(Vector3.UP, signf(angle) * 0.65 * minf(absf(angle), PI - absf(angle)))
 	else:
 		_away = 0.0
+		if _reacting(speed) and not a.airborne():
+			# Meio de frente para a câmera, que vê a quadra de lado.
+			facing = (facing + Vector3(0.0, 0.0, 0.9)).normalized()
+			if mood > 0 and act == Cheer.SPIN:
+				facing = facing.rotated(Vector3.UP, _time * 7.0)
 	var rate := 40.0 if lying or touching else TURN_RATE
 	rotation.y = lerp_angle(rotation.y, atan2(-facing.x, -facing.z), 1.0 - exp(-delta * rate))
 	return -basis.z
@@ -382,13 +399,8 @@ func _body(target: Dictionary, a: VolleySim.Athlete, going: Vector3, tip: Vector
 				_legs_air(target, a, 0.0)
 		return Vector3.ZERO
 	var speed := going.length()
-	if mood > 0 and speed < 1.0:
-		# Pulinhos no lugar, com os braços para cima; cada um no seu compasso.
-		var hop := absf(sin(_time * 7.0 + position.z))
-		_trunk(target, 0.16)
-		_leg(target, "l", 0.5 * (1.0 - hop), -0.5 * (1.0 - hop))
-		_leg(target, "r", 0.5 * (1.0 - hop), -0.5 * (1.0 - hop))
-		return Vector3(0.0, 0.32 * hop - 0.06, 0.0)
+	if _reacting(speed):
+		return _body_react(target, going)
 	# Abaixa para a bola baixa e estica as pernas depois do contato.
 	var height := _goal.y - position.y
 	var crouch := 0.0
@@ -410,6 +422,46 @@ func _body(target: Dictionary, a: VolleySim.Athlete, going: Vector3, tip: Vector
 	return _legs_ground(crouch, going)
 
 
+## Reagindo ao ponto, e já parado.
+func _reacting(speed: float) -> bool:
+	return mood != 0 and speed < 1.0
+
+
+## Tronco e pernas da reação; devolve o deslocamento do quadril.
+func _body_react(target: Dictionary, going: Vector3) -> Vector3:
+	if mood < 0:
+		match act:
+			Lament.HEAD:
+				_trunk(target, -0.12)
+				return _legs_ground(-0.04, going)
+			Lament.KNEES:
+				_trunk(target, 0.85)
+				return _legs_ground(0.1, going)
+		_trunk(target, 0.32)
+		return _legs_ground(0.0, going)
+	match act:
+		Cheer.PUMP:
+			var pull := _pull()
+			_trunk(target, 0.05 + 0.3 * pull, -0.35 * pull)
+			return _legs_ground(0.16 * pull, going, 0.16)
+		Cheer.DANCE:
+			var sway := sin(_time * 7.0)
+			_trunk(target, 0.05, 0.25 * sway, Vector3(0.22 * sway, 0.0, 0.0))
+			return _legs_ground(0.06 * absf(sway), going) + Vector3(0.09 * sway, 0.0, 0.0)
+	# Pulinhos no lugar; girando, mais baixos.
+	var hop := absf(sin(_time * 7.0 + position.z))
+	_trunk(target, 0.05 if act == Cheer.SPIN else 0.16)
+	_leg(target, "l", 0.5 * (1.0 - hop), -0.5 * (1.0 - hop))
+	_leg(target, "r", 0.5 * (1.0 - hop), -0.5 * (1.0 - hop))
+	return Vector3(0.0, (0.14 if act == Cheer.SPIN else 0.32) * hop - 0.06, 0.0)
+
+
+## O punho que desce de uma vez e sobe devagar, de 0 (no alto) a 1.
+func _pull() -> float:
+	var at := fposmod(_time * 1.5, 1.0)
+	return smoothstep(0.0, 0.18, at) * (1.0 - smoothstep(0.55, 1.0, at))
+
+
 ## O tronco inclinado `lean` para a frente, com o ombro direito `twist` à frente (rad), e
 ## pendendo `tip` para onde ele aponta.
 func _trunk(target: Dictionary, lean: float, twist := 0.0, tip := Vector3.ZERO) -> void:
@@ -426,8 +478,14 @@ func _look(target: Dictionary, ball: Vector3, lying: bool) -> void:
 		return
 	if not _playing:
 		# Quem perdeu o ponto fica de cabeça baixa.
-		target["neck"] = Quaternion(Vector3.RIGHT, -0.5 if mood < 0 else -0.06)
-		target["head"] = Quaternion(Vector3.RIGHT, -0.75 if mood < 0 else 0.12)
+		var up := 0.12
+		var turn := 0.0
+		if mood < 0:
+			up = 0.4 if act == Lament.HEAD else -0.75
+			# "Não": a cabeça vai de um lado ao outro.
+			turn = 0.0 if act == Lament.SLUMP else 0.3 * sin(_time * 5.0)
+		target["neck"] = Quaternion(Vector3.RIGHT, up * 0.6)
+		target["head"] = Quaternion(Vector3.UP, turn) * Quaternion(Vector3.RIGHT, up)
 		return
 	var to := ball - avatar.joint("head", _turns, _shift)
 	var yaw := clampf(atan2(-to.x, -to.z), -1.1, 1.1)
@@ -517,13 +575,9 @@ func _arms_free(target: Dictionary, a: VolleySim.Athlete, going: Vector3) -> voi
 	if a.airborne():
 		_arm(target, "l", Vector3(-0.75, -0.4, -0.2), Vector3(-0.4, -0.3, -0.8))
 		_arm(target, "r", Vector3(0.75, -0.4, -0.2), Vector3(0.4, -0.3, -0.8))
-	elif mood > 0 and speed < 1.0:
-		var wave := 0.25 * sin(_time * 14.0)
-		_arm(target, "l", Vector3(-0.5, 0.9, -0.1), Vector3(-0.2 + wave, 1.0, -0.1))
-		_arm(target, "r", Vector3(0.5, 0.9, -0.1), Vector3(0.2 + wave, 1.0, -0.1))
-	elif mood < 0 and speed < 1.0:
-		_arm(target, "l", Vector3(-0.15, -1.0, -0.25), Vector3(-0.05, -1.0, -0.3))
-		_arm(target, "r", Vector3(0.15, -1.0, -0.25), Vector3(0.05, -1.0, -0.3))
+	elif _reacting(speed):
+		for side: float in [-1.0, 1.0]:
+			_arm_react(target, side)
 	else:
 		# À espera, as mãos soltas à frente da cintura; correndo de frente, cada braço vai com
 		# a perna do outro lado. Na queda e na freada, eles abrem para equilibrar.
@@ -535,6 +589,35 @@ func _arms_free(target: Dictionary, a: VolleySim.Athlete, going: Vector3) -> voi
 			var upper := Vector3((0.36 + open) * side, -0.9, -0.12 + sway).lerp(Vector3((0.28 + open) * side, -0.75, 1.0 * back), run)
 			var fore := Vector3((-0.12 + open) * side, -0.3 + sway, -0.9).lerp(Vector3(-0.15 * side, 0.15 - 0.75 * back, -0.75), run)
 			_arm(target, "l" if side < 0.0 else "r", upper, fore)
+
+
+## O braço `side` (-1 é o esquerdo) na reação ao ponto.
+func _arm_react(target: Dictionary, side: float) -> void:
+	var name := "l" if side < 0.0 else "r"
+	if mood < 0:
+		match act:
+			Lament.HEAD:
+				_hand_to(target, side, avatar.joint("head", _turns, _shift) + Vector3(0.13 * side, 0.17, -0.02), Vector3(side, 0.5, -0.3))
+			Lament.KNEES:
+				_hand_to(target, side, avatar.joint("shin_" + name, _turns, _shift) + Vector3(0.02 * side, 0.08, -0.07), Vector3(side, 0.0, 0.3))
+			_:
+				_arm(target, name, Vector3(0.15 * side, -1.0, -0.25), Vector3(0.05 * side, -1.0, -0.3))
+		return
+	match act:
+		Cheer.PUMP:
+			if side < 0.0:
+				_arm(target, name, Vector3(-0.5, -0.8, 0.2), Vector3(0.1, 0.0, -1.0))
+				return
+			var pull := _pull()
+			_arm(target, name, Vector3(0.35, 0.9, -0.3).lerp(Vector3(0.45, -0.8, 0.35), pull), Vector3(0.0, 1.0, -0.2).lerp(Vector3(0.0, 0.6, -0.9), pull))
+		Cheer.SPIN:
+			_arm(target, name, Vector3(side, 0.25, 0.0), Vector3(side, 0.45, 0.0))
+		Cheer.DANCE:
+			var raised := 0.5 + 0.5 * side * sin(_time * 7.0)
+			_arm(target, name, Vector3(0.6 * side, -0.6, -0.2).lerp(Vector3(0.45 * side, 0.9, -0.1), raised), Vector3(0.1 * side, 0.2, -0.9).lerp(Vector3(0.1 * side, 1.0, -0.1), raised))
+		_:
+			var wave := 0.25 * sin(_time * 14.0)
+			_arm(target, name, Vector3(0.5 * side, 0.9, -0.1), Vector3(0.2 * side + wave, 1.0, -0.1))
 
 
 ## Braço e antebraço apontados para `upper` e `fore`.

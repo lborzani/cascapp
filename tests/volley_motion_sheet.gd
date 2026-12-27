@@ -17,11 +17,12 @@ const SHEETS := {
 	"andar": {"espera": 9, "corrida": 3, "lado": 3, "recuo": 3, "pulo": 7},
 	"golpes": {"passe": 3, "levantamento": 3, "para_la": 3, "cortada": 4},
 	"extremos": {"bloqueio": 3, "mergulho": 7, "saque": 6},
-	"ponto": {"comemora": 5, "lamenta": 8},
+	"ponto": {"pula": 5, "punho": 5, "gira": 5, "danca": 5, "cabisbaixo": 5, "maos_na_cabeca": 5, "maos_no_joelho": 5},
+	"bola": {"achata": 1, "quica": 1},
 }
 
 ## Os ticks antes da primeira foto: o golpe cai no meio da tira.
-const SKIP := {"passe": 26, "levantamento": 38, "para_la": 38, "cortada": 32, "bloqueio": 4}
+const SKIP := {"passe": 26, "levantamento": 38, "para_la": 38, "cortada": 32, "bloqueio": 4, "achata": 49, "quica": 42}
 
 
 func _ready() -> void:
@@ -112,10 +113,14 @@ func _stage(scene: Node3D, move: String) -> void:
 			me.pos = Vector3(-6.5, 0.0, 1.0)
 			sim.goal = 7
 			sim._clock = 0.0
-		"comemora":
-			scene._moods(0)
-		"lamenta":
-			scene._moods(1)
+		"pula", "punho", "gira", "danca":
+			scene.players[0].react(1, ["pula", "punho", "gira", "danca"].find(move))
+		"cabisbaixo", "maos_na_cabeca", "maos_no_joelho":
+			scene.players[0].react(-1, ["cabisbaixo", "maos_na_cabeca", "maos_no_joelho"].find(move))
+		"achata":
+			_stage(scene, "cortada")
+		"quica":
+			sim.throw_ball(Vector3(-2.2, 1.2, 1.0), Vector2(-2.2, 1.0), 1.5)
 
 
 ## O que o jogador faz em cada tick da tira.
@@ -133,7 +138,7 @@ func _drive(scene: Node3D, move: String, tick: int) -> void:
 			var height := 1.0 if move == "passe" else 1.9
 			if sim.last != 0 and sim.ball_vel.y < 0.0 and sim.ball.y < height and sim.reaches(scene.me):
 				scene.pad._hit = true
-		"cortada":
+		"cortada", "achata":
 			if tick == 36:
 				scene.pad._jump = true
 			if tick > 40 and sim.last != 0 and sim.reaches(scene.me) and sim.ball.y < scene.me.pos.y + 2.15:

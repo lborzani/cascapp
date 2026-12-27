@@ -13,6 +13,9 @@ const TRAIL_SPEED := 11.0
 const SHAKE := 0.16
 const SHAKE_TIME := 0.22
 const FLASH_TIME := 0.18
+## Quanto a bola leva para voltar a ser redonda, e quanto ela achata no golpe mais forte.
+const SQUASH_TIME := 0.14
+const SQUASH := 0.45
 
 var camera: Camera3D = null
 
@@ -25,6 +28,9 @@ var _next := 0
 var _flash: MeshInstance3D = null
 var _flash_left := 0.0
 var _shake_left := 0.0
+var _squash_left := 0.0
+var _squash_axis := Vector3.UP
+var _squash_power := 0.0
 
 
 func _ready() -> void:
@@ -108,6 +114,28 @@ func smash(at: Vector3) -> void:
 	_shake_left = SHAKE_TIME
 
 
+## A bola achata ao longo de `axis`; `power` vai de 0 a 1.
+func squash(axis: Vector3, power: float) -> void:
+	if axis.length() < 0.001:
+		return
+	_squash_axis = axis.normalized()
+	_squash_power = clampf(power, 0.0, 1.0)
+	_squash_left = SQUASH_TIME
+
+
+## A forma da bola agora, por cima do giro dela: fica achatada um instante, passa um pouco
+## do ponto e volta.
+func ball_shape() -> Basis:
+	if _squash_left <= 0.0:
+		return Basis.IDENTITY
+	var back := clampf((1.0 - _squash_left / SQUASH_TIME - 0.35) / 0.65, 0.0, 1.0)
+	var along := 1.0 - SQUASH * _squash_power * (1.0 - back) * cos(back * PI * 1.5)
+	var side := 1.0 / sqrt(along)
+	# `side` em todas as direções e `along` só na do eixo.
+	var pull := _squash_axis * (along - side)
+	return Basis(Vector3(side, 0.0, 0.0) + pull * _squash_axis.x, Vector3(0.0, side, 0.0) + pull * _squash_axis.y, Vector3(0.0, 0.0, side) + pull * _squash_axis.z)
+
+
 ## Um quadro, com a bola onde ela é desenhada e a rapidez dela na conta.
 func follow(ball: Vector3, speed: float, delta: float) -> void:
 	# Um salto da bola (o saque voltou à mão) não vira risco na tela.
@@ -121,6 +149,7 @@ func follow(ball: Vector3, speed: float, delta: float) -> void:
 	_flash.visible = _flash_left > 0.0
 	if _flash.visible:
 		_flash.scale = Vector3.ONE * lerpf(1.25, 0.5, _flash_left / FLASH_TIME)
+	_squash_left = maxf(0.0, _squash_left - delta)
 	_shake_left = maxf(0.0, _shake_left - delta)
 	var force := SHAKE * _shake_left / SHAKE_TIME
 	camera.h_offset = randf_range(-force, force)

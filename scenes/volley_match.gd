@@ -476,6 +476,7 @@ func _physics_process(_delta: float) -> void:
 			"land":
 				var hard := view.hard
 				_fx.sand(Vector3(event["at"].x, 0.0, event["at"].y), 1.0 if hard else 0.4)
+				_fx.squash(Vector3.UP, 1.0 if hard else 0.6)
 				Sound.play(Sound.Cue.BUMP if _hard_floor else Sound.Cue.SAND)
 			"point":
 				_show_score()
@@ -542,8 +543,8 @@ func _process(delta: float) -> void:
 	if travel.length() > 0.001 and travel.length() < 1.0:
 		var axis := Vector3.UP.cross(travel)
 		if axis.length() > 0.0001:
-			_spin = Basis(axis.normalized(), travel.length() * 1.6) * _spin
-			_ball.basis = _spin.orthonormalized().scaled(Vector3.ONE * VolleySim.BALL_R)
+			_spin = (Basis(axis.normalized(), travel.length() * 1.6) * _spin).orthonormalized()
+	_ball.basis = _fx.ball_shape() * _spin.scaled(Vector3.ONE * VolleySim.BALL_R)
 	# A sombra encolhe com a altura; o círculo aperta quando a bola chega.
 	_ball_shadow.position = Vector3(ball.x, 0.03, ball.z)
 	_ball_shadow.scale = Vector3.ONE * (1.0 - 0.45 * clampf(ball.y / 5.0, 0.0, 1.0))
@@ -570,6 +571,7 @@ func _show_score(score: Array = sim.score) -> void:
 ## O golpe: o braço na bola, o som, e o estalo quando ele é forte.
 func _show_hit(event: Dictionary) -> void:
 	players[event["who"]].strike(event["kind"], _net.view.ball)
+	_fx.squash(_net.view.ball_vel, _net.view.ball_vel.length() / 14.0)
 	if event["kind"] in [VolleySim.Kind.SPIKE, VolleySim.Kind.BLOCK]:
 		_fx.smash(_net.view.ball)
 		Sound.play(Sound.Cue.SMASH)
@@ -595,10 +597,13 @@ func _show_point(team: int) -> void:
 	_count_pop.tween_property(_count, "modulate:a", 0.0, 0.2)
 
 
-## Quem ganhou o ponto comemora e quem perdeu lamenta; -1 é ninguém.
+## Quem ganhou o ponto comemora e quem perdeu lamenta; -1 é ninguém. A reação sai do placar:
+## é a mesma em todos os aparelhos, e os dois do time nunca repetem.
 func _moods(winner: int) -> void:
+	var turn: int = sim.score[0] * 5 + sim.score[1] * 7
 	for i in players.size():
-		players[i].mood = 0 if winner < 0 else (1 if sim.athletes[i].team == winner else -1)
+		var team := sim.athletes[i].team
+		players[i].react(0 if winner < 0 else (1 if team == winner else -1), turn + sim._members(team).find(i))
 
 
 ## A areia do mergulho e de quem cai do pulo.
