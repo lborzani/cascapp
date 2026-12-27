@@ -15,7 +15,7 @@ var _failures := 0
 
 
 func _initialize() -> void:
-	create_timer(120.0).timeout.connect(func() -> void:
+	create_timer(900.0).timeout.connect(func() -> void:
 		printerr("FALHOU: passou do prazo")
 		quit(1))
 	_run()
@@ -26,6 +26,7 @@ func _run() -> void:
 		_check(await _probe_camera(size) == true, "câmera %s conferida" % size)
 	_check(await _probe_play() == true, "jogo conferido")
 	_check(await _probe_match() == true, "partida conferida")
+	_check(await _probe_contact() == true, "contato conferido")
 	_check(await _probe_scenery() == true, "cenários conferidos")
 	if _failures == 0:
 		print("OK — cena do vôlei.")
@@ -179,6 +180,61 @@ func _probe_match() -> bool:
 	scene.queue_free()
 	await process_frame
 	return true
+
+
+## No quadro do golpe, o braço está na bola: do centro dela (raio 0,2 m) ao antebraço ou à
+## mão mais perto. Os bots jogam uma partida inteira.
+func _probe_contact() -> bool:
+	print("a mão na bola")
+	var scene: Node3D = load("res://scenes/volley_match.tscn").instantiate()
+	scene.autopilot = true
+	scene.level = 2
+	scene.points = 7
+	scene.match_seed = 11
+	root.add_child(scene)
+	var sim: VolleySim = scene.sim
+	var before: Array = Prefs.history()
+	var gaps := {}
+	var hits := []
+	for i in 60 * 60 * 8:
+		# O sinal vem depois da conta e antes do desenho: o golpe visto aqui só está na tela
+		# no sinal seguinte.
+		await process_frame
+		for hit: Array in hits:
+			gaps.get_or_add(hit[0], []).append(_arm_gap(scene.players[hit[1]].avatar, hit[2]))
+		hits.clear()
+		for event in sim.events:
+			if event["type"] == "hit":
+				hits.append(["MERGULHO" if event["dive"] else VolleySim.Kind.keys()[event["kind"]], event["who"], sim.ball])
+		if scene._result.visible:
+			break
+	# O histórico desta máquina volta como estava.
+	Prefs._file().set_value(Prefs.HISTORY_SECTION, Prefs.HISTORY_KEY, before)
+	Prefs._file().save(Prefs.PATH)
+	var near := 0
+	var all := 0
+	for name: String in gaps:
+		var list: Array = gaps[name]
+		list.sort()
+		var close := list.filter(func(gap: float) -> bool: return gap <= 0.35).size()
+		near += close
+		all += list.size()
+		print("      %-9s %3d golpes, %3d%% na mão, mediana %.2f m, pior %.2f m" % [name, list.size(), 100 * close / list.size(), list[list.size() / 2], list[-1]])
+	_check(all > 50 and near >= all * 0.9, "%d de %d golpes com o braço na bola" % [near, all])
+	scene.queue_free()
+	await process_frame
+	return true
+
+
+func _arm_gap(avatar: AvatarModel, ball: Vector3) -> float:
+	var gap := 99.0
+	for side: String in ["l", "r"]:
+		var elbow := avatar.bone_position("forearm_" + side)
+		var wrist := avatar.bone_position("hand_" + side)
+		# A mão não tem osso na ponta: 9 cm além do pulso.
+		var tip := wrist + (wrist - elbow).normalized() * 0.09
+		gap = minf(gap, Geometry3D.get_closest_point_to_segment(ball, elbow, tip).distance_to(ball))
+	return gap
 
 
 func _probe_scenery() -> bool:

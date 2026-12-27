@@ -133,17 +133,47 @@ func aim(bone: String, parent_w: Quaternion, target: Vector3) -> Quaternion:
 ## espaço do esqueleto), com o quadril deslocado de `shift` e o joelho dobrando
 ## para o lado de `knee`. Devolve [giro da coxa, giro da canela].
 func leg_to(side: String, shift: Vector3, ankle: Vector3, knee := Vector3.FORWARD) -> Array:
-	var hip := _bone_rest_origin("thigh_" + side) + shift
-	var thigh := _bone_rest_origin("shin_" + side).distance_to(_bone_rest_origin("thigh_" + side))
-	var shin := _bone_rest_origin("foot_" + side).distance_to(_bone_rest_origin("shin_" + side))
-	var to := ankle - hip
-	var reach := minf(to.length(), thigh + shin - 0.0001)
+	return _two_bones(["thigh_" + side, "shin_" + side, "foot_" + side], Quaternion.IDENTITY, _bone_rest_origin("thigh_" + side) + shift, ankle, knee)
+
+
+## Braço e antebraço de `side` que levam o pulso até `wrist` (no espaço do esqueleto),
+## ou o mais perto dele que o braço alcança. O ombro sai do tronco em `turns` e `shift`, e
+## o cotovelo dobra para o lado de `elbow`. Devolve [giro do braço, giro do antebraço].
+func arm_to(side: String, turns: Dictionary, shift: Vector3, wrist: Vector3, elbow: Vector3) -> Array:
+	return _two_bones(["upper_arm_" + side, "forearm_" + side, "hand_" + side], turns.get("chest", Quaternion.IDENTITY), joint("upper_arm_" + side, turns, shift), wrist, elbow)
+
+
+## Os dois ossos de `chain` (o terceiro é a ponta) de `root` até `target`, com a junta do
+## meio dobrando para `bend_to`.
+func _two_bones(chain: Array, parent_w: Quaternion, root: Vector3, target: Vector3, bend_to: Vector3) -> Array:
+	var first := _bone_rest_origin(chain[1]).distance_to(_bone_rest_origin(chain[0]))
+	var second := _bone_rest_origin(chain[2]).distance_to(_bone_rest_origin(chain[1]))
+	var to := target - root
+	var reach := clampf(to.length(), absf(first - second) + 0.0001, first + second - 0.0001)
 	var along := to.normalized()
-	var bend := (knee - along * knee.dot(along)).normalized()
-	var angle := acos(clampf((thigh * thigh + reach * reach - shin * shin) / (2.0 * thigh * reach), -1.0, 1.0))
-	var knee_at := hip + (along * cos(angle) + bend * sin(angle)) * thigh
-	var thigh_turn := aim("thigh_" + side, Quaternion.IDENTITY, knee_at - hip)
-	return [thigh_turn, aim("shin_" + side, thigh_turn, hip + along * reach - knee_at)]
+	var bend := (bend_to - along * bend_to.dot(along)).normalized()
+	var angle := acos(clampf((first * first + reach * reach - second * second) / (2.0 * first * reach), -1.0, 1.0))
+	var middle := root + (along * cos(angle) + bend * sin(angle)) * first
+	var turn := aim(chain[0], parent_w, middle - root)
+	return [turn, aim(chain[1], turn, root + along * reach - middle)]
+
+
+## Onde a cabeça de `bone` fica, no espaço do esqueleto, numa pose que ainda não foi posta.
+func joint(bone: String, turns: Dictionary, shift: Vector3) -> Vector3:
+	var index := skeleton.find_bone(bone)
+	var at := skeleton.get_bone_global_rest(index).origin
+	var parent := skeleton.get_bone_parent(index)
+	if parent < 0:
+		return at + shift
+	var turn := Quaternion.IDENTITY
+	var up := parent
+	# Osso sem giro acompanha o pai.
+	while up >= 0:
+		if turns.has(skeleton.get_bone_name(up)):
+			turn = turns[skeleton.get_bone_name(up)]
+			break
+		up = skeleton.get_bone_parent(up)
+	return joint(skeleton.get_bone_name(parent), turns, shift) + turn * (at - skeleton.get_bone_global_rest(parent).origin)
 
 
 func _bone_rest_origin(bone: String) -> Vector3:

@@ -520,9 +520,10 @@ func _keep() -> void:
 func _process(delta: float) -> void:
 	var view := _net.view
 	var f := Engine.get_physics_interpolation_fraction()
+	var ball := _ball_was.lerp(view.ball, f)
 	for i in players.size():
 		var at := _was[i].lerp(view.athletes[i].pos, f)
-		players[i].follow(view.athletes[i], at, delta)
+		players[i].follow(view, i, at, ball, delta)
 		if link != null:
 			players[i].tag.text = "" if i == mine or _is_bot(places[i]) else _person(places[i])
 		_shadows[i].position = Vector3(at.x, 0.02, at.z)
@@ -530,7 +531,6 @@ func _process(delta: float) -> void:
 	if link != null and _result.visible:
 		_refresh_again()
 	_foot.position = Vector3(players[mine].position.x, 0.03, players[mine].position.z)
-	var ball := _ball_was.lerp(view.ball, f)
 	var travel := ball - _ball.position
 	_ball.position = ball
 	_fx.follow(ball, view.ball_vel.length() if view.live else 0.0, delta)
@@ -567,8 +567,9 @@ func _show_score(score: Array = sim.score) -> void:
 		_scores[team].text = str(score[team])
 
 
-## O golpe: o som, e o estalo quando ele é forte.
+## O golpe: o braço na bola, o som, e o estalo quando ele é forte.
 func _show_hit(event: Dictionary) -> void:
+	players[event["who"]].strike(event["kind"], _net.view.ball)
 	if event["kind"] in [VolleySim.Kind.SPIKE, VolleySim.Kind.BLOCK]:
 		_fx.smash(_net.view.ball)
 		Sound.play(Sound.Cue.SMASH)
