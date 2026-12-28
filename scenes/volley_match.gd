@@ -35,6 +35,9 @@ const SKY := Color("9fe0f2")
 const CAMERA_AT := Vector3(0.0, 9.8, 15.0)
 const CAMERA_LOOK := Vector3(0.0, 0.4, 0.0)
 const FOV := 32.0
+## A proporção em que o `FOV`, que é o da altura, mostra a quadra e quem saca. Numa
+## tela mais quadrada a largura desta é que fica, e sobra em cima e embaixo.
+const FULL_ASPECT := 16.0 / 9.0
 
 ## A cor de cada time.
 const TEAM_COLORS := [Color("ff5c4a"), Color("3a7be8")]
@@ -624,6 +627,8 @@ func _build_world() -> void:
 	camera.fov = FOV
 	add_child(camera)
 	camera.look_at_from_position(CAMERA_AT, CAMERA_LOOK)
+	get_viewport().size_changed.connect(_fit_camera)
+	_fit_camera()
 	_light = Environment.new()
 	_light.background_mode = Environment.BG_COLOR
 	_light.background_color = SKY
@@ -634,6 +639,16 @@ func _build_world() -> void:
 	_sun = DirectionalLight3D.new()
 	_sun.rotation = Vector3(deg_to_rad(-50.0), deg_to_rad(-25.0), 0.0)
 	add_child(_sun)
+
+
+func _fit_camera() -> void:
+	var view := get_viewport().get_visible_rect().size
+	if view.x >= view.y * FULL_ASPECT:
+		camera.keep_aspect = Camera3D.KEEP_HEIGHT
+		camera.fov = FOV
+	else:
+		camera.keep_aspect = Camera3D.KEEP_WIDTH
+		camera.fov = rad_to_deg(2.0 * atan(tan(deg_to_rad(FOV) * 0.5) * FULL_ASPECT))
 
 
 ## A bola e o que se desenha em volta dela. O cenário entra com a partida.

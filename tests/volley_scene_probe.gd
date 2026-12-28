@@ -4,7 +4,7 @@ extends SceneTree
 ##
 ##   godot --headless --fixed-fps 60 --path . --script res://tests/volley_scene_probe.gd
 ##
-## O que se cobra: a câmera mostra a quadra, a rede e o alto do arco em 16:9 e em
+## O que se cobra: a câmera mostra a quadra, a rede e o alto do arco em 16:9, 4:3 e
 ## 20:9, sem os controles por cima de quem joga; o controle anda, pula e bate com
 ## dois dedos; a pergunta de sair para tudo; e uma partida inteira vai do saque ao
 ## cartão do fim, e recomeça.
@@ -22,7 +22,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 720)]:
+	for size: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 720), Vector2i(1024, 768)]:
 		_check(await _probe_camera(size) == true, "câmera %s conferida" % size)
 	_check(await _probe_play() == true, "jogo conferido")
 	_check(await _probe_match() == true, "partida conferida")
