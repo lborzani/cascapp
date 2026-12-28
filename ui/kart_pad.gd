@@ -16,7 +16,8 @@ extends Control
 ## Com itens, um botão a mais, ao lado do volante, mostra o que está na mão e o usa.
 ##
 ## No PC (e nos testes), o teclado dirige quando nenhum dedo está na tela:
-## setas ou WASD, espaço é o drift, e E usa o item.
+## setas ou WASD, espaço é o drift, e E usa o item. No computador cada controle
+## mostra a tecla dele.
 
 const WHEEL_R := 62.0
 const MARGIN := 26.0
@@ -24,6 +25,8 @@ const GAS_R := 46.0
 const SMALL_R := 34.0
 ## [member item] numa corrida sem itens: o botão não aparece.
 const NO_ITEMS := -2
+## A tecla escrita em cada botão.
+const KEYS := {"gas": "W", "brake": "S", "drift": "ESPAÇO", "item": "E"}
 const ICONS := "res://assets/kart/items/%s.png"
 
 var steer := 0.0
@@ -164,6 +167,8 @@ func _draw() -> void:
 		draw_line(c + d * 10.0, c + d * (WHEEL_R - 10.0), ink, 6.0, true)
 	draw_circle(c + Vector2.from_angle(-PI * 0.5 + angle) * (WHEEL_R - 6.0), 7.0, Color("ffd25a"))
 	draw_circle(c, 12.0, ink)
+	draw_key(self, c + Vector2(-WHEEL_R * 0.5, WHEEL_R), "A")
+	draw_key(self, c + Vector2(WHEEL_R * 0.5, WHEEL_R), "D")
 
 	var held := _touches.values()
 	var pressed := {"gas": gas, "brake": brake, "drift": drift}
@@ -174,6 +179,7 @@ func _draw() -> void:
 		var r: float = button[1]
 		if key == "item":
 			_draw_item(at, r, held.has(key))
+			draw_key(self, at + Vector2(0.0, r), KEYS[key])
 			continue
 		var on: bool = pressed[key] or held.has(key)
 		draw_circle(at, r, Color(1, 1, 1, 0.42) if on else shade)
@@ -181,6 +187,7 @@ func _draw() -> void:
 		if key == "drift":
 			var width := font.get_string_size("DRIFT", HORIZONTAL_ALIGNMENT_CENTER, -1, 15).x
 			draw_string(font, at + Vector2(-width * 0.5, 5.4), "DRIFT", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, ink)
+			draw_key(self, at + Vector2(0.0, r), KEYS[key])
 			continue
 		# As setas são desenhadas: as fontes do app não têm ▲ nem ▼, e o navegador não
 		# empresta as do sistema.
@@ -188,6 +195,19 @@ func _draw() -> void:
 		draw_colored_polygon(
 			PackedVector2Array([at + Vector2(0.0, tip), at + Vector2(11.0, -tip), at + Vector2(-11.0, -tip)]), ink
 		)
+		draw_key(self, at + Vector2(0.0, r), KEYS[key])
+
+
+## A tecla de um controle, em `at`: só no computador, onde há teclado. O `VolleyPad`
+## usa a mesma. Não lê `Game.desktop`: as provas do kart rodam sem os autoloads.
+static func draw_key(canvas: CanvasItem, at: Vector2, text: String) -> void:
+	if not OS.has_feature("pc") and (not OS.has_feature("web") or OS.has_feature("web_android") or OS.has_feature("web_ios")):
+		return
+	var font := AppTheme.font(800)
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x
+	var cap := Rect2(at - Vector2(width * 0.5 + 6.0, 9.0), Vector2(width + 12.0, 18.0))
+	canvas.draw_style_box(AppTheme.box(AppTheme.BACKGROUND, 5), cap)
+	canvas.draw_string(font, at + Vector2(-width * 0.5, 4.4), text, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, AppTheme.TEXT)
 
 
 ## O botão do item: um aro apagado de mão vazia, e o ícone com aro aceso quando há um.

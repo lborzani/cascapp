@@ -9,7 +9,8 @@ extends Control
 ## hora em que são apertados, e o aperto fica guardado até a conta o pegar
 ## ([method take_hit], [method take_jump]): um toque entre dois ticks não se perde.
 ##
-## No PC (e nos testes), setas ou WASD andam, J bate e K ou espaço pula.
+## No PC (e nos testes), setas ou WASD andam, J bate e K ou espaço pula. No
+## computador cada controle mostra a tecla dele.
 
 const STICK_R := 48.0
 ## O polegar tremendo no meio não anda.
@@ -130,6 +131,7 @@ func _draw() -> void:
 	draw_circle(center, STICK_R, shade)
 	draw_arc(center, STICK_R, 0.0, TAU, 40, Color(ink, 0.5), 2.5, true)
 	draw_circle(center + (stick * STICK_R if moving else Vector2.ZERO), 22.0, Color(ink, 0.75))
+	KartPad.draw_key(self, center + Vector2(0.0, STICK_R), "W A S D")
 	var font := AppTheme.display(700)
 	var buttons := _buttons()
 	for key: String in buttons:
@@ -141,3 +143,4 @@ func _draw() -> void:
 		var font_size := 17 if key == "hit" else 14
 		var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 		draw_string(font, at + Vector2(-width * 0.5, font_size * 0.36), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+		KartPad.draw_key(self, at + Vector2(0.0, r - 4.0), "J" if key == "hit" else "ESPAÇO")
