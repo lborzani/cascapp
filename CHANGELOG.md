@@ -7,6 +7,12 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.16
+
+- Ludo em telas mais quadradas, como a de um tablet: o nome de cada jogador aparece inteiro, sem cobrir o tabuleiro.
+- Metrópole: a cidade ocupa a tela de ponta a ponta.
+- Ajustes internos. Nada muda no jeito de jogar.
+
 ## 1.99.15
 
 - Vôlei em telas mais quadradas, como a de um tablet: a quadra aparece inteira, com quem vai sacar.
