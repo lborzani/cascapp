@@ -12,6 +12,7 @@ var _failures := 0
 
 func _ready() -> void:
 	_probe_textures()
+	_probe_blank()
 	_probe_portrait()
 	await _probe_panel()
 	if _failures == 0:
@@ -32,6 +33,27 @@ func _probe_textures() -> void:
 		"calça e calçado não entram no busto: a mesma textura")
 	_check(AvatarBust.texture({"hair": "hair_short", "ball": "ball_wood"}) == AvatarBust.texture(plain),
 		"o padrão escrito ou omitido, e item que não é do avatar, dão a mesma textura")
+
+
+## O navegador às vezes gravava o busto vazio, e ele ficava assim para sempre.
+func _probe_blank() -> void:
+	print("busto vazio")
+	var look := {"hair": "hair_bun", "top_color": "top_color_3"}
+	var path := "%s/%s.png" % [AvatarBust.DIR, AvatarBust.key_of(look)]
+	var kept := FileAccess.get_file_as_bytes(path)
+	DirAccess.make_dir_recursive_absolute(AvatarBust.DIR)
+	var image := Image.create(4, 4, false, Image.FORMAT_RGBA8)
+	image.save_png(path)
+	_check(AvatarBust.texture(look).get_width() == 1, "o PNG vazio do disco não vale")
+	AvatarBust._textures.erase(AvatarBust.key_of(look))
+	image.set_pixel(1, 1, Color.RED)
+	image.save_png(path)
+	_check(AvatarBust.texture(look).get_width() == 4, "o desenhado vale")
+	AvatarBust._textures.erase(AvatarBust.key_of(look))
+	if kept.is_empty():
+		DirAccess.remove_absolute(path)
+	else:
+		FileAccess.open(path, FileAccess.WRITE).store_buffer(kept)
 
 
 func _probe_portrait() -> void:

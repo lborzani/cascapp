@@ -20,6 +20,9 @@ const FOV := 32.0
 ## Sobe quando o enquadramento ou a luz mudam: entra na chave, e o PNG velho do
 ## disco deixa de valer.
 const VERSION := 2
+## Quantos quadros esperar o busto aparecer. No navegador o primeiro às vezes sai
+## vazio, e gravado assim o avatar ficava em branco para sempre.
+const TRIES := 60
 
 static var _rig: AvatarBust = null
 static var _textures := {}
@@ -41,7 +44,8 @@ static func texture(look: Dictionary) -> Texture2D:
 	var path := "%s/%s.png" % [DIR, key]
 	if FileAccess.file_exists(path):
 		var image := Image.load_from_file(path)
-		if image != null and not image.is_empty():
+		# Um PNG vazio, gravado por uma versão antiga, conta como não existir.
+		if is_drawn(image):
 			picture.set_image(image)
 			return picture
 	if DisplayServer.get_name() != "headless":
@@ -92,11 +96,18 @@ func _process(_delta: float) -> void:
 func _render(job: Array) -> void:
 	_busy = true
 	_model.dress(job[1], Color(Cosmetics.COLORS[Cosmetics.TOP_COLOR][0]))
-	_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-	await RenderingServer.frame_post_draw
-	var image := _viewport.get_texture().get_image()
-	if image != null and not image.is_empty():
-		(_textures[job[0]] as ImageTexture).set_image(image)
-		DirAccess.make_dir_recursive_absolute(DIR)
-		image.save_png("%s/%s.png" % [DIR, job[0]])
+	for attempt in TRIES:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+		await RenderingServer.frame_post_draw
+		var image := _viewport.get_texture().get_image()
+		if is_drawn(image):
+			(_textures[job[0]] as ImageTexture).set_image(image)
+			DirAccess.make_dir_recursive_absolute(DIR)
+			image.save_png("%s/%s.png" % [DIR, job[0]])
+			break
 	_busy = false
+
+
+## `false` para a imagem que não existe ou em que nada foi desenhado.
+static func is_drawn(image: Image) -> bool:
+	return image != null and not image.is_empty() and not image.is_invisible()
