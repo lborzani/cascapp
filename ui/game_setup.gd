@@ -599,6 +599,7 @@ func _select_title(index: int) -> void:
 	Game.chess_level = clampi(index, 0, Bot.CHESS_LEVELS.size() - 1)
 	_title_label.text = Bot.level_label(Game.CHESS, Game.chess_level)
 	_elo_label.text = Bot.level_elo(Game.CHESS, Game.chess_level)
+	_elo_label.visible = not _elo_label.text.is_empty()
 	_levels.get_child(0).disabled = Game.chess_level == 0
 	_levels.get_child(2).disabled = Game.chess_level == Bot.CHESS_LEVELS.size() - 1
 

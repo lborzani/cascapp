@@ -115,9 +115,10 @@ static func level_label(game_id: StringName, index: int) -> String:
 	return str(all[clampi(index, 0, all.size() - 1)]["label"])
 
 
-## "Elo 2500", ou "Elo ~800" para quem não é o Stockfish. Vazio fora do xadrez.
+## "Elo 2500", ou "Elo ~800" para quem não é o Stockfish. Vazio fora do xadrez, e no
+## navegador: lá não há Stockfish, quem joga é a busca própria, e o Elo não vale.
 static func level_elo(game_id: StringName, index: int) -> String:
-	if game_id != &"chess":
+	if game_id != &"chess" or OS.has_feature("web"):
 		return ""
 	var level: Dictionary = CHESS_LEVELS[clampi(index, 0, CHESS_LEVELS.size() - 1)]
 	return "Elo %s" % str(level.get("shown", level["elo"]))
