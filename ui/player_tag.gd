@@ -11,14 +11,16 @@ extends Control
 ## - **etiqueta** (`Shape.TAG`), nas telas deitadas: um retângulo curto que se
 ##   ancora ao lugar do jogador — a pilha dele no Uno, o canto do tabuleiro no
 ##   Ludo. Ali o nome precisa estar **junto do que é dele**, e uma coluna de
-##   cartões num canto obriga a procurar duas vezes.
+##   cartões num canto obriga a procurar duas vezes;
+## - **linha** (`Shape.LINE`): só "nome · detalhe" numa pílula, sem bolacha nem
+##   bolinhas, para onde a etiqueta não cabe.
 ##
 ## O avatar é a bolacha do tema: a peça do jogo dentro dela nas partidas de
 ## tabuleiro, a inicial do nome nas outras. A vez acende o anel da bolacha e a
 ## borda da etiqueta — dois sinais, porque um cartão aceso é lido de relance e
 ## uma borda sozinha se perde num fundo escuro.
 
-enum Shape { STRIP, TAG }
+enum Shape { STRIP, TAG, LINE }
 
 const HEIGHT := 64.0
 const HEIGHT_TAG := 42.0
@@ -252,7 +254,10 @@ func _notification(what: int) -> void:
 
 
 func _apply_shape() -> void:
-	custom_minimum_size = Vector2(0, HEIGHT if shape == Shape.STRIP else HEIGHT_TAG)
+	custom_minimum_size = Vector2(0, [HEIGHT, HEIGHT_TAG, 0.0][shape])
+	_coaster.visible = shape != Shape.LINE
+	if _cover != null:
+		_cover.visible = shape != Shape.LINE
 	_layout()
 	queue_redraw()
 
@@ -298,11 +303,30 @@ func _sync_cover() -> void:
 	_cover = ProfileCover.rounded(look, AppTheme.RADIUS_LARGE)
 	(_cover.get_child(0) as ProfileCover).text_below = true
 	_cover.show_behind_parent = true
+	_cover.visible = shape != Shape.LINE
 	_cover.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	add_child(_cover)
 
 
+## A forma `LINE`: a letra encolhe até o texto caber na pílula.
+func _draw_line() -> void:
+	draw_style_box(AppTheme.box(AppTheme.ACCENT if active else AppTheme.SURFACE_HIGH, int(size.y * 0.5)), Rect2(Vector2.ZERO, size))
+	var text := title if subtitle.is_empty() else "%s · %s" % [title, subtitle]
+	var face := AppTheme.font(800)
+	var room := size.x - size.y * 0.7
+	var body := 14
+	while body > 9 and face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, body).x > room:
+		body -= 1
+	draw_string(
+		face, Vector2((size.x - room) * 0.5, size.y * 0.5 + body * 0.36), text,
+		HORIZONTAL_ALIGNMENT_CENTER, room, body, AppTheme.ACCENT_INK if active else AppTheme.TEXT
+	)
+
+
 func _draw() -> void:
+	if shape == Shape.LINE:
+		_draw_line()
+		return
 	var background := _background()
 	if _cover != null:
 		# A capa aparece pelo fundo, escurecida pelo próprio fundo translúcido.

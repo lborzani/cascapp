@@ -3682,6 +3682,7 @@ func _test_battleship() -> void:
 
 	scene.free()
 	await _test_battleship_wide()
+	await _test_ludo_tags()
 
 
 ## No computador o mar fica com a altura da tela, e o resto vai para o lado dele.
@@ -3722,6 +3723,29 @@ func _test_battleship_wide() -> void:
 	await get_tree().process_frame
 	_equals(start.size.x, 392.0, "e no celular vai de margem a margem")
 	stage.free()
+
+
+## Sem lado para as etiquetas (16:9, 4:3), o nome vai para dentro do canto da cor;
+## com lado (celular deitado), a etiqueta fica fora do tabuleiro.
+func _test_ludo_tags() -> void:
+	for view: Vector2i in [Vector2i(768, 432), Vector2i(768, 576), Vector2i(936, 432)]:
+		var stage := SubViewport.new()
+		stage.size = view
+		add_child(stage)
+		var scene := preload("res://scenes/ludo_match.tscn").instantiate()
+		stage.add_child(scene)
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var outside := view.x > 900
+		for player in scene._tags.size():
+			var tag: PlayerTag = scene._tags[player]
+			var place := Rect2(tag.position, tag.size)
+			_equals(tag.shape, PlayerTag.Shape.TAG if outside else PlayerTag.Shape.LINE, "forma da etiqueta em %s" % view)
+			if outside:
+				_check(not place.intersects(scene._board.board_rect()), "a etiqueta %d não cobre o tabuleiro" % player)
+			else:
+				_check(scene._board.yard_band(player).grow(0.5).encloses(place), "o nome %d fica na faixa da cor" % player)
+		stage.free()
 
 
 ## Devolve a vez ao jogador e resolve o tiro nos dois toques.

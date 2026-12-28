@@ -357,6 +357,16 @@ func yard_rect(player: int) -> Rect2:
 	)
 
 
+## A faixa da cor acima do pátio, no canto de um jogador: onde o nome dele cabe
+## sem cobrir peão nem casa.
+func yard_band(player: int) -> Rect2:
+	_layout()
+	var band := Rect2(
+		_origin + Vector2(YARD[player]) * _cell, Vector2(6.0, (6.0 - YARD_INNER) * 0.5) * _cell
+	)
+	return band.grow(-_cell * 0.12)
+
+
 func _rect(cell: Vector2i) -> Rect2:
 	return Rect2(_origin + Vector2(cell) * _cell, Vector2.ONE * _cell)
 

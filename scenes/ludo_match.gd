@@ -50,9 +50,9 @@ extends TableMatch
 ## lado do tabuleiro, e um tamanho que muda com o texto faria o canto dançar.
 const TAG_SIZE := Vector2(176, 56)
 ## O vão entre a etiqueta e a moldura do tabuleiro, e a largura abaixo da qual
-## o nome deixa de caber.
+## "Vermelho", "você" e as bolinhas deixam de caber.
 const TAG_GAP := 8.0
-const TAG_MIN_WIDTH := 120.0
+const TAG_MIN_WIDTH := 160.0
 ## Pausa entre o dado parar e o que ele causa — o lance automático, ou a vez
 ## passando.
 ##
@@ -571,7 +571,7 @@ func _build_tags() -> void:
 
 ## Cada etiqueta fica do lado de fora do curral da cor dela: os cantos da esquerda
 ## empurram para a esquerda, os da direita para a direita. Se não couber fora do
-## tabuleiro — tela estreita —, ela encosta na borda em vez de sumir.
+## tabuleiro — tela 16:9 ou mais quadrada —, ela vira uma linha dentro do canto da cor.
 func _place_tags() -> void:
 	# Do lado de fora da moldura, nunca por cima dela: a etiqueta encolhe até o
 	# vão que sobra entre a borda da tela e o tabuleiro.
@@ -581,11 +581,18 @@ func _place_tags() -> void:
 		var yard := _board.yard_rect(player)
 		var on_left: bool = LudoView.YARD[player].x == 0
 		var room := frame.position.x - TAG_GAP if on_left else _board.size.x - frame.end.x - TAG_GAP
-		var width := clampf(room, TAG_MIN_WIDTH, TAG_SIZE.x)
+		if room < TAG_MIN_WIDTH:
+			var band := _board.yard_band(player)
+			tag.shape = PlayerTag.Shape.LINE
+			tag.size = band.size
+			tag.position = band.position
+			continue
+		tag.shape = PlayerTag.Shape.TAG
+		var width := minf(room, TAG_SIZE.x)
 		var x := frame.position.x - TAG_GAP - width if on_left else frame.end.x + TAG_GAP
 		tag.size = Vector2(width, TAG_SIZE.y)
 		tag.position = Vector2(
-			clampf(x, 0.0, maxf(0.0, _board.size.x - width)),
+			x,
 			clampf(
 				yard.get_center().y - TAG_SIZE.y * 0.5,
 				0.0, maxf(0.0, _board.size.y - TAG_SIZE.y)
