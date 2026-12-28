@@ -49,6 +49,7 @@ func _ready() -> void:
 	%BackButton.pressed.connect(_back_to_game)
 	_dress_band()
 	%CopyButton.pressed.connect(_copy_code)
+	%LinkButton.pressed.connect(_copy_link)
 	%QrButton.pressed.connect(_toggle_qr)
 	# Só onde há rádio para isso: num aparelho sem Bluetooth LE o botão prometeria
 	# uma partida que não acontece.
@@ -96,6 +97,8 @@ func _open_room() -> void:
 	%QrCode.payload = payload
 	%HostHint.text = _host_hint()
 	%StatusLabel.text = "Abrindo a sala…"
+	# O link abre o navegador, e o navegador não tem Bluetooth.
+	%LinkButton.visible = not _bluetooth
 	if _bluetooth_button != null:
 		_bluetooth_button.text = "Voltar para a internet" if _bluetooth else "Sem internet? Jogar por Bluetooth"
 
@@ -198,6 +201,13 @@ func _copy_code() -> void:
 	DisplayServer.clipboard_set(_code)
 	Sound.play(Sound.Cue.TAP)
 	%Toast.show_message("Código %s copiado." % _code, Banner.Kind.INFO)
+
+
+## O convite inteiro: quem recebe toca e cai na sala, sem instalar nada.
+func _copy_link() -> void:
+	DisplayServer.clipboard_set(Pairing.INVITE_URL + _code)
+	Sound.play(Sound.Cue.TAP)
+	%Toast.show_message("Link copiado. Mande para quem vai jogar.", Banner.Kind.INFO)
 
 
 ## O QR começa escondido. Ele ocupa meia tela e serve a um caminho só — o outro

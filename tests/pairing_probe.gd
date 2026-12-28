@@ -855,6 +855,8 @@ func _probe_host() -> void:
 	screen.get_node("%CopyButton").pressed.emit()
 	if DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
 		_equals(DisplayServer.clipboard_get(), code, "Copiar leva o código para a área de transferência")
+		screen.get_node("%LinkButton").pressed.emit()
+		_equals(CodeInput.from_link(DisplayServer.clipboard_get()), code, "e o link de convite leva o mesmo código")
 	_equals(screen.get_node("%Seats").capacity, maxi(Game.players_of(), 2), "a mesa tem a lotação do jogo")
 	_check(screen.get_node("%Seats").present.has(0), "com o anfitrião sentado")
 
@@ -1106,6 +1108,9 @@ func _probe_bluetooth() -> void:
 	_equals(offline.get("bluetooth"), true, "o da sala sem internet pede")
 	_equals(offline.get("code"), "ABC234", "com o mesmo código")
 	_equals(Pairing.parse_payload("XDM3|chess|ABC234|X"), {}, "quarto campo desconhecido é recusado")
+	_equals(CodeInput.from_link(Pairing.INVITE_URL + "abc234&utm=x"), "ABC234", "o link de convite traz o código")
+	for bad in ["", "?fps", "?sala=ABC", "?sala=ABC 23", "?sala=%22;aler"]:
+		_equals(CodeInput.from_link(bad), "", "link sem código válido não é convite: %s" % bad)
 
 	# Sem o plugin, como neste PC, ninguém oferece o que não vai acontecer.
 	Game.reset_to_menu()

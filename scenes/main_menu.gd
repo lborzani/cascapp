@@ -707,7 +707,14 @@ func _show_gate(offer: Dictionary, start := false) -> void:
 ## enquanto a câmera estava aberta, o resultado sobreviveu no plugin e o pareamento
 ## continua na tela de entrar, em vez de o jogador voltar ao menu sem entender o
 ## que aconteceu.
+##
+## O convite por link do navegador segue o mesmo caminho.
 func _resume_pending_scan() -> bool:
+	var linked := Pairing.take_link_code()
+	if not linked.is_empty():
+		Game.join_info = {"code": linked}
+		get_tree().change_scene_to_file(JOIN_SCENE)
+		return true
 	var pending := Pairing.qr_scanner.take_pending()
 	if pending.is_empty():
 		return false

@@ -34,6 +34,8 @@ const BLUETOOTH_FLAG := "B"
 ## Sem 0/O/1/I: estes códigos são lidos de uma tela e digitados à mão.
 const CODE_ALPHABET := "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 const CODE_LENGTH := 6
+## O convite por link: a versão do navegador abre e entra direto na sala.
+const INVITE_URL := "https://app.cascapp.com.br/?sala="
 
 var nfc: NfcBridge
 var qr_scanner: QrScannerBridge
@@ -98,6 +100,17 @@ static func parse_payload(text: String) -> Dictionary:
 	if parts.size() == 4:
 		info["bluetooth"] = true
 	return info
+
+
+## O convite com que a página foi aberta, uma vez só: ele sai do endereço, e voltar
+## ao menu ou recarregar não entra na sala de novo.
+func take_link_code() -> String:
+	if not OS.has_feature("web"):
+		return ""
+	var code := CodeInput.from_link(str(JavaScriptBridge.eval("location.search", true)))
+	if not code.is_empty():
+		JavaScriptBridge.eval("history.replaceState(null, '', location.pathname)", true)
+	return code
 
 
 static func generate_code() -> String:

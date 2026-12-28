@@ -37,7 +37,6 @@ func _init() -> void:
 	custom_minimum_size.y = HEIGHT
 	_edit = LineEdit.new()
 	_edit.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_edit.max_length = LENGTH
 	_edit.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_edit.context_menu_enabled = true
 	_edit.caret_blink = true
@@ -73,9 +72,22 @@ func numeric() -> void:
 	_edit.virtual_keyboard_type = LineEdit.KEYBOARD_TYPE_NUMBER
 
 
+## O código da sala de um convite por link (`Pairing.INVITE_URL`), ou vazio.
+static func from_link(url: String) -> String:
+	if not "sala=" in url:
+		return ""
+	var code := url.get_slice("sala=", 1).left(LENGTH).to_upper()
+	return code if code.length() == LENGTH and clean(code) == code else ""
+
+
 ## Maiúsculas e só letras e números, no tamanho do código. É a porta: o resto do
 ## app pode contar com o que sai daqui.
+##
+## Do convite por link colado inteiro fica só o código.
 static func clean(raw: String) -> String:
+	var linked := from_link(raw)
+	if not linked.is_empty():
+		return linked
 	var kept := ""
 	for character in raw.to_upper():
 		if character.is_valid_int() or character.to_upper() != character.to_lower():

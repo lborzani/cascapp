@@ -535,6 +535,7 @@ func _probe_seats() -> void:
 func _probe_code_input() -> void:
 	print("código em seis casas")
 	_equals(CodeInput.clean("ab-12cd9"), "AB12CD", "colar limpa e corta no tamanho do código")
+	_equals(CodeInput.clean("Vem! https://app.cascapp.com.br/?sala=ABC234"), "ABC234", "do link de convite fica só o código")
 	_equals(CodeInput.clean("  d k 4 "), "DK4", "espaço não conta")
 	var field := CodeInput.new()
 	root.add_child(field)
