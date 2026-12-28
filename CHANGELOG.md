@@ -7,6 +7,12 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.15
+
+- Vôlei em telas mais quadradas, como a de um tablet: a quadra aparece inteira, com quem vai sacar.
+- Truco: o botão de pedir truco não atravessa mais a tela.
+- Ajustes internos. Nada muda no jeito de jogar.
+
 ## 1.99.14
 
 - Vôlei com movimentos novos: a mão vai até a bola, e cada golpe se prepara antes. Cortada, bloqueio, saque e mergulho têm cada um o seu gesto.
