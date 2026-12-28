@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<!-- A página do app.cascapp.com.br. O export da Godot (preset "Web") troca os `$GODOT_…`. -->
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+<meta name="description" content="Xadrez, damas, Uno, truco, sinuca, kart e mais: jogue com os amigos.">
+<meta name="theme-color" content="#15122b">
+<title>Cascapp</title>
+<style>
+html, body, #canvas { margin: 0; padding: 0; border: 0; }
+body { background: #15122b; color: #fff; overflow: hidden; touch-action: none; }
+#canvas { display: block; }
+#canvas:focus { outline: none; }
+#status {
+	position: absolute; inset: 0; background: #15122b;
+	display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px;
+	font: 700 16px/1.4 ui-rounded, "Nunito", system-ui, sans-serif; text-align: center;
+}
+#status img { width: min(256px, 50vh); height: auto; }
+#bar { width: min(280px, 70vw); height: 10px; border-radius: 5px; background: #2d2757; overflow: hidden; }
+#bar div { width: 0; height: 100%; border-radius: 5px; background: #c8f53c; transition: width .2s; }
+#text { margin: 0; max-width: min(420px, 85vw); color: #b9b2e0; }
+#retry {
+	font: inherit; color: #15122b; background: #c8f53c; border: 0; border-radius: 12px;
+	padding: 12px 24px; cursor: pointer;
+}
+[hidden] { display: none !important; }
+</style>
+<script>
+// Pede ao navegador para não apagar o user:// sozinho: a semente da conta mora lá.
+navigator.storage?.persist?.();
+// Ao mostrar cada quadro, o motor pergunta à placa se o recorte (SCISSOR_TEST) está ligado,
+// e a página para até ela responder: no Vôlei, mais de 10 ms por quadro. Aqui a resposta é a
+// última ordem que ele deu.
+if (window.WebGL2RenderingContext) {
+	const SCISSOR_TEST = 0x0C11, gl = WebGL2RenderingContext.prototype;
+	const {enable, disable, getParameter} = gl;
+	gl.enable = function (cap) { if (cap === SCISSOR_TEST) this.scissorOn = true; enable.call(this, cap); };
+	gl.disable = function (cap) { if (cap === SCISSOR_TEST) this.scissorOn = false; disable.call(this, cap); };
+	gl.getParameter = function (name) { return name === SCISSOR_TEST ? !!this.scissorOn : getParameter.call(this, name); };
+}
+// app.cascapp.com.br/?fps mostra quadros por segundo, o pior 5% dos intervalos e a GPU.
+if (new URLSearchParams(location.search).has('fps')) addEventListener('load', () => {
+	const box = document.createElement('div');
+	box.style.cssText = 'position:fixed;left:4px;bottom:4px;z-index:9;padding:3px 6px;background:#000b;color:#cf3;font:11px monospace;pointer-events:none;white-space:pre';
+	document.body.append(box);
+	const gl = document.createElement('canvas').getContext('webgl');
+	const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+	const gpu = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : '?';
+	let gaps = [], last = 0, shown = 0;
+	requestAnimationFrame(function tick(now) {
+		if (last) gaps.push(now - last);
+		last = now;
+		if (now - shown > 1000 && gaps.length) {
+			const sum = gaps.reduce((a, b) => a + b, 0);
+			gaps.sort((a, b) => a - b);
+			const canvas = document.querySelector('canvas');
+			box.textContent = Math.round(1000 * gaps.length / sum) + ' fps  pior ' + Math.round(gaps[Math.floor(gaps.length * 0.95)]) + ' ms  ' + canvas.width + 'x' + canvas.height + '\n' + gpu;
+			gaps = []; shown = now;
+		}
+		requestAnimationFrame(tick);
+	});
+});
+</script>
+$GODOT_HEAD_INCLUDE
+</head>
+<body>
+<canvas id="canvas"></canvas>
+<div id="status">
+	<img src="$GODOT_SPLASH" alt="Cascapp">
+	<div id="bar" role="progressbar" aria-label="Carregando" aria-valuemin="0" aria-valuemax="100"><div></div></div>
+	<p id="text" role="status">Carregando…</p>
+	<button id="retry" hidden onclick="location.reload()">Tentar de novo</button>
+	<noscript>O Cascapp precisa de JavaScript para abrir.</noscript>
+</div>
+<script src="$GODOT_URL"></script>
+<script>
+(() => {
+	const $ = (id) => document.getElementById(id);
+	const fail = (message, detail) => {
+		console.error(detail);
+		$('bar').hidden = true;
+		$('text').textContent = message;
+		$('retry').hidden = false;
+	};
+	// Sem o index.js (internet caiu no meio) não há `Engine`.
+	if (!window.Engine) return fail('Não consegui baixar o jogo. Confira a internet.', 'index.js não carregou');
+	const missing = Engine.getMissingFeatures({threads: $GODOT_THREADS_ENABLED});
+	if (missing.length) {
+		return fail('Este navegador não consegue abrir o Cascapp. Atualize-o, ou use o Chrome, o Edge ou o Firefox.', missing.join('\n'));
+	}
+	let done = 0;
+	new Engine($GODOT_CONFIG).startGame({
+		onProgress(current, total) {
+			if (!total) return;
+			done = Math.min(100, Math.round(100 * current / total));
+			$('bar').firstElementChild.style.width = done + '%';
+			$('bar').setAttribute('aria-valuenow', done);
+			$('text').textContent = done < 100 ? 'Carregando… ' + done + '%' : 'Abrindo o jogo…';
+		},
+	}).then(() => $('status').remove(), (error) => fail(
+		done < 100 ? 'Não consegui baixar o jogo. Confira a internet.' : 'O jogo não abriu neste navegador.', error
+	));
+})();
+</script>
+</body>
+</html>
