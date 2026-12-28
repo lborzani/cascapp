@@ -292,7 +292,7 @@ var _city: MonopolyCity = null
 ## O pote do Descanso na praça do centro. Ver `_build_pot`.
 var _pot: Node3D = null
 ## O material das peças do kit (casa e hotel): a cor vem dos vértices.
-var _kit_material: StandardMaterial3D = null
+var _kit_material: ShaderMaterial = null
 
 var _target_yaw := 0.0
 var _yaw := 0.0
@@ -391,7 +391,9 @@ func _build_environment() -> void:
 	# sombra comprida é o que diz que a peça **tem altura** numa projeção
 	# ortogonal, que por definição não dá essa pista sozinha.
 	sun.rotation_degrees = Vector3(-38.0, -50.0, 0.0)
-	sun.light_energy = 1.0
+	# No `gl_compatibility` (celular e navegador) a luz com sombra é somada já em
+	# sRGB, e a energia cheia estourava o tampo bege para branco.
+	sun.light_energy = 0.45 if RenderingServer.get_current_rendering_method() == "gl_compatibility" else 1.0
 	sun.shadow_enabled = true
 	# Sombra suave e curta: é um brinquedo em cima de uma mesa, não uma paisagem.
 	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
