@@ -710,10 +710,11 @@ func _show_gate(offer: Dictionary, start := false) -> void:
 ##
 ## O convite por link do navegador segue o mesmo caminho.
 func _resume_pending_scan() -> bool:
+	# Na abertura fria a árvore ainda está montando o menu: a troca espera o quadro.
 	var linked := Pairing.take_link_code()
 	if not linked.is_empty():
 		Game.join_info = {"code": linked}
-		get_tree().change_scene_to_file(JOIN_SCENE)
+		get_tree().change_scene_to_file.call_deferred(JOIN_SCENE)
 		return true
 	var pending := Pairing.qr_scanner.take_pending()
 	if pending.is_empty():
@@ -722,5 +723,5 @@ func _resume_pending_scan() -> bool:
 	if info.is_empty():
 		return false
 	Game.join_info = info
-	get_tree().change_scene_to_file(JOIN_SCENE)
+	get_tree().change_scene_to_file.call_deferred(JOIN_SCENE)
 	return true
