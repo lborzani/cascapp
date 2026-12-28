@@ -18,7 +18,7 @@ done
 
 pasta=$(mktemp -d)
 trap 'rm -rf "$pasta"' EXIT
-cp "$origem"/index.* "$pasta"
+cp "$origem"/index.* tools/web/manifest.json tools/web/icon-*.png "$pasta"
 
 # O Cloudflare guarda o `.js` por 4 horas, e um `index.js` de uma versão com o
 # `.wasm` de outra não abre. A versão no endereço faz de cada release um arquivo.

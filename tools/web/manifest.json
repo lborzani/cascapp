@@ -1,0 +1,18 @@
+{
+	"id": "/",
+	"start_url": "/",
+	"scope": "/",
+	"name": "Cascapp",
+	"short_name": "Cascapp",
+	"description": "Xadrez, damas, Uno, truco, sinuca, kart e mais: jogue com os amigos.",
+	"lang": "pt-BR",
+	"display": "standalone",
+	"background_color": "#15122b",
+	"theme_color": "#15122b",
+	"categories": ["games"],
+	"icons": [
+		{"src": "icon-192.png", "sizes": "192x192", "type": "image/png"},
+		{"src": "icon-512.png", "sizes": "512x512", "type": "image/png"},
+		{"src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"}
+	]
+}
