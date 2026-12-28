@@ -46,6 +46,8 @@ const FEATURED_HEIGHT := 116.0
 ## Colunas da grade no celular e na tela larga.
 const COLUMNS := 2
 const WIDE_COLUMNS := 4
+## O bloco mais estreito em que o nome mais comprido cabe (`GameTile.TITLE_MIN`).
+const TILE_MIN_WIDTH := 136.0
 
 var _leaving := false
 ## A tela de versão nova obrigatória, enquanto está na tela.
@@ -189,9 +191,13 @@ static func featured_count(games: int, columns: int) -> int:
 	return games % columns if columns <= COLUMNS else 0
 
 
-## Duas colunas no celular, quatro na tela larga.
+## Duas colunas no celular; na tela larga, até quatro: quantas couberem ao lado da
+## barra e da coluna de amigos com "Batalha naval" inteiro no bloco.
 static func grid_columns(viewport: Vector2) -> int:
-	return WIDE_COLUMNS if AppTabs.is_wide(viewport) else COLUMNS
+	if not AppTabs.is_wide(viewport):
+		return COLUMNS
+	var room := viewport.x - AppTabs.SIDE_WIDTH - MenuAside.WIDTH - AppTheme.SCREEN_PAD * 2.0
+	return clampi(int((room + AppTheme.SPACE_M) / (TILE_MIN_WIDTH + AppTheme.SPACE_M)), COLUMNS, WIDE_COLUMNS)
 
 
 ## "7 na mesa", à direita do título, como no protótipo.

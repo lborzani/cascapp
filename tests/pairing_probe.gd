@@ -322,6 +322,12 @@ func _probe_game_picker() -> void:
 	_equals(menu.grid_columns(Vector2(432, 768)), 2, "celular: duas colunas")
 	_equals(menu.grid_columns(Vector2(600, 900)), 2, "tablet em pé: duas colunas")
 	_equals(menu.grid_columns(Vector2(1229, 768)), 4, "computador: quatro colunas")
+	_equals(menu.grid_columns(Vector2(1024, 768)), 3, "janela de 1024: três, para o nome caber")
+	_check(
+		AppTheme.display(700).get_string_size("Batalha naval", HORIZONTAL_ALIGNMENT_LEFT, -1, GameTile.TITLE_MIN).x
+			<= menu.TILE_MIN_WIDTH - GameTile.PAD * 2.0,
+		"e o nome mais comprido cabe no bloco mais estreito"
+	)
 	_equals(menu._columns, 2, "a janela do teste é de celular, e a grade montou com duas")
 	_equals(menu.featured_count(9, 2), 1, "celular com conta ímpar: um destaque")
 	_equals(menu.featured_count(8, 2), 0, "celular com conta par: nenhum")

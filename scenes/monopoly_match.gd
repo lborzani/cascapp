@@ -62,8 +62,10 @@ extends TableMatch
 ## de altura: um quarto da tela para seis números. Deitada, a tela sobra em largura
 ## e falta em altura, e a faixa embaixo devolve essa coluna ao tabuleiro.
 const RAIL_HEIGHT := 64
-## Folga do painel flutuante em relação ao canto.
+## Folga entre os blocos flutuantes.
 const PANEL_MARGIN := 10
+## Folga deles até a borda da tela. O tabuleiro não tem nenhuma: vai de ponta a ponta.
+const EDGE_MARGIN := 18
 ## Largura do painel de escritura.
 ##
 ## Vem do próprio painel, e não de um número escrito aqui. Eram dois: 168 nesta
@@ -184,8 +186,6 @@ func _build_layout() -> void:
 
 	var safe := SafeAreaMargin.new()
 	safe.set_anchors_preset(Control.PRESET_FULL_RECT)
-	for side in ["left", "right", "top", "bottom"]:
-		safe.add_theme_constant_override("margin_" + side, 8)
 	add_child(safe)
 
 	var row := HBoxContainer.new()
@@ -251,25 +251,25 @@ func _build_layout() -> void:
 	_recenter.visible = false
 	_recenter.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	_recenter.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_recenter.offset_left = PANEL_MARGIN
+	_recenter.offset_left = EDGE_MARGIN
 	# A largura é escrita, e não deixada ao conteúdo: com âncoras nos dois cantos
 	# esquerdos, o retângulo sai de `offset_right - offset_left`, e o zero que um
 	# preset deixa ali dá **largura negativa**. O botão nasceu como uma lasca de
 	# três pixels no canto da tela.
-	_recenter.offset_right = PANEL_MARGIN + RECENTER_WIDTH
+	_recenter.offset_right = EDGE_MARGIN + RECENTER_WIDTH
 	# Logo acima da faixa dos jogadores.
-	_recenter.offset_top = -(PANEL_MARGIN * 2 + RAIL_HEIGHT + 28)
-	_recenter.offset_bottom = -(PANEL_MARGIN * 2 + RAIL_HEIGHT)
+	_recenter.offset_top = -(EDGE_MARGIN + PANEL_MARGIN + RAIL_HEIGHT + 28)
+	_recenter.offset_bottom = -(EDGE_MARGIN + PANEL_MARGIN + RAIL_HEIGHT)
 	_recenter.pressed.connect(func() -> void: _board.recenter())
 	stage.add_child(_recenter)
 
 	_panel = MonopolyPanel.new()
 	_panel.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
 	_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_panel.offset_left = -(PANEL_MARGIN + PANEL_WIDTH)
-	_panel.offset_top = PANEL_MARGIN
-	_panel.offset_right = -PANEL_MARGIN
-	_panel.offset_bottom = -(PANEL_MARGIN * 3 + RAIL_HEIGHT + BAR_HEIGHT)
+	_panel.offset_left = -(EDGE_MARGIN + PANEL_WIDTH)
+	_panel.offset_top = EDGE_MARGIN
+	_panel.offset_right = -EDGE_MARGIN
+	_panel.offset_bottom = -(EDGE_MARGIN + PANEL_MARGIN * 2 + RAIL_HEIGHT + BAR_HEIGHT)
 	_panel.naming(_player_label)
 	_panel.folded = true
 	_panel.tile_chosen.connect(_on_tile_tapped)
@@ -287,10 +287,10 @@ func _build_layout() -> void:
 	# 127. A barra e a escritura sobem a altura da faixa.
 	_rail = HBoxContainer.new()
 	_rail.set_anchors_preset(Control.PRESET_BOTTOM_WIDE)
-	_rail.offset_left = PANEL_MARGIN
-	_rail.offset_right = -PANEL_MARGIN
-	_rail.offset_top = -(PANEL_MARGIN + RAIL_HEIGHT)
-	_rail.offset_bottom = -PANEL_MARGIN
+	_rail.offset_left = EDGE_MARGIN
+	_rail.offset_right = -EDGE_MARGIN
+	_rail.offset_top = -(EDGE_MARGIN + RAIL_HEIGHT)
+	_rail.offset_bottom = -EDGE_MARGIN
 	_rail.add_theme_constant_override("separation", AppTheme.SPACE_S)
 	stage.add_child(_rail)
 
@@ -466,11 +466,11 @@ func _build_bar(stage: Control) -> void:
 	bar.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	bar.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	bar.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	bar.offset_left = -(PANEL_MARGIN + BAR_WIDTH)
-	bar.offset_right = -PANEL_MARGIN
+	bar.offset_left = -(EDGE_MARGIN + BAR_WIDTH)
+	bar.offset_right = -EDGE_MARGIN
 	# Logo acima da faixa dos jogadores, que ocupa a largura toda embaixo.
-	bar.offset_top = -(PANEL_MARGIN * 2 + RAIL_HEIGHT + BAR_HEIGHT)
-	bar.offset_bottom = -(PANEL_MARGIN * 2 + RAIL_HEIGHT)
+	bar.offset_top = -(EDGE_MARGIN + PANEL_MARGIN + RAIL_HEIGHT + BAR_HEIGHT)
+	bar.offset_bottom = -(EDGE_MARGIN + PANEL_MARGIN + RAIL_HEIGHT)
 	var style := AppTheme.box(
 		Color(AppTheme.SURFACE, 0.96), AppTheme.RADIUS_LARGE, AppTheme.BORDER, 1
 	)
@@ -709,7 +709,7 @@ func _fit_panel() -> void:
 		_panel.offset_bottom = _panel.offset_top
 		return
 	_panel.anchor_bottom = 1.0
-	_panel.offset_bottom = -(PANEL_MARGIN * 3 + RAIL_HEIGHT + maxf(float(BAR_HEIGHT), _bar.size.y))
+	_panel.offset_bottom = -(EDGE_MARGIN + PANEL_MARGIN * 2 + RAIL_HEIGHT + maxf(float(BAR_HEIGHT), _bar.size.y))
 
 
 ## Rola os dois dados e joga o lance que eles formam.
@@ -1454,7 +1454,7 @@ func _fit_under_bar() -> void:
 		return
 	var room := _match_bar.size.y
 	if _panel != null:
-		_panel.offset_top = room + PANEL_MARGIN - 8.0
+		_panel.offset_top = room + PANEL_MARGIN
 
 
 ## O gesto de voltar fecha a mesa de troca quando ela está aberta; fora dela,
