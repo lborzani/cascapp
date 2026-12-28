@@ -92,14 +92,16 @@ $GODOT_HEAD_INCLUDE
 	if (missing.length) {
 		return fail('Este navegador não consegue abrir o Cascapp. Atualize-o, ou use o Chrome, o Edge ou o Firefox.', missing.join('\n'));
 	}
+	// O motor ainda avisa do progresso uma vez depois de abrir, com a tela já fora da página.
+	const bar = $('bar'), text = $('text');
 	let done = 0;
 	new Engine($GODOT_CONFIG).startGame({
 		onProgress(current, total) {
 			if (!total) return;
 			done = Math.min(100, Math.round(100 * current / total));
-			$('bar').firstElementChild.style.width = done + '%';
-			$('bar').setAttribute('aria-valuenow', done);
-			$('text').textContent = done < 100 ? 'Carregando… ' + done + '%' : 'Abrindo o jogo…';
+			bar.firstElementChild.style.width = done + '%';
+			bar.setAttribute('aria-valuenow', done);
+			text.textContent = done < 100 ? 'Carregando… ' + done + '%' : 'Abrindo o jogo…';
 		},
 	}).then(() => $('status').remove(), (error) => fail(
 		done < 100 ? 'Não consegui baixar o jogo. Confira a internet.' : 'O jogo não abriu neste navegador.', error
