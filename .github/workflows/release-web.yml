@@ -50,6 +50,10 @@ jobs:
       - name: Importar
         run: |
           command -v brotli || sudo apt-get install -y brotli
+          # O preparo vem do commit desta esteira, e não da tag: assim um conserto nele
+          # serve para refazer a web de uma versão já publicada.
+          git fetch -q --depth 1 origin "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD -- tools/web_imports.sh
           tools/web_imports.sh
           godot --headless --path . --import
 

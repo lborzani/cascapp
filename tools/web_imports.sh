@@ -5,6 +5,8 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
+# Pasta que ainda não existe na tag exportada não é erro.
+shopt -s nullglob
 
 # O Brotli comprime a cena crua bem melhor do que a já comprimida pelo Godot.
 config="${XDG_CONFIG_HOME:-$HOME/.config}/godot"
