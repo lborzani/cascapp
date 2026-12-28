@@ -7,6 +7,12 @@ aba Você. `tools/release.sh` não cria versão sem a seção dela aqui.
 Uma seção por versão (`## 1.31`), a mais nova em cima, uma linha `- ` por
 novidade.
 
+## 1.99.17
+
+- Sala online: o botão "Copiar link de convite" gera um link que abre direto na sua sala, no navegador, sem instalar nada.
+- Metrópole: o tabuleiro e a cidade ganharam as cores certas, que saíam claras e fortes demais.
+- Ajustes internos. Nada muda no jeito de jogar.
+
 ## 1.99.16
 
 - Ludo em telas mais quadradas, como a de um tablet: o nome de cada jogador aparece inteiro, sem cobrir o tabuleiro.
