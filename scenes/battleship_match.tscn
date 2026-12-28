@@ -184,6 +184,7 @@ theme_type_variation = &"SectionHeader"
 text = "Encouraçado"
 
 [node name="ButtonRow" type="HBoxContainer" parent="PlaceLayer/Margin/VBox" unique_id=311000028]
+unique_name_in_owner = true
 layout_mode = 2
 theme_override_constants/separation = 8
 

@@ -362,6 +362,7 @@ func _build_actions() -> void:
 	for kind: int in _ACTION_KINDS:
 		var button := Button.new()
 		button.custom_minimum_size = Vector2(0, 50)
+		button.custom_maximum_size.x = 240.0
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.visible = false
 		button.clip_text = true

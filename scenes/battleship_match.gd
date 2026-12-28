@@ -55,6 +55,10 @@ var _rematch_refused := false
 var _hint: Label = null
 var _fire: Button = null
 
+## A coluna da direita na tela larga (ver `_fit_wide`).
+const SIDE_WIDTH := 372.0
+var _wide := false
+
 
 func _ready() -> void:
 	theme = AppTheme.shared()
@@ -104,9 +108,48 @@ func _ready() -> void:
 
 	_restore_fleet()
 	_refresh()
+	get_viewport().size_changed.connect(_fit_wide)
+	_fit_wide()
 	# Depois de montar a partida: quem entrou numa que já estava em curso recebeu o
 	# histórico antes desta cena existir, e ele ficou guardado esperando.
 	Net.claim_sync()
+
+
+## Na tela larga (computador, navegador, tablet deitado: `AppTabs.is_wide`), o mar
+## fica com a altura toda, e o resto vai para uma coluna à direita dele. Embaixo do
+## mar, as etiquetas e os botões deixavam para ele um terço da altura.
+func _fit_wide() -> void:
+	if not is_inside_tree():
+		return
+	var wide := AppTabs.is_wide(get_viewport_rect().size)
+	if wide == _wide:
+		return
+	_wide = wide
+	_split(_enemy.get_parent(), _own.get_parent().get_parent(), 1)
+	_split(_place, %ButtonRow.get_parent(), 2)
+
+
+## Põe `waters` ao lado de `column`, ou de volta dentro dela, na posição `index`.
+func _split(waters: Control, column: VBoxContainer, index: int) -> void:
+	if _wide:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 24)
+		column.add_sibling(row)
+		column.reparent(row, false)
+		waters.reparent(row, false)
+		row.move_child(waters, 0)
+		waters.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		column.custom_minimum_size.x = SIDE_WIDTH
+		column.alignment = BoxContainer.ALIGNMENT_CENTER
+	else:
+		var row := column.get_parent()
+		waters.reparent(column, false)
+		column.move_child(waters, index)
+		waters.size_flags_horizontal = Control.SIZE_FILL
+		column.reparent(row.get_parent(), false)
+		column.custom_minimum_size.x = 0.0
+		column.alignment = BoxContainer.ALIGNMENT_BEGIN
+		row.free()
 
 
 # --- posicionamento ----------------------------------------------------------

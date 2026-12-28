@@ -118,15 +118,30 @@ theme_override_constants/margin_top = 20
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 12
 
-[node name="Content" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad"]
-unique_name_in_owner = true
+[node name="Middle" type="HBoxContainer" parent="Safe/Shell/Scroll/Pad"]
 layout_mode = 2
+alignment = 1
+
+[node name="Content" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad/Middle"]
+unique_name_in_owner = true
+custom_maximum_size = Vector2(640, -1)
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 16
 
-[node name="Footer" type="MarginContainer" parent="Safe/Shell"]
-unique_name_in_owner = true
+[node name="FooterPad" type="MarginContainer" parent="Safe/Shell"]
 layout_mode = 2
 theme_override_constants/margin_left = 20
 theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 20
+
+[node name="Middle" type="HBoxContainer" parent="Safe/Shell/FooterPad"]
+layout_mode = 2
+alignment = 1
+
+[node name="Footer" type="MarginContainer" parent="Safe/Shell/FooterPad/Middle"]
+unique_name_in_owner = true
+custom_maximum_size = Vector2(640, -1)
+layout_mode = 2
+size_flags_horizontal = 3

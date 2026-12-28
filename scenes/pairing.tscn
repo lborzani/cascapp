@@ -82,9 +82,11 @@ horizontal_alignment = 1
 [node name="CodeActions" type="HBoxContainer" parent="Safe/Shell/Band/HostPanel"]
 layout_mode = 2
 theme_override_constants/separation = 8
+alignment = 1
 
 [node name="CopyButton" type="Button" parent="Safe/Shell/Band/HostPanel/CodeActions"]
 unique_name_in_owner = true
+custom_maximum_size = Vector2(208, -1)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -92,6 +94,7 @@ text = "Copiar"
 
 [node name="QrButton" type="Button" parent="Safe/Shell/Band/HostPanel/CodeActions"]
 unique_name_in_owner = true
+custom_maximum_size = Vector2(208, -1)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -99,6 +102,7 @@ text = "Mostrar QR"
 
 [node name="InviteButton" type="Button" parent="Safe/Shell/Band/HostPanel/CodeActions"]
 unique_name_in_owner = true
+custom_maximum_size = Vector2(208, -1)
 layout_mode = 2
 size_flags_horizontal = 3
 focus_mode = 0
@@ -117,29 +121,35 @@ theme_override_constants/margin_top = 20
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 12
 
-[node name="VBox" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad"]
+[node name="Middle" type="HBoxContainer" parent="Safe/Shell/Scroll/Pad"]
 layout_mode = 2
+alignment = 1
+
+[node name="VBox" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad/Middle"]
+custom_maximum_size = Vector2(640, -1)
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 12
 
-[node name="QrCard" type="PanelContainer" parent="Safe/Shell/Scroll/Pad/VBox"]
+[node name="QrCard" type="PanelContainer" parent="Safe/Shell/Scroll/Pad/Middle/VBox"]
 unique_name_in_owner = true
 visible = false
 layout_mode = 2
 theme_type_variation = &"Card"
 
-[node name="QrCode" type="Control" parent="Safe/Shell/Scroll/Pad/VBox/QrCard"]
+[node name="QrCode" type="Control" parent="Safe/Shell/Scroll/Pad/Middle/VBox/QrCard"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 240)
 layout_mode = 2
 script = ExtResource("2_qr")
 
-[node name="HostHint" type="Label" parent="Safe/Shell/Scroll/Pad/VBox"]
+[node name="HostHint" type="Label" parent="Safe/Shell/Scroll/Pad/Middle/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Hint"
 autowrap_mode = 3
 
-[node name="Seats" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad/VBox"]
+[node name="Seats" type="VBoxContainer" parent="Safe/Shell/Scroll/Pad/Middle/VBox"]
 unique_name_in_owner = true
 layout_mode = 2
 script = ExtResource("7_seats")
@@ -151,18 +161,24 @@ theme_override_constants/margin_top = 8
 theme_override_constants/margin_right = 20
 theme_override_constants/margin_bottom = 20
 
-[node name="FooterBox" type="VBoxContainer" parent="Safe/Shell/Footer"]
+[node name="Middle" type="HBoxContainer" parent="Safe/Shell/Footer"]
 layout_mode = 2
+alignment = 1
+
+[node name="FooterBox" type="VBoxContainer" parent="Safe/Shell/Footer/Middle"]
+custom_maximum_size = Vector2(640, -1)
+layout_mode = 2
+size_flags_horizontal = 3
 theme_override_constants/separation = 10
 
-[node name="StatusLabel" type="Label" parent="Safe/Shell/Footer/FooterBox"]
+[node name="StatusLabel" type="Label" parent="Safe/Shell/Footer/Middle/FooterBox"]
 unique_name_in_owner = true
 layout_mode = 2
 theme_type_variation = &"Hint"
 horizontal_alignment = 1
 autowrap_mode = 3
 
-[node name="StartButton" type="Button" parent="Safe/Shell/Footer/FooterBox"]
+[node name="StartButton" type="Button" parent="Safe/Shell/Footer/Middle/FooterBox"]
 unique_name_in_owner = true
 custom_minimum_size = Vector2(0, 60)
 layout_mode = 2

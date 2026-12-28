@@ -3681,6 +3681,47 @@ func _test_battleship() -> void:
 	_equals(button.text, "Revanche", "o botão volta ao estado neutro")
 
 	scene.free()
+	await _test_battleship_wide()
+
+
+## No computador o mar fica com a altura da tela, e o resto vai para o lado dele.
+func _test_battleship_wide() -> void:
+	var stage := SubViewport.new()
+	stage.size = Vector2i(1366, 768)
+	add_child(stage)
+	var scene := preload("res://scenes/battleship_match.tscn").instantiate()
+	stage.add_child(scene)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	for path: String in ["%EnemyWaters", "%PlaceWaters"]:
+		var waters: Control = _bs_node(scene, path)
+		_check(minf(waters.size.x, waters.size.y) > 600.0, "na tela larga, %s fica com a altura toda (%s)" % [path, waters.size])
+	var fire: Control = scene._fire
+	_check(fire.size.x <= scene.SIDE_WIDTH, "e o botão de atirar fica na coluna do lado")
+	stage.size = Vector2i(432, 768)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_equals(_bs_node(scene, "%EnemyWaters").get_parent().get_index(), 1, "estreita, o mar volta para baixo da etiqueta")
+	_equals(_bs_node(scene, "%PlaceWaters").get_index(), 2, "e o de posicionar para baixo da dica")
+	_check(_bs_node(scene, "%PlaceWaters").size.x <= 432.0, "sem passar da tela")
+	stage.free()
+
+	# E os botões da página do jogo não atravessam a tela.
+	stage = SubViewport.new()
+	stage.size = Vector2i(1366, 768)
+	add_child(stage)
+	var page := preload("res://scenes/game_page.tscn").instantiate()
+	stage.add_child(page)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var start: Control = page.setup.start
+	_equals(start.size.x, 640.0, "o botão de começar tem largura própria na tela larga")
+	_check(absf(start.get_global_rect().get_center().x - 683.0) < 1.0, "e fica no meio")
+	stage.size = Vector2i(432, 768)
+	await get_tree().process_frame
+	await get_tree().process_frame
+	_equals(start.size.x, 392.0, "e no celular vai de margem a margem")
+	stage.free()
 
 
 ## Devolve a vez ao jogador e resolve o tiro nos dois toques.

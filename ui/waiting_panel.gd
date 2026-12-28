@@ -82,7 +82,7 @@ func _ready() -> void:
 	var scroll := ScrollContainer.new()
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroll.add_child(_seats)
-	body.add_child(scroll)
+	body.add_child(_middle(scroll))
 	# O visual e o nome de quem está na sala chegam depois da cadeira.
 	Net.names_changed.connect(_on_names_changed)
 
@@ -92,7 +92,7 @@ func _ready() -> void:
 	shell.add_child(footer)
 	var column := VBoxContainer.new()
 	column.add_theme_constant_override("separation", 10)
-	footer.add_child(column)
+	footer.add_child(_middle(column))
 	_hint = Label.new()
 	_hint.theme_type_variation = &"Hint"
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -109,6 +109,17 @@ func _ready() -> void:
 	cancel.custom_minimum_size.y = 48
 	cancel.pressed.connect(func() -> void: cancelled.emit())
 	column.add_child(cancel)
+
+
+## Na tela larga, os lugares e os botões ficam no meio, com a mesma largura da sala
+## de quem a abriu (`pairing.tscn`).
+func _middle(content: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.custom_maximum_size.x = 640.0
+	row.add_child(content)
+	return row
 
 
 func _ink_label(face: Font, font_size: int) -> Label:
