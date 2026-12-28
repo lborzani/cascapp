@@ -48,7 +48,10 @@ jobs:
           version: ${{ env.GODOT_VERSION }}
 
       - name: Importar
-        run: godot --headless --path . --import
+        run: |
+          command -v brotli || sudo apt-get install -y brotli
+          tools/web_imports.sh
+          godot --headless --path . --import
 
       - name: Exportar
         run: |

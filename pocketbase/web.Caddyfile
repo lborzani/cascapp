@@ -21,8 +21,9 @@
 		# Fora dos buscadores até o lançamento.
 		X-Robots-Tag noindex
 	}
-	# O `.gz` sai pronto do deploy: comprimir 38 MB a cada visita custaria caro à Pi.
+	# O `.br` e o `.gz` saem prontos do pacote: comprimir 38 MB a cada visita custaria
+	# caro à Pi.
 	file_server {
-		precompressed gzip
+		precompressed br gzip
 	}
 }

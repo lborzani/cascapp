@@ -4,8 +4,8 @@
 #
 #   tools/pack_web.sh 1.73
 #
-# Vai tudo em gzip, menos as imagens: o Caddy da Pi serve o `.gz` pronto, e o
-# deploy só descomprime ao lado.
+# Vai tudo em gzip e em Brotli, menos as imagens: o Caddy da Pi serve pronto o que o
+# navegador aceitar, e o deploy só descomprime o `.gz` ao lado.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -25,6 +25,15 @@ cp "$origem"/index.* "$pasta"
 sed -i "s|src=\"index.js\"|src=\"index.js?v=$versao\"|" "$pasta/index.html"
 grep -q "index.js?v=$versao" "$pasta/index.html" || { echo "pack_web: o index.html não chama o index.js" >&2; exit 1; }
 
+brotli -q 11 -w 24 "$pasta/index.pck" &
+pck=$!
+brotli -q 11 -w 24 "$pasta/index.wasm" "$pasta/index.js"
+wait "$pck"
 gzip -9 "$pasta"/*.html "$pasta"/*.js "$pasta"/*.wasm "$pasta"/*.pck
+
+# Sem o `tools/web_imports.sh` o pacote sai uns 7 MB maior, e nada mais avisa.
+peso=$(($(stat -c %s "$pasta/index.pck.br") + $(stat -c %s "$pasta/index.wasm.br")))
+echo "primeira visita: $((peso / 1000000)) MB"
+[ "$peso" -lt 22000000 ] || echo "::warning::a versão web cresceu para $((peso / 1000000)) MB de download"
 tar -C "$pasta" -cf "build/cascapp-web-$versao.tar" .
 ls -l "build/cascapp-web-$versao.tar"
